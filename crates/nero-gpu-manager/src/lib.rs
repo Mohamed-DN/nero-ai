@@ -477,6 +477,38 @@ impl GpuResourceManager {
         Self::snapshot(&guard)
     }
 
+    /// Renders Prometheus text exposition metrics (`GET /metrics`).
+    pub async fn prometheus_metrics(&self) -> String {
+        let mut guard = self.inner.lock().await;
+        guard.reap_expired_lease_if_needed();
+        format!(
+            "# HELP nero_gpu_vram_used_mb Active resident VRAM estimate in MiB.\n\
+             # TYPE nero_gpu_vram_used_mb gauge\n\
+             nero_gpu_vram_used_mb {}\n\
+             # HELP nero_gpu_vram_budget_mb Safe usable VRAM ceiling in MiB.\n\
+             # TYPE nero_gpu_vram_budget_mb gauge\n\
+             nero_gpu_vram_budget_mb {}\n\
+             # HELP nero_gpu_swaps_total Total exclusive model swaps executed.\n\
+             # TYPE nero_gpu_swaps_total counter\n\
+             nero_gpu_swaps_total {}\n\
+             # HELP nero_gpu_prefix_cache_hits_total Total resident prefix-cache hits.\n\
+             # TYPE nero_gpu_prefix_cache_hits_total counter\n\
+             nero_gpu_prefix_cache_hits_total {}\n\
+             # HELP nero_gpu_expired_leases_reaped_total Crashed leases reaped by TTL.\n\
+             # TYPE nero_gpu_expired_leases_reaped_total counter\n\
+             nero_gpu_expired_leases_reaped_total {}\n\
+             # HELP nero_gpu_waiter_queue_depth Current priority waiter queue depth.\n\
+             # TYPE nero_gpu_waiter_queue_depth gauge\n\
+             nero_gpu_waiter_queue_depth {}\n",
+            guard.active_vram_mb,
+            guard.vram_budget_mb,
+            guard.swap_count,
+            guard.prefix_cache_hits,
+            guard.expired_leases_reaped,
+            guard.waiters.len(),
+        )
+    }
+
     fn snapshot(s: &InnerState) -> GpuTelemetry {
         GpuTelemetry {
             device_name: s.device_name.clone(),
@@ -516,16 +548,36 @@ struct ApiError {
 pub fn build_router(manager: Arc<GpuResourceManager>) -> Router {
     Router::new()
         .route("/health", get(health_handler))
+        .route("/metrics", get(metrics_handler))
         .route("/v1/telemetry", get(telemetry_handler))
         .route("/v1/models", post(register_model_handler))
         .route("/v1/leases/acquire", post(acquire_lease_handler))
         .route("/v1/leases/renew", post(renew_lease_handler))
         .route("/v1/leases/release", post(release_lease_handler))
+        .route("/v1/waiters", post(enqueue_waiter_handler))
+        .route("/v1/waiters/pop", post(pop_waiter_handler))
         .with_state(manager)
 }
 
 async fn health_handler(State(mgr): State<Arc<GpuResourceManager>>) -> Json<GpuTelemetry> {
     Json(mgr.telemetry().await)
+}
+
+async fn metrics_handler(State(mgr): State<Arc<GpuResourceManager>>) -> String {
+    mgr.prometheus_metrics().await
+}
+
+async fn enqueue_waiter_handler(
+    State(mgr): State<Arc<GpuResourceManager>>,
+    Json(req): Json<LeaseRequest>,
+) -> Json<WaiterEntry> {
+    Json(mgr.enqueue_waiter(req).await)
+}
+
+async fn pop_waiter_handler(
+    State(mgr): State<Arc<GpuResourceManager>>,
+) -> Json<Option<WaiterEntry>> {
+    Json(mgr.pop_next_waiter().await)
 }
 
 async fn telemetry_handler(State(mgr): State<Arc<GpuResourceManager>>) -> Json<GpuTelemetry> {

@@ -26,3 +26,5 @@ Every major architectural decision in **NERO AI v3** is documented below with co
 | [ADR-0020](0020-camel-capabilities-and-mcp-schema-pinning.md) | CaMeL Capability Flow Separation & MCP Cryptographic Tool Schema Pinning | **New in v3.1** |
 | [ADR-0021](0021-temporal-claim-check-and-mast-guards.md) | Temporal Claim-Check Pattern, Activity Heartbeats & MAST Multi-Agent Guards | **New in v3.1** |
 | [ADR-0022](0022-proxmox-sandbox-isolation-and-sleep-time-compute.md) | Proxmox Multi-Tier Sandbox Isolation Spectrum & Letta Sleep-Time Compute | **New in v3.1** |
+| [ADR-0023](0023-zero-credentials-egress-proxy-and-admin-auth.md) | Zero-Credentials-in-Sandbox, Anti-SSRF Egress Proxy & Admin Control-Plane Auth | **New in v4.0** |
+| [ADR-0024](0024-rust-model-router-observation-masking-and-live-e2e.md) | Rust OpenAI Model Router, Observation Masking Context Compiler & Live E2E Wiring | **New in v4.0** |

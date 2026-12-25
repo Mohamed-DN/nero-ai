@@ -1,17 +1,53 @@
-//! Runnable Rust HTTP daemon for the NERO AI v3.1 Zero-Trust Tool & MCP Gateway.
+//! Runnable Rust HTTP daemon for the NERO AI v4.0 Zero-Trust Tool & MCP 2026-07-28 Gateway.
+//!
+//! Environment variables:
+//! - `NERO_TOOL_GATEWAY_BIND` (default: `127.0.0.1:8092`)
+//! - `NERO_ADMIN_TOKEN` (enables constant-time admin auth; required when `NERO_ENV=production`)
+//! - `NERO_VALKEY_ADDR` (optional live Valkey 9 `host:port` or `valkey://host:port/0`)
+//! - `NERO_OPA_URL` (optional live OPA v1 PDP URL e.g. `http://127.0.0.1:8181/v1/data/nero/tools`)
+//! - `NERO_ALLOWED_ORIGINS` (comma-separated allowed MCP `Origin` headers)
 
-use nero_tool_gateway::{build_router, ToolGateway};
+use nero_tool_gateway::{build_router, opa::OpaHttpClient, valkey::ValkeyClient, ToolGateway};
 use std::sync::Arc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bind_addr =
         std::env::var("NERO_TOOL_GATEWAY_BIND").unwrap_or_else(|_| "127.0.0.1:8092".to_string());
+    let env_mode = std::env::var("NERO_ENV").unwrap_or_else(|_| "development".to_string());
+    let admin_token = std::env::var("NERO_ADMIN_TOKEN").unwrap_or_default();
 
-    let gateway = Arc::new(ToolGateway::new());
+    if env_mode == "production" && admin_token.is_empty() {
+        return Err("NERO_ADMIN_TOKEN is mandatory when NERO_ENV=production".into());
+    }
+
+    let mut gw = ToolGateway::new();
+    if !admin_token.is_empty() {
+        gw = gw.with_admin_token(admin_token);
+    }
+    if let Ok(valkey_addr) = std::env::var("NERO_VALKEY_ADDR") {
+        if !valkey_addr.trim().is_empty() {
+            gw = gw.with_valkey(ValkeyClient::new(valkey_addr));
+        }
+    }
+    if let Ok(opa_url) = std::env::var("NERO_OPA_URL") {
+        if !opa_url.trim().is_empty() {
+            gw = gw.with_opa(OpaHttpClient::new(opa_url));
+        }
+    }
+    if let Ok(origins_csv) = std::env::var("NERO_ALLOWED_ORIGINS") {
+        let origins: Vec<String> = origins_csv
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        gw = gw.with_allowed_origins(origins);
+    }
+
+    let gateway = Arc::new(gw);
     let app = build_router(gateway);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
-    println!("nero-tool-gatewayd listening on http://{bind_addr}");
+    println!("nero-tool-gatewayd v0.4.0 listening on http://{bind_addr}");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

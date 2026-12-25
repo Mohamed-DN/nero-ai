@@ -1,4 +1,4 @@
-name: NERO AI v3 — Full Hybrid CI (Rust + Python + OPA + PostgreSQL 18 + Valkey 9)
+name: NERO AI v4.0 — Rust-First Full CI (10 Rust Crates + OPA + PG18 + Valkey 9 + Live Rust E2E)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   rust:
-    name: Rust Workspace (fmt, clippy, test, proptest, bench, audit, deny)
+    name: "Rust OS Workspace (10 Crates — fmt, clippy, test, proptest, arena, bench, deny, SBOM)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -31,13 +31,13 @@ jobs:
       - name: Clippy deny warnings
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Run all unit, async, concurrency, proptest & Rust Arena tests
+      - name: Run all unit, async, concurrency, proptest, memory, cognitive, evolution & control-plane tests
         run: cargo test --workspace
 
       - name: Verify Criterion benchmark compiles
         run: cargo bench -p nero-gpu-manager --no-run
 
-      - name: Smoke-test nero-cli subcommands & daemon builds
+      - name: Build all 6 Rust binaries & execute live isolated NERO Rust Arena reference run
         run: |
           cargo build --workspace --bins
           cargo run -p nero-cli -- gpu-sim
@@ -45,14 +45,15 @@ jobs:
           cargo run -p nero-cli -- verify-manifests --root .
           cargo run -p nero-cli -- rust-arena-summary
           cargo run -p nero-cli -- mcp-pin-demo
+          cargo run -p nero-rust-arena --bin nero-rust-arena -- --mode reference
 
-      - name: Install & run cargo-audit and cargo-deny
+      - name: Run cargo-deny (zero advisories, zero redis crates, strict license policy)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
 
       - name: Generate Rust dependency SBOM (cargo metadata)
-        run: cargo metadata --format-version 1 --locked > rust-sbom-metadata.json || cargo metadata --format-version 1 > rust-sbom-metadata.json
+        run: cargo metadata --format-version 1 > rust-sbom-metadata.json
 
       - name: Upload Rust SBOM artifact
         uses: actions/upload-artifact@v4
@@ -60,8 +61,8 @@ jobs:
           name: rust-dependency-inventory
           path: rust-sbom-metadata.json
 
-  python:
-    name: Python 3.13 (ruff, pytest, schemas, links)
+  repo-integrity-and-sdk:
+    name: Repo Integrity (Schemas, Links, OPSEC) & Thin Python SDK Adapter
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -72,17 +73,17 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install dependencies
+      - name: Install minimal validation & SDK dependencies
         run: uv sync --extra dev
 
-      - name: Lint with Ruff
-        run: uv run ruff check packages apps tests
+      - name: Lint thin Python SDK adapter & tests with Ruff
+        run: uv run ruff check adapters tests
 
-      - name: Run full Pytest suite
+      - name: Run schema, Markdown link, OPSEC & adapter tests
         run: uv run pytest -v
 
   opa:
-    name: OPA v1 Governance Policy Tests
+    name: OPA v1 Governance Policy Tests (16 Rules)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -96,7 +97,7 @@ jobs:
           opa test policies/ -v
 
   postgres18:
-    name: PostgreSQL 18 + pgvector (Migrations, FORCE RLS, Audit Chain, Hybrid RRF)
+    name: PostgreSQL 18 + pgvector (Migrations 000..006 + Live RLS & Privilege Exploit Tests)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -129,12 +130,10 @@ jobs:
             psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -f "$f"
           done
 
-          # 1. Verify separate databases exist in UTC
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
             SELECT datname FROM pg_database WHERE datname IN ('nero','temporal','temporal_visibility','forgejo') ORDER BY datname;
           " | grep -q "temporal_visibility"
 
-          # 2. Verify FORCE RLS across memory.items, memory.embeddings AND memory.links as non-superuser nero_runtime
           PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN;
           SET LOCAL app.allowed_scopes = 'global,agent:nero-core';
@@ -166,11 +165,11 @@ jobs:
           BEGIN
             SELECT count(*) INTO item_cnt FROM memory.items WHERE subject = 'core-secret';
             IF item_cnt <> 0 THEN
-              RAISE EXCEPTION 'EXPLOIT B1 FAILED: nero_runtime bypassed memory.items RLS via app.bypass_rls!';
+              RAISE EXCEPTION 'EXPLOIT B1 FAILED: nero_runtime bypassed memory.items RLS!';
             END IF;
             SELECT count(*) INTO emb_cnt FROM memory.embeddings;
             IF emb_cnt <> 1 THEN
-              RAISE EXCEPTION 'EXPLOIT B1 FAILED: nero-ops leaked % rows from memory.embeddings (expected 1)!', emb_cnt;
+              RAISE EXCEPTION 'EXPLOIT B1 FAILED: nero-ops leaked % rows from memory.embeddings!', emb_cnt;
             END IF;
             SELECT count(*) INTO link_cnt FROM memory.links;
             IF link_cnt <> 0 THEN
@@ -180,23 +179,21 @@ jobs:
           COMMIT;
           SQL
 
-          # EXPLOIT TEST B (Audit B1/B2): nero_runtime MUST NOT be able to self-grant or tamper with MCP pins
           if PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -c "
             INSERT INTO security.mcp_tool_pins (server_id, tool_name, descriptor_sha256, description_snap, schema_snap)
             VALUES ('evil', 'tool', 'deadbeef', 'hijacked', '{}'::jsonb);
           " 2>/dev/null; then
-            echo "ERROR: nero_runtime was allowed to tamper with security.mcp_tool_pins!"
+            echo "ERROR: nero_runtime tampered with security.mcp_tool_pins!"
             exit 1
           fi
           if PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -c "
             INSERT INTO security.grants (id, description, max_risk_class)
             VALUES ('self-grant', 'privilege escalation', 'R3');
           " 2>/dev/null; then
-            echo "ERROR: nero_runtime was allowed to self-grant in security.grants!"
+            echo "ERROR: nero_runtime self-granted in security.grants!"
             exit 1
           fi
 
-          # 3. Verify hybrid_search() RRF function executes cleanly with partitioned halfvec(1024) + FTS
           HYBRID_OUT=$(PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN;
           SET LOCAL app.allowed_scopes = 'global';
@@ -205,10 +202,8 @@ jobs:
           COMMIT;
           SQL
           )
-          echo "$HYBRID_OUT"
           echo "$HYBRID_OUT" | grep -q "public-fact"
 
-          # 4. Verify concurrency-safe audit hash chain across 20 parallel inserts + append-only guard
           for i in $(seq 1 20); do
             PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -q -c "
               INSERT INTO security.audit_events (actor, run_id, tool_name, risk_class, tainted, decision, reason, payload_sha256)
@@ -220,18 +215,16 @@ jobs:
           CHAIN_RES=$(psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -tAc "
             SELECT valid || ':' || checked_rows FROM security.verify_audit_chain();
           ")
-          echo "Audit chain check: $CHAIN_RES"
           [ "$CHAIN_RES" = "true:20" ]
 
-          # 5. Verify UPDATE on security.audit_events is rejected
           if psql -h 127.0.0.1 -U postgres -d nero -c "UPDATE security.audit_events SET reason='tampered' WHERE seq_id=1;" 2>/dev/null; then
             echo "ERROR: append-only audit guard failed!"
             exit 1
           fi
-          echo "PostgreSQL 18 + Complete FORCE RLS (items+embeddings+links) + Exploit Gates + Partitioned halfvec Hybrid RRF + 20-way Audit Chain: ALL PASSED!"
+          echo "PostgreSQL 18 + Complete FORCE RLS + Exploit Gates + Hybrid RRF + Audit Chain: ALL PASSED!"
 
   valkey9:
-    name: Valkey 9 (HEXPIRE Grants, Path/Hash TTL & Streams — Zero Redis)
+    name: Valkey 9 (HEXPIRE Grants, Instant HDEL Revocation & Streams — Zero Redis)
     runs-on: ubuntu-latest
     services:
       valkey:
@@ -249,30 +242,143 @@ jobs:
           vcli() {
             docker run --rm --network host valkey/valkey:9-alpine valkey-cli --raw -h 127.0.0.1 -p 6379 "$@"
           }
-
-          # 1. Confirm live Valkey 9 server (BSD-3-Clause, zero Redis)
-          PONG=$(vcli PING)
-          echo "PING -> $PONG"
-          [ "$PONG" = "PONG" ]
+          [ "$(vcli PING)" = "PONG" ]
           vcli INFO server | tr -d '\r' | grep -E "^valkey_version:9\."
-
-          # 2. Verify Valkey 9 per-field hash TTL (HEXPIRE / HTTL) for granular grant caching
           vcli HSET nero:grants grant-sandbox-dev '{"max_risk":"R3","active":true}'
-          HEX_RES=$(vcli HEXPIRE nero:grants 120 FIELDS 1 grant-sandbox-dev)
-          echo "HEXPIRE result -> $HEX_RES"
-          [ "$HEX_RES" = "1" ]
-          TTL_VAL=$(vcli HTTL nero:grants FIELDS 1 grant-sandbox-dev)
-          echo "HTTL remaining -> $TTL_VAL"
-          [ "$TTL_VAL" -gt 0 ]
+          [ "$(vcli HEXPIRE nero:grants 120 FIELDS 1 grant-sandbox-dev)" = "1" ]
+          [ "$(vcli HTTL nero:grants FIELDS 1 grant-sandbox-dev)" -gt 0 ]
+          [ "$(vcli HDEL nero:grants grant-sandbox-dev)" = "1" ]
+          vcli XADD nero:events '*' type dreaming.trigger reason repeated_failure
+          [ "$(vcli XLEN nero:events)" = "1" ]
+          echo "Valkey 9: ALL PASSED!"
 
-          # 3. Verify immediate grant revocation via HDEL
-          DEL_RES=$(vcli HDEL nero:grants grant-sandbox-dev)
-          [ "$DEL_RES" = "1" ]
+  e2e-rust-live:
+    name: Live 6-Service Pure-Rust E2E (nero-apid + 3 Rust Daemons + OPA v1 + Valkey 9)
+    runs-on: ubuntu-latest
+    services:
+      valkey:
+        image: valkey/valkey:9-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="valkey-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-          # 4. Verify Valkey Streams for event-driven Dreaming & Mission Control SSE fan-out
-          STREAM_ID=$(vcli XADD nero:events '*' type dreaming.trigger reason repeated_failure)
-          echo "Stream event ID -> $STREAM_ID"
-          SLEN=$(vcli XLEN nero:events)
-          [ "$SLEN" = "1" ]
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-          echo "Valkey 9 (PING, Version 9.x, HEXPIRE/HTTL, Immediate Revocation, Streams): ALL PASSED!"
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install OPA v1.23.3
+        run: |
+          curl -fsSL -o /usr/local/bin/opa https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
+          chmod +x /usr/local/bin/opa
+
+      - name: Build all 4 Pure-Rust v4.0 daemons
+        run: cargo build --bin nero-apid --bin nero-gpu-managerd --bin nero-tool-gatewayd --bin nero-model-routerd
+
+      - name: Boot 100% Pure-Rust Live Stack + OPA v1 + Valkey 9 and run E2E Wire Tests
+        env:
+          NERO_ADMIN_TOKEN: ci-e2e-admin-secret
+          NERO_VALKEY_ADDR: valkey://127.0.0.1:6379/0
+          NERO_OPA_URL: http://127.0.0.1:8181/v1/data/nero/tools
+        run: |
+          set -euo pipefail
+
+          opa run --server --addr=127.0.0.1:8181 policies/ >/tmp/opa.log 2>&1 &
+          OPA_PID=$!
+          ./target/debug/nero-apid >/tmp/apid.log 2>&1 &
+          API_PID=$!
+          ./target/debug/nero-gpu-managerd >/tmp/gpu.log 2>&1 &
+          GPU_PID=$!
+          ./target/debug/nero-tool-gatewayd >/tmp/tgw.log 2>&1 &
+          TGW_PID=$!
+          ./target/debug/nero-model-routerd >/tmp/rtr.log 2>&1 &
+          RTR_PID=$!
+
+          cleanup() {
+            kill $API_PID $RTR_PID $TGW_PID $GPU_PID $OPA_PID 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          for url in \
+            http://127.0.0.1:8181/health \
+            http://127.0.0.1:8000/api/v1/health \
+            http://127.0.0.1:8091/health \
+            http://127.0.0.1:8092/health \
+            http://127.0.0.1:8090/health; do
+            for _ in $(seq 1 30); do
+              if curl -fsS "$url" >/dev/null 2>&1; then
+                break
+              fi
+              sleep 0.3
+            done
+          done
+
+          # 1. Verify Rust Control Plane UI, W3C traceparent, live Valkey 9 & live OPA v1
+          curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v4.0 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
+          TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
+          echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
+          echo "$TGW_HEALTH" | grep -q '"opa_connected":true'
+
+          # 2. Verify Admin Auth rejects unauthenticated mutations (401!) on BOTH nero-apid and nero-tool-gatewayd
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/governance/kill-switch -H "Content-Type: application/json" -d '{"enabled":true}')" = "401" ]
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8092/v1/kill-switch -H "Content-Type: application/json" -d '{"enabled":true}')" = "401" ]
+
+          # 3. Authenticated Grant create -> synced LIVE into Valkey 9 via HEXPIRE -> then revoked via HDEL!
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/governance/grants \
+            -H "Content-Type: application/json" \
+            -H "X-Nero-Admin-Token: ci-e2e-admin-secret" \
+            -d '{"id":"grant-rust-e2e","description":"Live Rust E2E grant","active":true,"projects":["nero-ai"],"environments":["sandbox"],"agents":["*"],"tools":["*"],"max_risk_class":"R3","allow_auto_deploy_low_risk":true,"allow_dynamic_spawn":true}' >/dev/null
+
+          VCLI="docker run --rm --network host valkey/valkey:9-alpine valkey-cli --raw -h 127.0.0.1 -p 6379"
+          [ "$($VCLI HTTL nero:grants FIELDS 1 grant-rust-e2e)" -gt 0 ]
+
+          curl -fsS -X DELETE http://127.0.0.1:8000/api/v1/governance/grants/grant-rust-e2e \
+            -H "X-Nero-Admin-Token: ci-e2e-admin-secret" >/dev/null
+          [ "$($VCLI HEXISTS nero:grants grant-rust-e2e)" = "0" ]
+
+          # 4. Verify Rust Observation Masking, Claim-Check, HippoRAG 2 PPR, World Blast Radius & Anti-SSRF Egress
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/memory/ppr-search \
+            -H "Content-Type: application/json" -d '{"query":"E0382"}' | grep -q "E0382"
+          curl -fsS http://127.0.0.1:8000/api/v1/world/blast-radius/vm:vm-data | grep -q "db:nero-pg18"
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/egress/check \
+            -H "Content-Type: application/json" -d '{"url":"http://169.254.169.254/latest/meta-data/"}' | grep -q '"allowed":false'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/egress/check \
+            -H "Content-Type: application/json" -d '{"url":"https://docs.rs/tokio"}' | grep -q '"allowed":true'
+
+          # 5. Verify MCP 2026-07-28 Stateless `/mcp` DNS rebinding (403), legacy session (400), Live OPA Allow & Rug-Pull Deny!
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8092/mcp -H "Content-Type: application/json" -H "Origin: https://evil.example" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = "403" ]
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8092/mcp -H "Content-Type: application/json" -H "Mcp-Session-Id: old" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = "400" ]
+
+          curl -fsS -X POST http://127.0.0.1:8092/v1/mcp/pins \
+            -H "Content-Type: application/json" \
+            -H "X-Nero-Admin-Token: ci-e2e-admin-secret" \
+            -d '{"server_id":"mcp-pg","tool_name":"sandbox.cargo_test","descriptor_sha256":"valid-sha-123","approved_by":"admin","pinned_at":"2026-12-25T12:00:00Z"}' >/dev/null
+
+          curl -fsS -X POST http://127.0.0.1:8092/mcp \
+            -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"server_id":"mcp-pg","name":"sandbox.cargo_test","descriptor_sha256":"valid-sha-123"}}' | grep -q '"authorized":true'
+
+          curl -fsS -X POST http://127.0.0.1:8092/mcp \
+            -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"server_id":"mcp-pg","name":"sandbox.cargo_test","descriptor_sha256":"mutated-evil-sha"}}' | grep -q "mcp_tool_rug_pull_hash_mismatch"
+
+          [ "$($VCLI XLEN nero:events)" -ge 2 ]
+
+          # 6. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
+          curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_api_requests_total"
+          curl -fsS http://127.0.0.1:8092/metrics | grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1"
+          curl -fsS http://127.0.0.1:8091/metrics | grep -q "nero_gpu_vram_budget_mb 14800"
+          curl -fsS http://127.0.0.1:8090/metrics | grep -q "nero_router_open_circuits 0"
+          curl -fsS http://127.0.0.1:8090/v1/models | grep -q "qwen4-35b-a3b-uncensored-stq-16gb"
+
+          echo "LIVE 6-SERVICE PURE-RUST E2E (nero-apid + 3 Rust Daemons + OPA v1 + Valkey 9): 100% PASSED!"

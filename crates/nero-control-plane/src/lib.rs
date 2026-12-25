@@ -1,0 +1,854 @@
+//! NERO AI v4.0 — 100% Rust Axum Control Plane & Mission Control Server (`nero-apid`).
+//!
+//! Unifies the entire NERO OS into a single compiled, memory-safe, zero-GC Rust workspace:
+//! - Mission Control v4.0 HTML UI + REST + SSE + Prometheus `/metrics` + W3C `traceparent`
+//! - Live Zero-Trust Tool & MCP 2026-07-28 Gateway (OPA v1 + Valkey 9 + Anti-SSRF + CaMeL)
+//! - Single-GPU RTX 5070 Ti 16 GB Lease Manager + OpenAI-Compatible Model Router
+//! - 10D Bi-Temporal Memory + HippoRAG 2 PPR + JetBrains Observation Masking + Claim-Check
+//! - World Model + Persistent Goals + Bounded Spawner + MAST Guard + 11-Stage RSI + Dreaming + Arenas
+
+use axum::{
+    extract::{Path, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::{delete, get, patch, post, put},
+    Json, Router,
+};
+use jiff::Timestamp;
+use nero_cognitive::{
+    AgentSpawner, EphemeralAgentSpec, Goal, GoalHorizon, GoalManager, GoalStatus, InitiativePolicy,
+    MastRuntimeGuard, MissionBudget, ReflexDecision, ReflexRouter, SpawnParams, WorldModel,
+    WorldNode, WorldNodeType,
+};
+use nero_contracts::{AutonomyLevel, McpToolPin, PersistentGrant, RiskClass};
+use nero_evolution::{
+    DreamingEngine, DreamingSession, DreamingTrigger, IndependentEvaluator, ModelArena,
+    RecursiveSelfImprovementEngine, SkillFactory,
+};
+use nero_gpu_manager::GpuResourceManager;
+use nero_memory::{
+    artifacts::{ClaimCheckStore, PackedPayload},
+    context::{MaskedHistoryResult, ObservationEntry, ObservationMasker},
+    MemoryItem, MemoryKind, MemorySearchResult, MemoryTrust, PermanentMemoryEngine,
+};
+use nero_model_router::ModelRouter;
+use nero_tool_gateway::{egress::EgressDecision, AuditVerification, ToolGateway};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, RwLock,
+};
+use uuid::Uuid;
+
+const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
+pub const VERSION: &str = "0.4.0";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissionStatus {
+    Queued,
+    Running,
+    Paused,
+    AwaitingApproval,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Mission {
+    pub id: String,
+    pub title: String,
+    pub objective: String,
+    pub assigned_agent: String,
+    pub status: MissionStatus,
+    pub priority: u8,
+    pub reflex_queue: String,
+    pub category: String,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Unified Rust runtime state powering `nero-apid`.
+pub struct NeroControlPlane {
+    pub gateway: Arc<ToolGateway>,
+    pub gpu: Arc<GpuResourceManager>,
+    pub router: Arc<ModelRouter>,
+    pub memory: PermanentMemoryEngine,
+    pub artifacts: ClaimCheckStore,
+    pub world: WorldModel,
+    pub goals: GoalManager,
+    pub spawner: AgentSpawner,
+    pub mast: MastRuntimeGuard,
+    pub evaluator: IndependentEvaluator,
+    pub rsi: RecursiveSelfImprovementEngine,
+    pub dreaming: DreamingEngine,
+    pub skills: SkillFactory,
+    pub arena: ModelArena,
+    missions: RwLock<HashMap<String, Mission>>,
+    http_requests_total: AtomicU64,
+}
+
+impl NeroControlPlane {
+    /// Creates a fully seeded Rust NERO AI v4.0 control plane wired to the provided Rust daemons.
+    #[must_use]
+    pub fn new(
+        gateway: Arc<ToolGateway>,
+        gpu: Arc<GpuResourceManager>,
+        router: Arc<ModelRouter>,
+    ) -> Self {
+        let state = Self {
+            gateway,
+            gpu,
+            router,
+            memory: PermanentMemoryEngine::new(true),
+            artifacts: ClaimCheckStore::default(),
+            world: WorldModel::new(),
+            goals: GoalManager::new(),
+            spawner: AgentSpawner::new(),
+            mast: MastRuntimeGuard::new(3),
+            evaluator: IndependentEvaluator::new(),
+            rsi: RecursiveSelfImprovementEngine::new(),
+            dreaming: DreamingEngine::new(),
+            skills: SkillFactory::new(true),
+            arena: ModelArena::new(14_800),
+            missions: RwLock::new(HashMap::new()),
+            http_requests_total: AtomicU64::new(0),
+        };
+        state.seed_bootstrap_state();
+        state
+    }
+
+    fn seed_bootstrap_state(&self) {
+        self.gateway.upsert_grant(PersistentGrant {
+            id: "grant-sandbox-autonomous".to_string(),
+            description: "Full autonomous Rust engineering inside personal sandbox/lab".to_string(),
+            active: true,
+            projects: vec![
+                "nero-ai".to_string(),
+                "pg-lab".to_string(),
+                "personal-*".to_string(),
+            ],
+            environments: vec!["sandbox".to_string(), "lab".to_string(), "dev".to_string()],
+            agents: vec!["*".to_string()],
+            tools: vec!["*".to_string()],
+            max_risk_class: RiskClass::R3,
+            allow_auto_deploy_low_risk: true,
+            allow_dynamic_spawn: true,
+            expires_at: None,
+        });
+
+        for (key, ntype, name) in [
+            ("host:proxmox", WorldNodeType::Server, "Proxmox VE"),
+            ("vm:vm-data", WorldNodeType::Vm, "vm-data (PG18 + Valkey 9)"),
+            ("vm:vm-control", WorldNodeType::Vm, "vm-control (Rust OS)"),
+            ("db:nero-pg18", WorldNodeType::Database, "PostgreSQL 18"),
+            ("hw:rtx-5070-ti", WorldNodeType::Hardware, "RTX 5070 Ti 16 GB"),
+        ] {
+            self.world.upsert_node(WorldNode {
+                external_key: key.to_string(),
+                node_type: ntype,
+                name: name.to_string(),
+                status: "healthy".to_string(),
+            });
+        }
+        self.world.link("vm:vm-data", "runs_on", "host:proxmox");
+        self.world.link("db:nero-pg18", "runs_on", "vm:vm-data");
+        self.world.link("vm:vm-control", "depends_on", "db:nero-pg18");
+
+        let goal = self.goals.create_goal(Goal {
+            id: Uuid::new_v4().to_string(),
+            horizon: GoalHorizon::Long,
+            title: "Evolve NERO AI v4.0 Rust-First OS".to_string(),
+            description: "Maximize Rust core reliability, Arena scores, and zero-trust security."
+                .to_string(),
+            status: GoalStatus::Proposed,
+            initiative_policy: InitiativePolicy::ExecuteAutonomous,
+            priority: 9,
+            success_criteria: vec![
+                "Phase 0 Rust Arena benchmark completed on RTX 5070 Ti".to_string(),
+                "All CI gates green including live multi-process E2E".to_string(),
+            ],
+            trigger_event_types: vec![
+                "rust_ci_failed".to_string(),
+                "new_hf_model".to_string(),
+                "backup_failed".to_string(),
+            ],
+            authorized_by: None,
+        });
+        let _ = self
+            .goals
+            .authorize_goal(&goal.id, "owner", InitiativePolicy::ExecuteAutonomous);
+
+        let mut milestone = MemoryItem::new(
+            MemoryKind::Autobiographical,
+            "nero:v4-rust-launch",
+            "NERO AI v4.0 launched as a 100% Rust-First Autonomous Intelligence OS with Valkey 9, PG18 FORCE RLS, OPA v1, CaMeL, MCP 2026-07-28, and Observation Masking.",
+            MemoryTrust::User,
+        );
+        milestone.source_type = "manual".to_string();
+        milestone.source_ref = "bootstrap:v4-rust".to_string();
+        milestone.confidence = 1.0;
+        milestone.importance_score = 1.0;
+        milestone.tags = vec!["milestone".to_string(), "v4".to_string(), "rust".to_string()];
+        let _ = self.memory.ingest(milestone);
+    }
+
+    pub fn list_missions(&self) -> Vec<Mission> {
+        self.missions
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect()
+    }
+}
+
+// =============================================================================
+// HTTP Request Payloads
+// =============================================================================
+
+#[derive(Debug, Deserialize)]
+struct CreateMissionReq {
+    title: String,
+    objective: String,
+    assigned_agent: Option<String>,
+    priority: Option<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PriorityReq {
+    priority: u8,
+}
+
+#[derive(Debug, Deserialize)]
+struct AuthorizeGoalReq {
+    initiative_policy: InitiativePolicy,
+}
+
+#[derive(Debug, Deserialize)]
+struct MemorySearchReq {
+    query: String,
+    #[serde(default = "default_scopes")]
+    allowed_scopes: Vec<String>,
+    #[serde(default)]
+    allow_private: bool,
+    #[serde(default = "default_limit")]
+    limit: usize,
+}
+
+fn default_scopes() -> Vec<String> {
+    vec!["global".to_string(), "shared:agents".to_string()]
+}
+const fn default_limit() -> usize {
+    10
+}
+
+#[derive(Debug, Deserialize)]
+struct MaskObservationsReq {
+    observations: Vec<ObservationEntry>,
+    #[serde(default = "default_keep_recent")]
+    keep_recent: usize,
+    #[serde(default = "default_min_mask_chars")]
+    min_chars_to_mask: usize,
+}
+
+const fn default_keep_recent() -> usize {
+    4
+}
+const fn default_min_mask_chars() -> usize {
+    400
+}
+
+#[derive(Debug, Deserialize)]
+struct ClaimCheckReq {
+    payload_text: String,
+    #[serde(default = "default_content_type")]
+    content_type: String,
+}
+
+fn default_content_type() -> String {
+    "text/plain; charset=utf-8".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+struct ReflexReq {
+    text: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SpawnReq {
+    mission_id: String,
+    #[serde(default = "default_parent_agent")]
+    parent_agent: String,
+    #[serde(default)]
+    parent_depth: u8,
+    specialist_role: String,
+    requested_tools: Vec<String>,
+    #[serde(default = "default_global_scope")]
+    requested_scopes: Vec<String>,
+    #[serde(default = "default_l2")]
+    requested_autonomy: AutonomyLevel,
+    success_criteria: String,
+    #[serde(default = "default_ttl")]
+    ttl_seconds: u64,
+}
+
+fn default_parent_agent() -> String {
+    "nero-rust-engineer".to_string()
+}
+fn default_global_scope() -> Vec<String> {
+    vec!["global".to_string()]
+}
+const fn default_l2() -> AutonomyLevel {
+    AutonomyLevel::L2
+}
+const fn default_ttl() -> u64 {
+    1800
+}
+
+#[derive(Debug, Deserialize)]
+struct AutonomyReq {
+    ceiling: AutonomyLevel,
+}
+
+#[derive(Debug, Deserialize)]
+struct KillSwitchReq {
+    enabled: bool,
+    #[serde(default = "default_op_reason")]
+    reason: String,
+}
+
+fn default_op_reason() -> String {
+    "operator_action".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+struct EgressReq {
+    url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct TriggerDreamingReq {
+    #[serde(default = "default_manual_trigger")]
+    trigger: DreamingTrigger,
+    #[serde(default = "default_gains")]
+    experiment_gains: Vec<f64>,
+}
+
+const fn default_manual_trigger() -> DreamingTrigger {
+    DreamingTrigger::Manual
+}
+fn default_gains() -> Vec<f64> {
+    vec![0.02, 0.015]
+}
+
+// =============================================================================
+// Axum 0.8 Router & W3C TraceContext Middleware
+// =============================================================================
+
+/// Builds the complete pure-Rust NERO AI v4.0 Axum Control Plane router.
+pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
+    Router::new()
+        .route("/", get(ui_handler))
+        .route("/metrics", get(metrics_handler))
+        .route("/api/v1/health", get(health_handler))
+        .route("/api/v1/overview", get(overview_handler))
+        .route("/api/v1/events/stream", get(sse_handler))
+        .route("/api/v1/missions", get(list_missions).post(create_mission))
+        .route("/api/v1/missions/{id}/{action}", post(control_mission))
+        .route("/api/v1/missions/{id}/priority", patch(reprioritize_mission))
+        .route("/api/v1/goals", get(list_goals).post(create_goal))
+        .route("/api/v1/goals/{id}/authorize", post(authorize_goal))
+        .route("/api/v1/world/nodes", get(list_world_nodes).post(upsert_world_node))
+        .route("/api/v1/world/blast-radius/{key}", get(blast_radius))
+        .route("/api/v1/memory/items", get(list_memory).post(ingest_memory))
+        .route("/api/v1/memory/search", post(search_memory))
+        .route("/api/v1/memory/ppr-search", post(ppr_search_memory))
+        .route("/api/v1/context/mask-observations", post(mask_observations))
+        .route("/api/v1/artifacts/claim-check", post(pack_claim_check))
+        .route("/api/v1/agents/reflex", post(classify_reflex))
+        .route("/api/v1/agents/spawn", post(spawn_specialist))
+        .route("/api/v1/gpu/status", get(gpu_status))
+        .route("/api/v1/skills", get(list_skills))
+        .route("/api/v1/evolution/archive", get(list_archive))
+        .route("/api/v1/dreaming/trigger", post(trigger_dreaming))
+        .route("/api/v1/arena/leaderboard", get(arena_leaderboard))
+        .route("/api/v1/governance/grants", get(list_grants).post(upsert_grant))
+        .route("/api/v1/governance/grants/{id}", delete(revoke_grant))
+        .route("/api/v1/governance/mcp-pins", get(list_mcp_pins).post(pin_mcp_tool))
+        .route("/api/v1/governance/autonomy", put(set_autonomy))
+        .route("/api/v1/governance/kill-switch", post(toggle_kill_switch))
+        .route("/api/v1/egress/check", post(egress_check))
+        .route("/api/v1/audit/verify", get(verify_audit))
+        .route("/v1/models", get(openai_models))
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(&state),
+            trace_and_metrics_mw,
+        ))
+        .with_state(state)
+}
+
+async fn trace_and_metrics_mw(
+    State(st): State<Arc<NeroControlPlane>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    st.http_requests_total.fetch_add(1, Ordering::Relaxed);
+    let trace_hdr = req
+        .headers()
+        .get("traceparent")
+        .and_then(|v| v.to_str().ok())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            let tid = Uuid::new_v4().simple().to_string();
+            let sid = &Uuid::new_v4().simple().to_string()[..16];
+            format!("00-{tid}-{sid}-01")
+        });
+
+    let mut resp = next.run(req).await;
+    if let Ok(val) = HeaderValue::from_str(&trace_hdr) {
+        resp.headers_mut().insert("traceparent", val);
+    }
+    resp
+}
+
+async fn ui_handler() -> Html<&'static str> {
+    Html(MISSION_CONTROL_HTML)
+}
+
+async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
+    let gw_metrics = st.gateway.prometheus_metrics().await;
+    let gpu_metrics = st.gpu.prometheus_metrics().await;
+    let rtr_metrics = st.router.prometheus_metrics();
+    format!(
+        "# HELP nero_api_requests_total Total HTTP requests handled by Rust nero-apid.\n\
+         # TYPE nero_api_requests_total counter\n\
+         nero_api_requests_total {}\n\
+         # HELP nero_api_active_missions Number of tracked missions.\n\
+         # TYPE nero_api_active_missions gauge\n\
+         nero_api_active_missions {}\n\
+         # HELP nero_api_claim_check_blobs Number of offloaded Temporal Claim-Check blobs.\n\
+         # TYPE nero_api_claim_check_blobs gauge\n\
+         nero_api_claim_check_blobs {}\n\
+         {gw_metrics}{gpu_metrics}{rtr_metrics}",
+        st.http_requests_total.load(Ordering::Relaxed),
+        st.list_missions().len(),
+        st.artifacts.count(),
+    )
+}
+
+async fn health_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "status": "ok",
+        "runtime": "rust",
+        "version": VERSION,
+        "kill_switch": st.gateway.kill_switch_enabled(),
+        "autonomy_ceiling": st.gateway.global_autonomy_ceiling(),
+        "active_grants": st.gateway.list_grants().len(),
+        "pinned_mcp_tools": st.gateway.list_mcp_pins().len(),
+    }))
+}
+
+async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    let audit = st.gateway.verify_audit().await;
+    let gpu = st.gpu.telemetry().await;
+    let missions = st.list_missions();
+    let goals = st.goals.list_goals();
+    let grants = st.gateway.list_grants();
+    let mcp_pins = st.gateway.list_mcp_pins();
+    let models = st.router.list_models();
+    let memories_len = st.memory.list_items().len();
+
+    Json(serde_json::json!({
+        "version": VERSION,
+        "runtime": "rust",
+        "governance": {
+            "kill_switch": st.gateway.kill_switch_enabled(),
+            "autonomy_ceiling": st.gateway.global_autonomy_ceiling(),
+            "active_grants": grants.len(),
+            "pinned_mcp_tools": mcp_pins.len(),
+            "audit_valid": audit.valid,
+            "audit_events": audit.checked_rows,
+            "valkey_connected": st.gateway.has_valkey(),
+            "opa_connected": st.gateway.has_opa(),
+            "admin_auth_enabled": !st.gateway.verify_admin_headers(&HeaderMap::new()),
+        },
+        "gpu": gpu,
+        "counts": {
+            "missions": missions.len(),
+            "goals": goals.len(),
+            "world_nodes": st.world.list_nodes().len(),
+            "memories": memories_len,
+            "skills": st.skills.list_skills().len(),
+            "evolution_nodes": st.rsi.list_archive().len(),
+            "dreaming_sessions": st.dreaming.list_sessions().len(),
+            "claim_check_blobs": st.artifacts.count(),
+            "ephemeral_agents": st.spawner.list_active().len(),
+        },
+        "missions": missions,
+        "goals": goals,
+        "grants": grants,
+        "mcp_pins": mcp_pins,
+        "models": models,
+    }))
+}
+
+async fn sse_handler(State(st): State<Arc<NeroControlPlane>>) -> impl IntoResponse {
+    let Json(snapshot) = overview_handler(State(st)).await;
+    let payload = serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".to_string());
+    (
+        [(header::CONTENT_TYPE, "text/event-stream")],
+        format!("event: snapshot\ndata: {payload}\n\n"),
+    )
+}
+
+async fn list_missions(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<Mission>> {
+    Json(st.list_missions())
+}
+
+async fn create_mission(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<CreateMissionReq>,
+) -> (StatusCode, Json<Mission>) {
+    let routed = ReflexRouter::classify(&req.objective);
+    let now = Timestamp::now();
+    let mission = Mission {
+        id: Uuid::new_v4().to_string(),
+        title: req.title,
+        objective: req.objective,
+        assigned_agent: req.assigned_agent.unwrap_or(routed.target_agent),
+        status: MissionStatus::Running,
+        priority: req.priority.unwrap_or(5).clamp(1, 10),
+        reflex_queue: routed.target_queue,
+        category: routed.category,
+        created_at: now,
+        updated_at: now,
+    };
+    st.missions
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(mission.id.clone(), mission.clone());
+    (StatusCode::CREATED, Json(mission))
+}
+
+async fn control_mission(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path((id, action)): Path<(String, String)>,
+) -> Result<Json<Mission>, StatusCode> {
+    let next_status = match action.as_str() {
+        "pause" => MissionStatus::Paused,
+        "resume" => MissionStatus::Running,
+        "cancel" => MissionStatus::Cancelled,
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
+    let mut g = st.missions.write().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_mut(&id).ok_or(StatusCode::NOT_FOUND)?;
+    m.status = next_status;
+    m.updated_at = Timestamp::now();
+    Ok(Json(m.clone()))
+}
+
+async fn reprioritize_mission(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+    Json(req): Json<PriorityReq>,
+) -> Result<Json<Mission>, StatusCode> {
+    let mut g = st.missions.write().unwrap_or_else(|e| e.into_inner());
+    let m = g.get_mut(&id).ok_or(StatusCode::NOT_FOUND)?;
+    m.priority = req.priority.clamp(1, 10);
+    m.updated_at = Timestamp::now();
+    Ok(Json(m.clone()))
+}
+
+async fn list_goals(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<Goal>> {
+    Json(st.goals.list_goals())
+}
+
+async fn create_goal(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(goal): Json<Goal>,
+) -> (StatusCode, Json<Goal>) {
+    (StatusCode::CREATED, Json(st.goals.create_goal(goal)))
+}
+
+async fn authorize_goal(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(req): Json<AuthorizeGoalReq>,
+) -> Result<Json<Goal>, StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    st.goals
+        .authorize_goal(&id, "admin", req.initiative_policy)
+        .map(Json)
+        .map_err(|_| StatusCode::NOT_FOUND)
+}
+
+async fn list_world_nodes(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<WorldNode>> {
+    Json(st.world.list_nodes())
+}
+
+async fn upsert_world_node(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(node): Json<WorldNode>,
+) -> (StatusCode, Json<WorldNode>) {
+    (StatusCode::CREATED, Json(st.world.upsert_node(node)))
+}
+
+async fn blast_radius(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(key): Path<String>,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "target": key,
+        "impacted_nodes": st.world.compute_blast_radius(&key),
+    }))
+}
+
+async fn list_memory(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<MemoryItem>> {
+    Json(st.memory.list_items())
+}
+
+async fn ingest_memory(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(item): Json<MemoryItem>,
+) -> (StatusCode, Json<MemoryItem>) {
+    (StatusCode::CREATED, Json(st.memory.ingest(item)))
+}
+
+async fn search_memory(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<MemorySearchReq>,
+) -> Json<Vec<MemorySearchResult>> {
+    Json(st.memory.hybrid_search(
+        &req.query,
+        &req.allowed_scopes,
+        req.allow_private,
+        None,
+        req.limit,
+    ))
+}
+
+async fn ppr_search_memory(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<MemorySearchReq>,
+) -> Json<Vec<MemorySearchResult>> {
+    Json(st.memory.multi_hop_ppr_search(
+        &req.query,
+        &req.allowed_scopes,
+        req.allow_private,
+        req.limit,
+    ))
+}
+
+async fn mask_observations(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<MaskObservationsReq>,
+) -> Json<MaskedHistoryResult> {
+    let masker = ObservationMasker::new(req.keep_recent, req.min_chars_to_mask);
+    Json(masker.mask_trajectory(&req.observations, &st.artifacts))
+}
+
+async fn pack_claim_check(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<ClaimCheckReq>,
+) -> (StatusCode, Json<PackedPayload>) {
+    (
+        StatusCode::CREATED,
+        Json(st.artifacts.pack_for_temporal(&req.payload_text, req.content_type)),
+    )
+}
+
+async fn classify_reflex(Json(req): Json<ReflexReq>) -> Json<ReflexDecision> {
+    Json(ReflexRouter::classify(&req.text))
+}
+
+async fn spawn_specialist(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<SpawnReq>,
+) -> Result<(StatusCode, Json<EphemeralAgentSpec>), (StatusCode, String)> {
+    st.spawner
+        .spawn(SpawnParams {
+            mission_id: req.mission_id,
+            parent_agent: req.parent_agent,
+            parent_depth: req.parent_depth,
+            parent_tools: vec!["sandbox.*".to_string(), "memory.search".to_string()],
+            parent_scopes: vec!["global".to_string(), "shared:agents".to_string()],
+            parent_autonomy: AutonomyLevel::L3,
+            parent_budget: MissionBudget::default(),
+            specialist_role: req.specialist_role,
+            requested_tools: req.requested_tools,
+            requested_scopes: req.requested_scopes,
+            requested_autonomy: req.requested_autonomy,
+            requested_budget: MissionBudget {
+                max_wall_time_seconds: req.ttl_seconds,
+                max_llm_tokens: 250_000,
+                max_tool_calls: 50,
+            },
+            success_criteria: req.success_criteria,
+            ttl_seconds: req.ttl_seconds,
+        })
+        .map(|spec| (StatusCode::CREATED, Json(spec)))
+        .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))
+}
+
+async fn gpu_status(State(st): State<Arc<NeroControlPlane>>) -> Json<nero_contracts::GpuTelemetry> {
+    Json(st.gpu.telemetry().await)
+}
+
+async fn list_skills(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!(st.skills.list_skills()))
+}
+
+async fn list_archive(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!(st.rsi.list_archive()))
+}
+
+async fn trigger_dreaming(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<TriggerDreamingReq>,
+) -> (StatusCode, Json<DreamingSession>) {
+    let mem_cnt = st.memory.list_items().len();
+    let sess = st
+        .dreaming
+        .run_session(req.trigger, &req.experiment_gains, mem_cnt, 1, 5, 0.005);
+    (StatusCode::CREATED, Json(sess))
+}
+
+async fn arena_leaderboard(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "general_models": st.arena.list_general(),
+        "rust_arena": st.arena.list_rust(),
+    }))
+}
+
+async fn list_grants(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<PersistentGrant>> {
+    Json(st.gateway.list_grants())
+}
+
+async fn upsert_grant(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Json(grant): Json<PersistentGrant>,
+) -> Result<(StatusCode, Json<PersistentGrant>), StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    st.gateway.upsert_grant_synced(grant.clone(), 3600).await;
+    Ok((StatusCode::CREATED, Json(grant)))
+}
+
+async fn revoke_grant(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if st.gateway.revoke_grant_synced(&id).await {
+        Ok(Json(serde_json::json!({ "revoked": id })))
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
+async fn list_mcp_pins(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<McpToolPin>> {
+    Json(st.gateway.list_mcp_pins())
+}
+
+async fn pin_mcp_tool(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Json(pin): Json<McpToolPin>,
+) -> Result<(StatusCode, Json<McpToolPin>), StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    st.gateway.pin_mcp_tool(pin.clone());
+    Ok((StatusCode::CREATED, Json(pin)))
+}
+
+async fn set_autonomy(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Json(req): Json<AutonomyReq>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    st.gateway.set_global_autonomy(req.ceiling);
+    Ok(Json(serde_json::json!({
+        "autonomy_ceiling": st.gateway.global_autonomy_ceiling()
+    })))
+}
+
+async fn toggle_kill_switch(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Json(req): Json<KillSwitchReq>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    st.gateway.set_kill_switch(req.enabled);
+    Ok(Json(serde_json::json!({
+        "kill_switch": st.gateway.kill_switch_enabled(),
+        "reason": req.reason,
+    })))
+}
+
+async fn egress_check(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<EgressReq>,
+) -> Json<EgressDecision> {
+    Json(st.gateway.evaluate_egress_url(&req.url))
+}
+
+async fn verify_audit(State(st): State<Arc<NeroControlPlane>>) -> Json<AuditVerification> {
+    Json(st.gateway.verify_audit().await)
+}
+
+async fn openai_models(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "object": "list",
+        "data": st.router.list_models(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn rust_control_plane_bootstraps_and_enforces_admin_auth() {
+        let gw = Arc::new(ToolGateway::new().with_admin_token("rust-admin-secret"));
+        let gpu = Arc::new(GpuResourceManager::for_rtx_5070_ti(false));
+        let rtr = Arc::new(ModelRouter::with_default_nero_profiles());
+        let cp = Arc::new(NeroControlPlane::new(gw, gpu, rtr));
+
+        assert!(!cp.memory.lookup_rustc_error("E0382").is_empty());
+        assert_eq!(cp.world.compute_blast_radius("vm:vm-data").len(), 2);
+        assert!(!cp.gateway.verify_admin_headers(&HeaderMap::new()));
+
+        let mut hdrs = HeaderMap::new();
+        hdrs.insert("x-nero-admin-token", HeaderValue::from_static("rust-admin-secret"));
+        assert!(cp.gateway.verify_admin_headers(&hdrs));
+
+        // Verify SSRF block & Prometheus output natively
+        assert!(
+            !cp.gateway
+                .evaluate_egress_url("http://169.254.169.254/latest/meta-data/")
+                .allowed
+        );
+        let metrics = metrics_handler(State(Arc::clone(&cp))).await;
+        assert!(metrics.contains("nero_api_requests_total"));
+        assert!(metrics.contains("nero_gpu_vram_budget_mb 14800"));
+        assert!(metrics.contains("nero_router_open_circuits 0"));
+    }
+}
