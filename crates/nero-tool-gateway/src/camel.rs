@@ -23,7 +23,9 @@ pub enum DataProvenance {
 pub enum CapabilityError {
     #[error("CaMeL control-flow violation: untrusted source '{source_ref}' cannot select tools or branches")]
     UntrustedControlFlow { source_ref: String },
-    #[error("CaMeL capability violation: payload from '{source_ref}' denies reader sink '{sink_id}'")]
+    #[error(
+        "CaMeL capability violation: payload from '{source_ref}' denies reader sink '{sink_id}'"
+    )]
     UnauthorizedSink { source_ref: String, sink_id: String },
 }
 

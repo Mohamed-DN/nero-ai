@@ -114,7 +114,13 @@ impl OpaHttpClient {
             }
         });
 
-        let response = match self.http.post(&self.endpoint_url).json(&payload).send().await {
+        let response = match self
+            .http
+            .post(&self.endpoint_url)
+            .json(&payload)
+            .send()
+            .await
+        {
             Ok(resp) if resp.status().is_success() => resp,
             _ => return (PolicyDecisionKind::Deny, "opa_pdp_unreachable".to_string()),
         };
@@ -138,10 +144,7 @@ impl OpaHttpClient {
                 };
                 (kind, res.reason)
             }
-            None => (
-                PolicyDecisionKind::Deny,
-                "opa_pdp_empty_result".to_string(),
-            ),
+            None => (PolicyDecisionKind::Deny, "opa_pdp_empty_result".to_string()),
         }
     }
 }

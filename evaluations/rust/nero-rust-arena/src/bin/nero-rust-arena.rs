@@ -101,10 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    let synthetic_diff: String = candidate_code
-        .lines()
-        .map(|l| format!("+{l}\n"))
-        .collect();
+    let synthetic_diff: String = candidate_code.lines().map(|l| format!("+{l}\n")).collect();
     let anti_cheat = inspect_rust_diff(&synthetic_diff);
     if !anti_cheat.clean {
         return Err(format!("anti-cheat rejected candidate: {:?}", anti_cheat.violations).into());
@@ -139,7 +136,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         error_handling_score: if outcome.clippy_ok { 1.0 } else { 0.0 },
         existing_repo_score: if outcome.tests_ok { 1.0 } else { 0.0 },
         multi_file_score: if outcome.tests_ok { 1.0 } else { 0.0 },
-        documentation_score: if candidate_code.contains("///") { 1.0 } else { 0.5 },
+        documentation_score: if candidate_code.contains("///") {
+            1.0
+        } else {
+            0.5
+        },
         generated_perf_score: if outcome.tests_ok { 1.0 } else { 0.0 },
         tokens_per_sec: tok_per_sec,
         ttft_ms,

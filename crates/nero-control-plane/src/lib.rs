@@ -145,7 +145,11 @@ impl NeroControlPlane {
             ("vm:vm-data", WorldNodeType::Vm, "vm-data (PG18 + Valkey 9)"),
             ("vm:vm-control", WorldNodeType::Vm, "vm-control (Rust OS)"),
             ("db:nero-pg18", WorldNodeType::Database, "PostgreSQL 18"),
-            ("hw:rtx-5070-ti", WorldNodeType::Hardware, "RTX 5070 Ti 16 GB"),
+            (
+                "hw:rtx-5070-ti",
+                WorldNodeType::Hardware,
+                "RTX 5070 Ti 16 GB",
+            ),
         ] {
             self.world.upsert_node(WorldNode {
                 external_key: key.to_string(),
@@ -156,7 +160,8 @@ impl NeroControlPlane {
         }
         self.world.link("vm:vm-data", "runs_on", "host:proxmox");
         self.world.link("db:nero-pg18", "runs_on", "vm:vm-data");
-        self.world.link("vm:vm-control", "depends_on", "db:nero-pg18");
+        self.world
+            .link("vm:vm-control", "depends_on", "db:nero-pg18");
 
         let goal = self.goals.create_goal(Goal {
             id: Uuid::new_v4().to_string(),
@@ -192,7 +197,11 @@ impl NeroControlPlane {
         milestone.source_ref = "bootstrap:v4-rust".to_string();
         milestone.confidence = 1.0;
         milestone.importance_score = 1.0;
-        milestone.tags = vec!["milestone".to_string(), "v4".to_string(), "rust".to_string()];
+        milestone.tags = vec![
+            "milestone".to_string(),
+            "v4".to_string(),
+            "rust".to_string(),
+        ];
         let _ = self.memory.ingest(milestone);
     }
 
@@ -359,10 +368,16 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/events/stream", get(sse_handler))
         .route("/api/v1/missions", get(list_missions).post(create_mission))
         .route("/api/v1/missions/{id}/{action}", post(control_mission))
-        .route("/api/v1/missions/{id}/priority", patch(reprioritize_mission))
+        .route(
+            "/api/v1/missions/{id}/priority",
+            patch(reprioritize_mission),
+        )
         .route("/api/v1/goals", get(list_goals).post(create_goal))
         .route("/api/v1/goals/{id}/authorize", post(authorize_goal))
-        .route("/api/v1/world/nodes", get(list_world_nodes).post(upsert_world_node))
+        .route(
+            "/api/v1/world/nodes",
+            get(list_world_nodes).post(upsert_world_node),
+        )
         .route("/api/v1/world/blast-radius/{key}", get(blast_radius))
         .route("/api/v1/memory/items", get(list_memory).post(ingest_memory))
         .route("/api/v1/memory/search", post(search_memory))
@@ -376,9 +391,15 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/evolution/archive", get(list_archive))
         .route("/api/v1/dreaming/trigger", post(trigger_dreaming))
         .route("/api/v1/arena/leaderboard", get(arena_leaderboard))
-        .route("/api/v1/governance/grants", get(list_grants).post(upsert_grant))
+        .route(
+            "/api/v1/governance/grants",
+            get(list_grants).post(upsert_grant),
+        )
         .route("/api/v1/governance/grants/{id}", delete(revoke_grant))
-        .route("/api/v1/governance/mcp-pins", get(list_mcp_pins).post(pin_mcp_tool))
+        .route(
+            "/api/v1/governance/mcp-pins",
+            get(list_mcp_pins).post(pin_mcp_tool),
+        )
         .route("/api/v1/governance/autonomy", put(set_autonomy))
         .route("/api/v1/governance/kill-switch", post(toggle_kill_switch))
         .route("/api/v1/egress/check", post(egress_check))
@@ -660,7 +681,10 @@ async fn pack_claim_check(
 ) -> (StatusCode, Json<PackedPayload>) {
     (
         StatusCode::CREATED,
-        Json(st.artifacts.pack_for_temporal(&req.payload_text, req.content_type)),
+        Json(
+            st.artifacts
+                .pack_for_temporal(&req.payload_text, req.content_type),
+        ),
     )
 }
 
@@ -837,7 +861,10 @@ mod tests {
         assert!(!cp.gateway.verify_admin_headers(&HeaderMap::new()));
 
         let mut hdrs = HeaderMap::new();
-        hdrs.insert("x-nero-admin-token", HeaderValue::from_static("rust-admin-secret"));
+        hdrs.insert(
+            "x-nero-admin-token",
+            HeaderValue::from_static("rust-admin-secret"),
+        );
         assert!(cp.gateway.verify_admin_headers(&hdrs));
 
         // Verify SSRF block & Prometheus output natively

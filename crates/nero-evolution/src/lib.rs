@@ -437,10 +437,7 @@ impl DreamingEngine {
     }
 
     #[must_use]
-    pub const fn should_trigger_on_idle(
-        gpu_idle_minutes: u32,
-        interactive_active: bool,
-    ) -> bool {
+    pub const fn should_trigger_on_idle(gpu_idle_minutes: u32, interactive_active: bool) -> bool {
         !interactive_active && gpu_idle_minutes >= 20
     }
 

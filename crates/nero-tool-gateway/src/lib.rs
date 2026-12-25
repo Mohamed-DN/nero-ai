@@ -327,7 +327,10 @@ impl ToolGateway {
         let Some(ref expected) = self.admin_token else {
             return true;
         };
-        if let Some(val) = headers.get("x-nero-admin-token").and_then(|v| v.to_str().ok()) {
+        if let Some(val) = headers
+            .get("x-nero-admin-token")
+            .and_then(|v| v.to_str().ok())
+        {
             return constant_time_eq(val.as_bytes(), expected.as_bytes());
         }
         if let Some(auth) = headers.get("authorization").and_then(|v| v.to_str().ok()) {

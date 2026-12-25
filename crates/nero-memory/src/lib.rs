@@ -292,7 +292,10 @@ impl PermanentMemoryEngine {
 
     /// Ingests a memory with quarantine anti-poisoning, deduplication, and bitemporal superseding.
     pub fn ingest(&self, mut item: MemoryItem) -> MemoryItem {
-        if matches!(item.kind, MemoryKind::Autobiographical | MemoryKind::Preference) {
+        if matches!(
+            item.kind,
+            MemoryKind::Autobiographical | MemoryKind::Preference
+        ) {
             item.decay_rate = 0.0;
         }
 
@@ -334,7 +337,8 @@ impl PermanentMemoryEngine {
 
             if overlap >= 0.85 {
                 if let Some(existing) = guard.items.get_mut(&existing_id) {
-                    existing.confidence = (existing.confidence.max(item.confidence) + 0.05).min(1.0);
+                    existing.confidence =
+                        (existing.confidence.max(item.confidence) + 0.05).min(1.0);
                     existing.access_count += 1;
                     existing.last_accessed_at = now;
                     return existing.clone();
@@ -488,9 +492,7 @@ impl PermanentMemoryEngine {
                 let it = guard.items.get(id)?;
                 let base_rrf = vec_rank.get(id).map_or(0.0, |r| 1.0 / (rrf_k + *r as f64))
                     + fts_rank.get(id).map_or(0.0, |r| 1.0 / (rrf_k + *r as f64))
-                    + trgm_rank
-                        .get(id)
-                        .map_or(0.0, |r| 0.5 / (rrf_k + *r as f64));
+                    + trgm_rank.get(id).map_or(0.0, |r| 0.5 / (rrf_k + *r as f64));
                 let retention = effective_retention(it, now);
                 let score = base_rrf
                     * it.trust.multiplier()
@@ -581,7 +583,12 @@ impl PermanentMemoryEngine {
         for _ in 0..12 {
             let mut next: HashMap<String, f64> = eligible
                 .iter()
-                .map(|id| (id.clone(), (1.0 - damping) * *teleport.get(id).unwrap_or(&0.0)))
+                .map(|id| {
+                    (
+                        id.clone(),
+                        (1.0 - damping) * *teleport.get(id).unwrap_or(&0.0),
+                    )
+                })
                 .collect();
             for (nid, neighbors) in &adj {
                 let sc = *scores.get(nid).unwrap_or(&0.0);
@@ -601,8 +608,7 @@ impl PermanentMemoryEngine {
             scores = next;
         }
 
-        let mut ranked: Vec<(String, f64)> =
-            scores.into_iter().filter(|(_, s)| *s > 0.0).collect();
+        let mut ranked: Vec<(String, f64)> = scores.into_iter().filter(|(_, s)| *s > 0.0).collect();
         ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
         ranked.truncate(limit.max(1));
 

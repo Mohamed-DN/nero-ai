@@ -206,8 +206,8 @@ fn read_resp_value<'a, R: AsyncBufReadExt + AsyncReadExt + Unpin + Send>(
                 reader.read_exact(&mut buf).await?;
                 let mut crlf = [0u8; 2];
                 reader.read_exact(&mut crlf).await?;
-                let text = String::from_utf8(buf)
-                    .map_err(|e| ValkeyError::Protocol(e.to_string()))?;
+                let text =
+                    String::from_utf8(buf).map_err(|e| ValkeyError::Protocol(e.to_string()))?;
                 Ok(RespValue::Bulk(Some(text)))
             }
             '*' => {

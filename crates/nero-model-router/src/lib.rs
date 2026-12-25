@@ -343,7 +343,10 @@ impl ModelRouter {
             Ok(resp) if resp.status().is_success() => {
                 let body: serde_json::Value = resp.json().await.map_err(|e| {
                     self.record_failure(&target.backend_id);
-                    (StatusCode::BAD_GATEWAY, format!("invalid upstream json: {e}"))
+                    (
+                        StatusCode::BAD_GATEWAY,
+                        format!("invalid upstream json: {e}"),
+                    )
                 })?;
                 self.record_success(&target.backend_id);
                 if let Some(key) = Self::cache_key(req) {

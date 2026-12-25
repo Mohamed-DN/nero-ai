@@ -499,10 +499,7 @@ impl AgentSpawner {
         }
 
         let mut g = self.active.write().unwrap_or_else(|e| e.into_inner());
-        let active_count = g
-            .values()
-            .filter(|a| a.mission_id == p.mission_id)
-            .count();
+        let active_count = g.values().filter(|a| a.mission_id == p.mission_id).count();
         if active_count >= Self::MAX_ACTIVE_PER_MISSION {
             return Err(SpawnError::FanOutExceeded);
         }
