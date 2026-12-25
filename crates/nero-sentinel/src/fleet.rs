@@ -251,7 +251,7 @@ impl FleetRegistry {
                 entry.1 += 1;
             }
 
-            if let Some(ref gwf) = gateway_filter {
+            if let Some(gwf) = gateway_filter {
                 if !gw_name.eq_ignore_ascii_case(gwf) {
                     continue;
                 }
