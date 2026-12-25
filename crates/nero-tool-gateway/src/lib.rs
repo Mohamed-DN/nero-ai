@@ -12,8 +12,8 @@ use axum::{
 use dashmap::DashMap;
 use jiff::Timestamp;
 use nero_contracts::{
-    AuditEvent, AutonomyLevel, McpElicitationMode, McpToolPin, PersistentGrant,
-    PolicyDecisionKind, PolicyEvaluation, RiskClass, ToolCallRequest,
+    AuditEvent, AutonomyLevel, McpElicitationMode, McpToolPin, PersistentGrant, PolicyDecisionKind,
+    PolicyEvaluation, RiskClass, ToolCallRequest,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

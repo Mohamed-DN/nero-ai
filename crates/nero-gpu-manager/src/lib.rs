@@ -767,9 +767,7 @@ mod tests {
     async fn waiter_queue_orders_by_priority_then_resident_model_affinity() {
         let mgr = GpuResourceManager::for_rtx_5070_ti(false);
         mgr.register_model(qwen4_stq()).await.expect("qwen4");
-        mgr.register_model(muse_unbound_exl3())
-            .await
-            .expect("muse");
+        mgr.register_model(muse_unbound_exl3()).await.expect("muse");
 
         // Load qwen4 as active resident model
         let g = mgr
