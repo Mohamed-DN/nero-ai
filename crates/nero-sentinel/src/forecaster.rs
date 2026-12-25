@@ -134,7 +134,11 @@ pub fn forecast_series(req: &ForecastRequest) -> ForecastResult {
         let denom = req.threshold.abs().max(1.0);
         let margin = ((predicted_peak - req.threshold) / denom).clamp(0.0, 0.5);
         let immediacy = 1.0 - (step as f64 / (horizon_steps as f64 + 1.0)) * 0.25;
-        let cp_boost = if cusum_changepoint_detected { 0.08 } else { 0.0 };
+        let cp_boost = if cusum_changepoint_detected {
+            0.08
+        } else {
+            0.0
+        };
         ((0.68 + margin * 0.4 + cp_boost) * immediacy).clamp(0.50, 0.99)
     } else {
         let proximity = (predicted_peak / req.threshold.abs().max(1.0)).clamp(0.0, 1.0);

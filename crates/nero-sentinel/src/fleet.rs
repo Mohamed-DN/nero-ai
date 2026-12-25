@@ -528,6 +528,9 @@ mod tests {
 
         // Chaos strictly BLOCKED on non-sandbox ("lab")
         let blocked = reg.plan_sandbox_chaos("nero-pg18-core", ChaosScenario::CpuLoadSpike, 30);
-        assert!(matches!(blocked, Err(ChaosError::NonSandboxForbidden(_, _))));
+        assert!(matches!(
+            blocked,
+            Err(ChaosError::NonSandboxForbidden(_, _))
+        ));
     }
 }

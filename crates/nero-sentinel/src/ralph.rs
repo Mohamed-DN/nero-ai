@@ -98,8 +98,12 @@ impl SignedRunbook {
 
     #[must_use]
     pub fn verify_integrity(&self) -> bool {
-        let expected =
-            Self::compute_digest(&self.name, &self.version, self.risk_class, &self.artifact_body);
+        let expected = Self::compute_digest(
+            &self.name,
+            &self.version,
+            self.risk_class,
+            &self.artifact_body,
+        );
         expected == self.sha256_digest
     }
 }

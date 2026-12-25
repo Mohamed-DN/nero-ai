@@ -138,7 +138,10 @@ pub fn inspect_sql(sql: &str, mode: SqlGuardMode) -> SqlGuardVerdict {
         }
     }
     if first == "SELECT" && words.iter().any(|w| w == "INTO") {
-        push_unique(&mut violations, "select_into_table_creation_blocked".to_string());
+        push_unique(
+            &mut violations,
+            "select_into_table_creation_blocked".to_string(),
+        );
     }
 
     // 5. Block dangerous server-side file/RCE/admin functions across PostgreSQL & Oracle
@@ -171,7 +174,10 @@ pub fn inspect_sql(sql: &str, mode: SqlGuardMode) -> SqlGuardVerdict {
             push_unique(&mut violations, format!("dangerous_server_function:{w}"));
         }
         if mode == SqlGuardMode::StrictReadOnly && w.starts_with("HYPOPG_") {
-            push_unique(&mut violations, format!("hypopg_requires_simulation_mode:{w}"));
+            push_unique(
+                &mut violations,
+                format!("hypopg_requires_simulation_mode:{w}"),
+            );
         }
     }
 

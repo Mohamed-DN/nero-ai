@@ -1013,10 +1013,11 @@ mod tests {
         assert!(metrics.contains("nero_router_open_circuits 0"));
 
         // Verify v5.0 Sentinel integration natively inside Control Plane
-        assert!(!cp
-            .sentinel
-            .guard_sql("SELECT 1; DROP TABLE users;", SqlGuardMode::StrictReadOnly)
-            .allowed);
+        assert!(
+            !cp.sentinel
+                .guard_sql("SELECT 1; DROP TABLE users;", SqlGuardMode::StrictReadOnly)
+                .allowed
+        );
         assert!(cp
             .sentinel
             .plan_sandbox_chaos("nero-pg18-core", ChaosScenario::CpuLoadSpike, 15)
