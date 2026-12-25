@@ -1,10 +1,10 @@
 <div align="center">
 
-# NERO AI v4.0 — Rust-First Autonomous Intelligence OS
+# NERO AI v5.0 — Rust-First Autonomous Intelligence & Sentinel OS
 
-**100% Rust Core OS (10-Crate Cargo Workspace) + Thin Optional Python AI-SDK Adapter**
+**100% Rust Core OS (11-Crate Cargo Workspace) + Thin Optional Python AI-SDK Adapter**
 
-*Proactive, model-agnostic, durable, uncensored-capable, self-improving 24/7 intelligence platform engineered in Rust for Proxmox VE + NVIDIA RTX 5070 Ti (16 GB Blackwell) — verified end-to-end across 6 live CI pipelines.*
+*Proactive, model-agnostic, durable, uncensored-capable, self-improving 24/7 intelligence & autonomous DBA fleet platform engineered in Rust for Proxmox VE + NVIDIA RTX 5070 Ti (16 GB Blackwell) — verified end-to-end across 6 live CI pipelines.*
 
 [![CI Pipeline](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml)
 [![Rust](https://img.shields.io/badge/core%20OS-100%25%20Rust%20%28Axum%20%2B%20Tokio%29-DEA584.svg)](Cargo.toml)
@@ -19,10 +19,11 @@
 
 ## Executive Overview
 
-**NERO AI v4.0** is a **Rust-First Personal Autonomous Intelligence Operating System**. Rather than duplicating platform logic across languages, **100% of NERO's core OS, Control Plane, Governance, Memory, Cognitive Engine, Evolution/RSI, GPU Resource Manager, Model Router, and Arena Harness compile natively in a single 10-crate Rust workspace**:
+**NERO AI v5.0** is a **Rust-First Personal Autonomous Intelligence & Sentinel Operating System**. Rather than duplicating platform logic across languages, **100% of NERO's core OS, Control Plane, Governance, Memory, Cognitive Engine, Evolution/RSI, Autonomous DBA Sentinel, GPU Resource Manager, Model Router, and Arena Harness compile natively in a single 11-crate Rust workspace**:
 
-- **Zero-GC, Sub-Millisecond Rust Core (`crates/`, v0.4.0):**
-  - `nero-control-plane` (**`nero-apid`**): Unified Axum 0.8 REST/SSE Control Plane, embedded **Mission Control v4.0 Web UI**, constant-time Admin Auth, W3C `traceparent`, and Prometheus `/metrics`.
+- **Zero-GC, Sub-Millisecond Rust Core (`crates/`, v0.5.0):**
+  - `nero-control-plane` (**`nero-apid`**): Unified Axum 0.8 REST/SSE Control Plane, embedded **Mission Control v5.0 Web UI (`Cmd+K` Command Palette + A–Z High-Density Fleet)**, constant-time Admin Auth, W3C `traceparent`, and Prometheus `/metrics`.
+  - `nero-sentinel` (**NEW in v5.0** — [Blueprint 15](docs/architecture/15-v5-sentinel-wasm-and-autonomous-fleet-os.md), [ADR-0025](docs/adr/0025-v5-sentinel-engine-wasm-sandbox-and-ast-sql-guard.md)): Pure-Rust **Holt/MAD/CUSUM Predictive Forecaster**, **100-Line Sliding-Window Log Forensics ("The Watcher")**, **Multi-Dialect Lexical/AST Read-Only SQL Safety Guard**, **HypoPG Hypothetical Index Advisor**, **Hardened RALPH Engine** with SHA-256 pinned Code-as-Data runbooks & Skill Crystallization, **4,000+ DB A–Z Fleet Index**, **5-Pillar Compliance Auditor**, and **Sandbox-Only Fail-Closed Chaos Injector**.
   - `nero-tool-gateway` (**`nero-tool-gatewayd`**): Zero-Trust PEP, **MCP 2026-07-28 Stateless `/mcp`**, Cryptographic SHA-256 Tool Pinning (OWASP `ASI02`/`ASI04`), **Zero-Credentials Anti-SSRF Egress Proxy**, **CaMeL Capability Lattice**, live **OPA v1 HTTP PDP client**, pure-Rust async **Valkey 9** client (zero `redis` crates), and SHA-256 Audit Chain.
   - `nero-gpu-manager` (**`nero-gpu-managerd`**): RTX 5070 Ti 16 GB TTL Lease FSM, heartbeat renewal, priority waiter queue with prefix-cache affinity, OOM recovery, and WoL.
   - `nero-model-router` (**`nero-model-routerd`**): OpenAI-compatible LLM gateway with per-backend **Circuit Breakers**, deterministic exact cache, and automatic failover (`Basalt`/`ExLlamaV3` → `ik_llama.cpp`/`llama.cpp`).
@@ -105,7 +106,8 @@ nero-ai/
 ├── deny.toml                          # Zero-advisory supply-chain & license policy
 ├── crates/
 │   ├── nero-contracts/                # Shared typed contracts (grants, leases, MCP pins, audit, arena)
-│   ├── nero-control-plane/            # 100% Rust Axum Control Plane (`nero-apid`) + Mission Control v4.0 UI
+│   ├── nero-control-plane/            # 100% Rust Axum Control Plane (`nero-apid`) + Mission Control v5.0 UI (`Cmd+K`)
+│   ├── nero-sentinel/                 # Predictive Forecaster, Watcher Forensics, SQL AST Guard, HypoPG, RALPH, Fleet & Chaos
 │   ├── nero-tool-gateway/             # Zero-Trust PEP, MCP `/mcp`, Anti-SSRF Egress, CaMeL, Valkey 9, OPA (`nero-tool-gatewayd`)
 │   ├── nero-gpu-manager/              # RTX 5070 Ti 16 GB TTL Lease FSM, priority waiter queue (`nero-gpu-managerd`)
 │   ├── nero-model-router/             # OpenAI-compatible LLM Router, Circuit Breakers, failover (`nero-model-routerd`)

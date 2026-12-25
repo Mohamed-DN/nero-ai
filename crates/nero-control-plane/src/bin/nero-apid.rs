@@ -43,7 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = build_router(control_plane);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
-    println!("nero-apid v0.4.0 (100% Rust Control Plane) listening on http://{bind_addr}");
+    println!("nero-apid v0.5.0 (100% Rust Control Plane + Sentinel) listening on http://{bind_addr}");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

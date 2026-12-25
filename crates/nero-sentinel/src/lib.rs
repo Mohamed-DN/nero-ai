@@ -1,0 +1,125 @@
+//! NERO AI v5.0 — Autonomous Sentinel, WASI-Hardened RALPH & Fleet Intelligence Engine.
+//!
+//! Pure-Rust synthesis combining the strongest architectural features from `DB-AI`
+//! (`origin/DN` + async/bulk branches) with 2025–2026 open-source Rust Agent OS & AI-DBA
+//! leaders (`OpenFang`, `crystaldba/postgres-mcp`, `isdaniel/pgtuner_mcp`, `grafana/augurs`,
+//! `sqlparser-rs` + WASI P2, and `MemOS` Skill Crystallization):
+//! - `forecaster`: Sub-millisecond Holt Double Exponential Smoothing + MAD + CUSUM
+//! - `watcher`: 100-line sliding-window log forensics ring buffer + burst deduplication
+//! - `sql_guard`: Multi-dialect lexical/AST read-only SQL guard blocking stacked SQL & server RCE
+//! - `hypopg`: HypoPG hypothetical index `EXPLAIN` cost-reduction & redundancy advisor
+//! - `ralph`: Hardened RALPH decision engine + SHA-256 pinned Code-as-Data + Skill Crystallization
+//! - `fleet`: High-density A–Z fleet index (4,000+ DBs), 5-pillar compliance & sandbox-only chaos
+//! - `sql_packs`: Sanitized zero-roundtrip JSON SQL packs for PostgreSQL 18 & Oracle 19c/23ai
+
+pub mod fleet;
+pub mod forecaster;
+pub mod hypopg;
+pub mod ralph;
+pub mod sql_guard;
+pub mod sql_packs;
+pub mod watcher;
+
+use fleet::{
+    ChaosError, ChaosPlan, ChaosScenario, DatabaseComplianceReport, FleetIndexBy, FleetQueryResult,
+    FleetRegistry,
+};
+use forecaster::{forecast_series, ForecastRequest, ForecastResult};
+use hypopg::{evaluate_hypothetical_index, HypoPgEvaluationInput, HypoPgRecommendation};
+use ralph::{RalphDecisionRequest, RalphEngine, RalphVerdict, SignedRunbook};
+use sql_guard::{inspect_sql, SqlGuardMode, SqlGuardVerdict};
+use sql_packs::{builtin_diagnostic_packs, DiagnosticSqlPack};
+use watcher::{ForensicIncident, LogForensicsWatcher};
+
+/// Unified pure-Rust facade for all NERO Sentinel v5.0 capabilities.
+pub struct NeroSentinelEngine {
+    pub watcher: LogForensicsWatcher,
+    pub ralph: RalphEngine,
+    pub fleet: FleetRegistry,
+}
+
+impl NeroSentinelEngine {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            watcher: LogForensicsWatcher::default(),
+            ralph: RalphEngine::default(),
+            fleet: FleetRegistry::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn forecast(&self, req: &ForecastRequest) -> ForecastResult {
+        forecast_series(req)
+    }
+
+    pub fn watch_logs(&self, target: &str, lines: &[String]) -> Vec<ForensicIncident> {
+        self.watcher.ingest_lines(target, lines)
+    }
+
+    #[must_use]
+    pub fn guard_sql(&self, sql: &str, mode: SqlGuardMode) -> SqlGuardVerdict {
+        inspect_sql(sql, mode)
+    }
+
+    #[must_use]
+    pub fn evaluate_hypopg(&self, input: &HypoPgEvaluationInput) -> HypoPgRecommendation {
+        evaluate_hypothetical_index(input)
+    }
+
+    #[must_use]
+    pub fn ralph_decide(&self, req: &RalphDecisionRequest) -> RalphVerdict {
+        self.ralph.decide(req)
+    }
+
+    pub fn list_signed_runbooks(&self) -> Vec<SignedRunbook> {
+        self.ralph.list_runbooks()
+    }
+
+    #[must_use]
+    pub fn query_fleet(
+        &self,
+        search: Option<&str>,
+        letter: Option<char>,
+        index_by: FleetIndexBy,
+        gateway_filter: Option<&str>,
+    ) -> FleetQueryResult {
+        self.fleet.query(search, letter, index_by, gateway_filter)
+    }
+
+    #[must_use]
+    pub fn audit_fleet(&self) -> Vec<DatabaseComplianceReport> {
+        self.fleet.audit_all()
+    }
+
+    pub fn plan_sandbox_chaos(
+        &self,
+        target: &str,
+        scenario: ChaosScenario,
+        duration_secs: u32,
+    ) -> Result<ChaosPlan, ChaosError> {
+        self.fleet
+            .plan_sandbox_chaos(target, scenario, duration_secs)
+    }
+
+    #[must_use]
+    pub fn diagnostic_packs(&self) -> Vec<DiagnosticSqlPack> {
+        builtin_diagnostic_packs()
+    }
+
+    #[must_use]
+    pub fn summary_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "fleet_targets": self.fleet.query(None, None, FleetIndexBy::Name, None).total_fleet,
+            "signed_runbooks": self.ralph.list_runbooks().len(),
+            "forensic_incidents": self.watcher.list_incidents().len(),
+            "diagnostic_sql_packs": builtin_diagnostic_packs().len(),
+        })
+    }
+}
+
+impl Default for NeroSentinelEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}

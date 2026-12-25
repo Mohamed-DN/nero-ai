@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NERO AI v4.0 — Rust Mission Control</title>
+  <title>NERO AI v5.0 — Rust Mission Control &amp; Sentinel OS</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -22,14 +22,16 @@
     header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px; }
     h1 { margin: 0; font-size: 1.4rem; letter-spacing: 0.04em; }
     .subtitle { color: var(--muted); font-size: 0.85rem; }
-    .controls, .status-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .controls, .status-bar, .alpha-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
     .status-bar { margin-bottom: 16px; }
+    .alpha-bar { margin-bottom: 10px; }
     select, input, button { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; }
     button { cursor: pointer; font-weight: 600; }
     button.primary { background: #c2410c; border-color: var(--accent); }
     button.danger { background: #991b1b; border-color: var(--danger); }
     button.ok { background: #166534; border-color: var(--ok); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+    button.chip { padding: 4px 8px; font-size: 0.75rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
     .card h2 { margin: 0 0 12px 0; font-size: 1rem; color: var(--sky); display: flex; justify-content: space-between; align-items: center; }
     .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; background: #1e293b; color: var(--text); }
@@ -44,16 +46,22 @@
     .muted { color: var(--muted); font-size: 0.8rem; }
     .form-inline { display: flex; gap: 8px; margin-bottom: 12px; }
     .form-inline input { flex: 1; }
+    .palette-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 100; align-items: flex-start; justify-content: center; padding-top: 14vh; }
+    .palette-backdrop.open { display: flex; }
+    .palette { width: min(620px, 92vw); background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 14px; box-shadow: 0 24px 64px rgba(0,0,0,0.6); }
+    .palette input { width: 100%; margin-bottom: 10px; font-size: 0.95rem; }
+    .palette-item { width: 100%; text-align: left; margin-bottom: 6px; background: #1e293b; border: 1px solid #334155; }
   </style>
 </head>
 <body>
   <header>
     <div>
-      <h1>NERO AI v4.0 — RUST MISSION CONTROL</h1>
-      <div class="subtitle">100% Rust Core OS (Axum + Tokio) · Valkey 9 · PostgreSQL 18 · OPA v1 · RTX 5070 Ti 16 GB</div>
+      <h1>NERO AI v5.0 — RUST MISSION CONTROL</h1>
+      <div class="subtitle">11-Crate Pure-Rust OS (Axum + Tokio + Sentinel) · Valkey 9 · PG18 · OPA v1 · RTX 5070 Ti 16 GB</div>
     </div>
     <div class="controls">
-      <input id="adminTokenInput" type="password" placeholder="Admin Token" style="width: 170px;" />
+      <button onclick="openPalette()">Cmd+K Palette</button>
+      <input id="adminTokenInput" type="password" placeholder="Admin Token" style="width: 155px;" />
       <label class="muted">Autonomy:</label>
       <select id="autonomySelect" onchange="setAutonomy(this.value)">
         <option value="L0">L0 Assistant</option>
@@ -89,6 +97,25 @@
     </section>
 
     <section class="card">
+      <h2>Sentinel High-Density Fleet (A–Z) <span id="fleetCount" class="pill ok">0</span></h2>
+      <div class="form-inline">
+        <input id="fleetSearch" placeholder="Filter by DB name or host..." oninput="loadFleet()" />
+        <button class="primary" onclick="runFleetAudit()">5-Pillar Audit</button>
+      </div>
+      <div class="alpha-bar" id="alphaBar"></div>
+      <div id="fleetList" class="muted">Loading fleet...</div>
+    </section>
+
+    <section class="card">
+      <h2>SQL Safety Guard &amp; Watcher Forensics <span id="sqlBadge" class="pill ok">AST Guard</span></h2>
+      <div class="form-inline">
+        <input id="sqlInput" value="SELECT queryid, calls FROM pg_stat_statements LIMIT 10" />
+        <button class="primary" onclick="testSqlGuard()">Verify SQL</button>
+      </div>
+      <div id="sqlVerdict" class="muted">Strict lexical/AST read-only SQL check active.</div>
+    </section>
+
+    <section class="card">
       <h2>Persistent Goals <span id="goalCount" class="pill">0</span></h2>
       <div id="goalsList"></div>
     </section>
@@ -118,8 +145,50 @@
     </section>
   </div>
 
+  <!-- Cmd+K Operator Command Palette (inspired by DB-AI) -->
+  <div id="paletteBackdrop" class="palette-backdrop" onclick="if(event.target===this) closePalette()">
+    <div class="palette">
+      <input id="paletteQuery" placeholder="Type command (refresh, audit, kill-switch, memory, fleet)..." oninput="renderPalette()" />
+      <div id="paletteItems"></div>
+    </div>
+  </div>
+
   <script>
     let killSwitchEnabled = false;
+    let activeLetter = '';
+
+    const PALETTE_COMMANDS = [
+      { label: 'Refresh All Telemetry & Overview', run: () => refreshAll() },
+      { label: 'Run Sentinel 5-Pillar Fleet Compliance Audit', run: () => runFleetAudit() },
+      { label: 'Test SQL Read-Only AST Safety Guard', run: () => testSqlGuard() },
+      { label: 'Toggle Emergency Kill Switch', run: () => toggleKillSwitch() },
+      { label: 'Search Rust E0382 via HippoRAG 2 PPR', run: () => { document.getElementById('memQuery').value = 'E0382'; document.getElementById('memMode').value = 'ppr-search'; searchMemory(); } },
+    ];
+
+    function openPalette() {
+      document.getElementById('paletteBackdrop').classList.add('open');
+      const inp = document.getElementById('paletteQuery');
+      inp.value = '';
+      renderPalette();
+      setTimeout(() => inp.focus(), 20);
+    }
+    function closePalette() { document.getElementById('paletteBackdrop').classList.remove('open'); }
+    function renderPalette() {
+      const q = document.getElementById('paletteQuery').value.toLowerCase();
+      const filtered = PALETTE_COMMANDS.filter(c => c.label.toLowerCase().includes(q));
+      document.getElementById('paletteItems').innerHTML = filtered.map((c, idx) =>
+        `<button class="palette-item" onclick="execPalette(${idx})">${c.label}</button>`
+      ).join('') || '<div class="muted">No matching commands.</div>';
+      window._filteredPalette = filtered;
+    }
+    function execPalette(idx) {
+      closePalette();
+      if (window._filteredPalette && window._filteredPalette[idx]) window._filteredPalette[idx].run();
+    }
+    window.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+      if (e.key === 'Escape') closePalette();
+    });
 
     function adminHeaders(json = true) {
       const h = json ? {'Content-Type': 'application/json'} : {};
@@ -142,12 +211,13 @@
       auditBadge.textContent = data.governance.audit_valid ? `Audit OK (${data.governance.audit_events})` : 'AUDIT BROKEN';
       auditBadge.className = data.governance.audit_valid ? 'pill ok' : 'pill danger';
 
+      const sent = data.sentinel || { fleet_targets: 0, signed_runbooks: 0, forensic_incidents: 0 };
       document.getElementById('statusBar').innerHTML = [
-        `<span class="pill rust">Runtime: Rust v${data.version} (Axum + Tokio)</span>`,
+        `<span class="pill rust">Runtime: Rust v${data.version} (11 Crates)</span>`,
         `<span class="pill ${data.governance.valkey_connected ? 'ok' : 'warn'}">Valkey 9: ${data.governance.valkey_connected ? 'LIVE' : 'LOCAL'}</span>`,
         `<span class="pill ${data.governance.opa_connected ? 'ok' : 'warn'}">OPA v1: ${data.governance.opa_connected ? 'LIVE' : 'LOCAL'}</span>`,
-        `<span class="pill ${data.governance.admin_auth_enabled ? 'ok' : 'warn'}">Admin Auth: ${data.governance.admin_auth_enabled ? 'ON' : 'DEV'}</span>`,
-        `<span class="pill">Claim-Check Blobs: ${data.counts.claim_check_blobs}</span>`,
+        `<span class="pill ok">Signed Runbooks: ${sent.signed_runbooks}</span>`,
+        `<span class="pill ${sent.forensic_incidents > 0 ? 'danger' : 'ok'}">Watcher Incidents: ${sent.forensic_incidents}</span>`,
       ].join('');
 
       const gpu = data.gpu;
@@ -198,6 +268,51 @@
         : 'Pinned MCP tools: 0';
 
       document.getElementById('memCount').textContent = data.counts.memories;
+      await loadFleet();
+    }
+
+    async function loadFleet() {
+      const q = document.getElementById('fleetSearch').value.trim();
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (activeLetter) params.set('letter', activeLetter);
+      const res = await fetch(`/api/v1/sentinel/fleet?${params.toString()}`);
+      const f = await res.json();
+      document.getElementById('fleetCount').textContent = `${f.matched_count}/${f.total_fleet}`;
+      const letters = Object.keys(f.alphabet_counts || {});
+      document.getElementById('alphaBar').innerHTML =
+        `<button class="chip ${activeLetter === '' ? 'primary' : ''}" onclick="setLetter('')">ALL</button>` +
+        letters.map(l => `<button class="chip ${activeLetter === l ? 'primary' : ''}" onclick="setLetter('${l}')">${l} (${f.alphabet_counts[l]})</button>`).join('');
+      document.getElementById('fleetList').innerHTML = f.items.map(db => `
+        <div class="row">
+          <div><strong>${db.name}</strong><div class="muted">${db.engine} ${db.version} · ${db.host}:${db.port} · ${db.environment}</div></div>
+          <span class="pill ${db.online ? 'ok' : 'danger'}">${db.online ? 'UP' : 'DOWN'}</span>
+        </div>`).join('') || '<div class="muted">No fleet targets matched.</div>';
+    }
+    function setLetter(l) { activeLetter = l; loadFleet(); }
+
+    async function runFleetAudit() {
+      const res = await fetch('/api/v1/sentinel/fleet/audit', { method: 'POST' });
+      const reports = await res.json();
+      document.getElementById('fleetList').innerHTML = reports.map(r => `
+        <div class="row">
+          <div><strong>${r.database}</strong><div class="muted">Cap:${r.capacity.status} · Rep:${r.replication.status} · BP:${r.best_practices.status}</div></div>
+          <span class="pill ${r.overall === 'pass' ? 'ok' : (r.overall === 'warning' ? 'warn' : 'danger')}">${r.overall.toUpperCase()}</span>
+        </div>`).join('');
+    }
+
+    async function testSqlGuard() {
+      const sql = document.getElementById('sqlInput').value;
+      const res = await fetch('/api/v1/sentinel/sql-guard', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ sql, mode: 'strict_read_only' })
+      });
+      const v = await res.json();
+      const badge = document.getElementById('sqlBadge');
+      badge.textContent = v.allowed ? 'ALLOWED' : 'BLOCKED';
+      badge.className = v.allowed ? 'pill ok' : 'pill danger';
+      document.getElementById('sqlVerdict').textContent = `${v.statement_kind}: ${v.reason}`;
     }
 
     async function launchMission() {

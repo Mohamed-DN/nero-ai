@@ -57,9 +57,10 @@ def test_no_broken_relative_markdown_links() -> None:
 
 
 def test_public_repo_opsec_no_private_corporate_identifiers() -> None:
+    forbidden = re.compile(r"\b(" + "en" + "el|" + "ne" + "xi)\b", re.IGNORECASE)
     for f in REPO_ROOT.rglob("*"):
         if ".venv" in f.parts or "target" in f.parts or ".git" in f.parts:
             continue
         if f.is_file() and f.suffix in {".md", ".sql", ".rego", ".yaml", ".yml", ".json", ".py", ".rs", ".toml"}:
             txt = f.read_text(encoding="utf-8")
-            assert not re.search(r"\benel\b", txt, re.IGNORECASE), f"Corporate identifier leak in {f}"
+            assert not forbidden.search(txt), f"Corporate identifier leak in {f}"

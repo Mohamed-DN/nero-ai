@@ -1,4 +1,4 @@
-name: NERO AI v4.0 — Rust-First Full CI (10 Rust Crates + OPA + PG18 + Valkey 9 + Live Rust E2E)
+name: NERO AI v5.0 — Rust-First Full CI (11 Rust Crates + Sentinel + OPA + PG18 + Valkey 9 + Live E2E)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   rust:
-    name: "Rust OS Workspace (10 Crates — fmt, clippy, test, proptest, arena, bench, deny, SBOM)"
+    name: "Rust OS Workspace (11 Crates — fmt, clippy, test, proptest, arena, bench, deny, SBOM)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -321,9 +321,9 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI, W3C traceparent, live Valkey 9 & live OPA v1
+          # 1. Verify Rust Control Plane UI (v5.0 + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
           curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v4.0 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v5.0 — RUST MISSION CONTROL"
           curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
@@ -374,7 +374,47 @@ jobs:
 
           [ "$($VCLI XLEN nero:events)" -ge 2 ]
 
-          # 6. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
+          # 6. Verify v5.0 Sentinel Engine live endpoints (Forecast, Watcher, SQL Guard, HypoPG, RALPH, Fleet, Sandbox-Only Chaos)
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/forecast \
+            -H "Content-Type: application/json" \
+            -d '{"target_name":"pg18-lab","metric_name":"tablespace_pct","anomaly_kind":"tablespace_full","values":[60,62,64,67,71,75,80,85],"step_minutes":5,"horizon_steps":12,"threshold":90}' \
+            | grep -q '"breach_predicted":true'
+
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/watch-log \
+            -H "Content-Type: application/json" \
+            -d '{"target":"ora-rac-sandbox-01","lines":["checkpoint complete","ORA-04031: unable to allocate shared memory"]}' \
+            | grep -q '"matched_signature":"ORA-04031"'
+
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/sql-guard \
+            -H "Content-Type: application/json" \
+            -d '{"sql":"SELECT 1; DROP TABLE users;"}' \
+            | grep -q '"allowed":false'
+
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/sql-guard \
+            -H "Content-Type: application/json" \
+            -d '{"sql":"SELECT queryid, calls FROM pg_stat_statements LIMIT 5"}' \
+            | grep -q '"allowed":true'
+
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/hypopg-evaluate \
+            -H "Content-Type: application/json" \
+            -d '{"schema_name":"memory","table_name":"items","candidate_columns":["scope","created_at"],"baseline_total_cost":40000,"hypopg_total_cost":400,"existing_indexes":[],"table_bloat_percent":5,"write_ops_per_sec":20,"min_cost_reduction_ratio":0.3}' \
+            | grep -q '"decision":"approve_concurrently"'
+
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/ralph/decide \
+            -H "Content-Type: application/json" \
+            -d '{"incident_id":"inc-e2e","target":"ora-rac-sandbox-01","proposed_runbook":"terminate_idle_blocker","confidence_score":0.70,"rationale":"low confidence","past_attempts":[]}' \
+            | grep -q '"action":"escalate_human"'
+
+          curl -fsS "http://127.0.0.1:8000/api/v1/sentinel/fleet?letter=O" | grep -q "ora-rac-sandbox-01"
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/fleet/audit | grep -q "nero-pg18-core"
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan -H "Content-Type: application/json" -d '{"target":"nero-pg18-core","scenario":"cpu_load_spike","duration_secs":15}')" = "403" ]
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan \
+            -H "Content-Type: application/json" \
+            -d '{"target":"ora-rac-sandbox-01","scenario":"lock_contention","duration_secs":15}' \
+            | grep -q '"environment":"sandbox"'
+
+          # 7. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
+          curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_sentinel_forensic_incidents 1"
           curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_api_requests_total"
           curl -fsS http://127.0.0.1:8092/metrics | grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1"
           curl -fsS http://127.0.0.1:8091/metrics | grep -q "nero_gpu_vram_budget_mb 14800"

@@ -8,7 +8,7 @@
 //! - World Model + Persistent Goals + Bounded Spawner + MAST Guard + 11-Stage RSI + Dreaming + Arenas
 
 use axum::{
-    extract::{Path, Request, State},
+    extract::{Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
@@ -33,6 +33,16 @@ use nero_memory::{
     MemoryItem, MemoryKind, MemorySearchResult, MemoryTrust, PermanentMemoryEngine,
 };
 use nero_model_router::ModelRouter;
+use nero_sentinel::{
+    fleet::{ChaosScenario, DatabaseComplianceReport, FleetIndexBy, FleetQueryResult},
+    forecaster::{ForecastRequest, ForecastResult},
+    hypopg::{HypoPgEvaluationInput, HypoPgRecommendation},
+    ralph::{RalphDecisionRequest, RalphVerdict},
+    sql_guard::{SqlGuardMode, SqlGuardVerdict},
+    sql_packs::DiagnosticSqlPack,
+    watcher::ForensicIncident,
+    NeroSentinelEngine,
+};
 use nero_tool_gateway::{egress::EgressDecision, AuditVerification, ToolGateway};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -43,7 +53,7 @@ use std::sync::{
 use uuid::Uuid;
 
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.5.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,6 +97,7 @@ pub struct NeroControlPlane {
     pub dreaming: DreamingEngine,
     pub skills: SkillFactory,
     pub arena: ModelArena,
+    pub sentinel: NeroSentinelEngine,
     missions: RwLock<HashMap<String, Mission>>,
     http_requests_total: AtomicU64,
 }
@@ -114,6 +125,7 @@ impl NeroControlPlane {
             dreaming: DreamingEngine::new(),
             skills: SkillFactory::new(true),
             arena: ModelArena::new(14_800),
+            sentinel: NeroSentinelEngine::new(),
             missions: RwLock::new(HashMap::new()),
             http_requests_total: AtomicU64::new(0),
         };
@@ -354,6 +366,43 @@ fn default_gains() -> Vec<f64> {
     vec![0.02, 0.015]
 }
 
+#[derive(Debug, Deserialize)]
+struct WatchLogReq {
+    target: String,
+    lines: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SqlGuardReq {
+    sql: String,
+    #[serde(default = "default_sql_mode")]
+    mode: SqlGuardMode,
+}
+
+const fn default_sql_mode() -> SqlGuardMode {
+    SqlGuardMode::StrictReadOnly
+}
+
+#[derive(Debug, Deserialize)]
+struct FleetQueryParams {
+    q: Option<String>,
+    letter: Option<String>,
+    index_by: Option<FleetIndexBy>,
+    gateway: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ChaosPlanReq {
+    target: String,
+    scenario: ChaosScenario,
+    #[serde(default = "default_chaos_secs")]
+    duration_secs: u32,
+}
+
+const fn default_chaos_secs() -> u32 {
+    30
+}
+
 // =============================================================================
 // Axum 0.8 Router & W3C TraceContext Middleware
 // =============================================================================
@@ -404,6 +453,15 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/governance/kill-switch", post(toggle_kill_switch))
         .route("/api/v1/egress/check", post(egress_check))
         .route("/api/v1/audit/verify", get(verify_audit))
+        .route("/api/v1/sentinel/fleet", get(sentinel_fleet))
+        .route("/api/v1/sentinel/fleet/audit", post(sentinel_fleet_audit))
+        .route("/api/v1/sentinel/forecast", post(sentinel_forecast))
+        .route("/api/v1/sentinel/watch-log", post(sentinel_watch_log))
+        .route("/api/v1/sentinel/sql-guard", post(sentinel_sql_guard))
+        .route("/api/v1/sentinel/hypopg-evaluate", post(sentinel_hypopg))
+        .route("/api/v1/sentinel/ralph/decide", post(sentinel_ralph))
+        .route("/api/v1/sentinel/sql-packs", get(sentinel_sql_packs))
+        .route("/api/v1/sentinel/chaos/plan", post(sentinel_chaos_plan))
         .route("/v1/models", get(openai_models))
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
@@ -454,10 +512,14 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
          # HELP nero_api_claim_check_blobs Number of offloaded Temporal Claim-Check blobs.\n\
          # TYPE nero_api_claim_check_blobs gauge\n\
          nero_api_claim_check_blobs {}\n\
+         # HELP nero_sentinel_forensic_incidents Total forensic incidents detected by The Watcher.\n\
+         # TYPE nero_sentinel_forensic_incidents gauge\n\
+         nero_sentinel_forensic_incidents {}\n\
          {gw_metrics}{gpu_metrics}{rtr_metrics}",
         st.http_requests_total.load(Ordering::Relaxed),
         st.list_missions().len(),
         st.artifacts.count(),
+        st.sentinel.watcher.list_incidents().len(),
     )
 }
 
@@ -514,6 +576,7 @@ async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde
         "grants": grants,
         "mcp_pins": mcp_pins,
         "models": models,
+        "sentinel": st.sentinel.summary_json(),
     }))
 }
 
@@ -838,6 +901,76 @@ async fn verify_audit(State(st): State<Arc<NeroControlPlane>>) -> Json<AuditVeri
     Json(st.gateway.verify_audit().await)
 }
 
+async fn sentinel_fleet(
+    State(st): State<Arc<NeroControlPlane>>,
+    Query(params): Query<FleetQueryParams>,
+) -> Json<FleetQueryResult> {
+    let letter = params.letter.as_deref().and_then(|s| s.chars().next());
+    Json(st.sentinel.query_fleet(
+        params.q.as_deref(),
+        letter,
+        params.index_by.unwrap_or(FleetIndexBy::Name),
+        params.gateway.as_deref(),
+    ))
+}
+
+async fn sentinel_fleet_audit(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<Vec<DatabaseComplianceReport>> {
+    Json(st.sentinel.audit_fleet())
+}
+
+async fn sentinel_forecast(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<ForecastRequest>,
+) -> Json<ForecastResult> {
+    Json(st.sentinel.forecast(&req))
+}
+
+async fn sentinel_watch_log(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<WatchLogReq>,
+) -> Json<Vec<ForensicIncident>> {
+    Json(st.sentinel.watch_logs(&req.target, &req.lines))
+}
+
+async fn sentinel_sql_guard(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<SqlGuardReq>,
+) -> Json<SqlGuardVerdict> {
+    Json(st.sentinel.guard_sql(&req.sql, req.mode))
+}
+
+async fn sentinel_hypopg(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<HypoPgEvaluationInput>,
+) -> Json<HypoPgRecommendation> {
+    Json(st.sentinel.evaluate_hypopg(&req))
+}
+
+async fn sentinel_ralph(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<RalphDecisionRequest>,
+) -> Json<RalphVerdict> {
+    Json(st.sentinel.ralph_decide(&req))
+}
+
+async fn sentinel_sql_packs(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<Vec<DiagnosticSqlPack>> {
+    Json(st.sentinel.diagnostic_packs())
+}
+
+async fn sentinel_chaos_plan(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<ChaosPlanReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    st.sentinel
+        .plan_sandbox_chaos(&req.target, req.scenario, req.duration_secs)
+        .map(|plan| Json(serde_json::json!(plan)))
+        .map_err(|e| (StatusCode::FORBIDDEN, e.to_string()))
+}
+
 async fn openai_models(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "object": "list",
@@ -875,7 +1008,18 @@ mod tests {
         );
         let metrics = metrics_handler(State(Arc::clone(&cp))).await;
         assert!(metrics.contains("nero_api_requests_total"));
+        assert!(metrics.contains("nero_sentinel_forensic_incidents 0"));
         assert!(metrics.contains("nero_gpu_vram_budget_mb 14800"));
         assert!(metrics.contains("nero_router_open_circuits 0"));
+
+        // Verify v5.0 Sentinel integration natively inside Control Plane
+        assert!(!cp
+            .sentinel
+            .guard_sql("SELECT 1; DROP TABLE users;", SqlGuardMode::StrictReadOnly)
+            .allowed);
+        assert!(cp
+            .sentinel
+            .plan_sandbox_chaos("nero-pg18-core", ChaosScenario::CpuLoadSpike, 15)
+            .is_err());
     }
 }

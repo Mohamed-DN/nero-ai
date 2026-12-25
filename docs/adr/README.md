@@ -28,3 +28,4 @@ Every major architectural decision in **NERO AI v3** is documented below with co
 | [ADR-0022](0022-proxmox-sandbox-isolation-and-sleep-time-compute.md) | Proxmox Multi-Tier Sandbox Isolation Spectrum & Letta Sleep-Time Compute | **New in v3.1** |
 | [ADR-0023](0023-zero-credentials-egress-proxy-and-admin-auth.md) | Zero-Credentials-in-Sandbox, Anti-SSRF Egress Proxy & Admin Control-Plane Auth | **New in v4.0** |
 | [ADR-0024](0024-rust-model-router-observation-masking-and-live-e2e.md) | Rust OpenAI Model Router, Observation Masking Context Compiler & Live E2E Wiring | **New in v4.0** |
+| [ADR-0025](0025-v5-sentinel-engine-wasm-sandbox-and-ast-sql-guard.md) | NERO AI v5.0 — Pure-Rust Sentinel Engine, WASI-Hardened Code-as-Data & Lexical/AST SQL Guard | **New in v5.0** |
