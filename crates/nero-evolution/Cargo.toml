@@ -12,9 +12,11 @@ jiff = { workspace = true }
 nero-contracts = { path = "../nero-contracts" }
 nero-tool-gateway = { path = "../nero-tool-gateway" }
 serde = { workspace = true }
-serde_json = { workspace = true }
 sha2 = { workspace = true }
 uuid = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true }
 
 [lints]
 workspace = true
