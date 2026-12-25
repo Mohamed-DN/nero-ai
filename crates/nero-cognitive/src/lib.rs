@@ -698,7 +698,9 @@ mod tests {
             severity: "critical".to_string(),
             occurred_at: Timestamp::now(),
         });
-        assert!(gm.evaluate_proactive_triggers(std::slice::from_ref(&ev)).is_empty());
+        assert!(gm
+            .evaluate_proactive_triggers(std::slice::from_ref(&ev))
+            .is_empty());
 
         gm.authorize_goal(&goal.id, "owner", InitiativePolicy::ExecuteAutonomous)
             .expect("auth");
