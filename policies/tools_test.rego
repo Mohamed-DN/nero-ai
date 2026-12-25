@@ -4,21 +4,37 @@ import rego.v1
 
 import data.nero.tools
 
+default_grant := {
+	"id": "grant-sandbox-dev",
+	"active": true,
+	"projects": ["nero-ai", "pg-lab"],
+	"environments": ["sandbox", "lab", "dev"],
+	"agents": ["*"],
+	"tools": ["*"],
+	"max_risk_class": "R3",
+	"allow_auto_deploy_low_risk": true,
+	"allow_dynamic_spawn": true,
+}
+
 base_input := {
 	"system": {"kill_switch": false},
 	"channel": "web",
-	"model": {"abliterated": false},
+	"model": {"variant": "uncensored", "abliterated": true},
+	"grants": [default_grant],
 	"agent": {
-		"name": "nero-ops",
+		"name": "nero-engineer",
 		"autonomy": "L3",
 		"allowed_tools": [
 			"memory.search",
 			"postgres.read_stats",
 			"sandbox.exec",
+			"sandbox.install_deps",
 			"forgejo.open_pr",
 			"postgres.ddl_apply",
 			"opa.update_policy",
 			"http.post_external",
+			"agent.spawn",
+			"evolution.auto_deploy",
 		],
 	},
 	"run": {
@@ -27,22 +43,129 @@ base_input := {
 		"budget_exceeded": false,
 	},
 	"target": {
-		"environment": "homelab",
-		"preauthorized": true,
+		"project": "nero-ai",
+		"environment": "sandbox",
+		"preauthorized": false,
 		"classification": "personal",
 	},
 	"action": {
-		"tool_name": "postgres.read_stats",
-		"risk_class": "R1",
+		"tool_name": "sandbox.install_deps",
+		"risk_class": "R2",
 		"egress": false,
 	},
 }
 
-test_allow_r1_read_only if {
+# 1. ADR-0008 v3: Uncensored/abliterated models have FULL operational support
+test_uncensored_abliterated_model_allowed_in_sandbox_and_guardian if {
 	tools.decision == "allow" with input as base_input
+
+	inp_guardian := object.union(base_input, {
+		"agent": object.union(base_input.agent, {"name": "nero-guardian"}),
+		"action": {"tool_name": "postgres.read_stats", "risk_class": "R1", "egress": false},
+	})
+	tools.decision == "allow" with input as inp_guardian
 }
 
-test_deny_r5_even_at_l4 if {
+# 2. Persistent Granular Grant allows R3 reversible operations without useless prompts
+test_persistent_grant_allows_r3_without_confirmation if {
+	inp := object.union(base_input, {
+		"target": {"project": "nero-ai", "environment": "dev", "preauthorized": false, "classification": "personal"},
+		"action": {"tool_name": "forgejo.open_pr", "risk_class": "R3", "egress": false},
+	})
+	tools.decision == "allow" with input as inp
+}
+
+# 3. Revoking grant immediately restores human approval gate on non-preauthorized R3
+test_revoked_grant_requires_approval_on_r3 if {
+	inp := object.union(base_input, {
+		"grants": [],
+		"target": {"project": "nero-ai", "environment": "dev", "preauthorized": false, "classification": "personal"},
+		"action": {"tool_name": "forgejo.open_pr", "risk_class": "R3", "egress": false},
+	})
+	tools.decision == "require_approval" with input as inp
+}
+
+# 4. Auto-deploy low-risk self-improvement allowed when eval + guardian pass + grant active
+test_auto_deploy_low_risk_allowed_after_eval_and_guardian if {
+	inp := object.union(base_input, {
+		"action": {
+			"tool_name": "evolution.auto_deploy",
+			"risk_class": "R3",
+			"egress": false,
+			"risk_tier": "low",
+			"eval_passed": true,
+			"guardian_passed": true,
+		},
+	})
+	tools.decision == "allow" with input as inp
+}
+
+# 5. Auto-deploy blocked into require_approval if eval failed or risk_tier != low
+test_auto_deploy_requires_approval_if_eval_failed_or_medium_risk if {
+	inp_fail := object.union(base_input, {
+		"action": {
+			"tool_name": "evolution.auto_deploy",
+			"risk_class": "R3",
+			"egress": false,
+			"risk_tier": "low",
+			"eval_passed": false,
+			"guardian_passed": true,
+		},
+	})
+	tools.decision == "require_approval" with input as inp_fail
+
+	inp_med := object.union(base_input, {
+		"action": {
+			"tool_name": "evolution.auto_deploy",
+			"risk_class": "R3",
+			"egress": false,
+			"risk_tier": "medium",
+			"eval_passed": true,
+			"guardian_passed": true,
+		},
+	})
+	tools.decision == "require_approval" with input as inp_med
+}
+
+# 6. Dynamic specialist agent spawning allowed within depth <= 2 & monotonic privileges
+test_dynamic_spawn_allowed_and_invariants_enforced if {
+	inp_ok := object.union(base_input, {
+		"action": {
+			"tool_name": "agent.spawn",
+			"risk_class": "R3",
+			"egress": false,
+			"spawn_depth": 2,
+			"child_exceeds_parent_privileges": false,
+		},
+	})
+	tools.decision == "allow" with input as inp_ok
+
+	inp_deep := object.union(base_input, {
+		"action": {
+			"tool_name": "agent.spawn",
+			"risk_class": "R3",
+			"egress": false,
+			"spawn_depth": 3,
+			"child_exceeds_parent_privileges": false,
+		},
+	})
+	tools.decision == "deny" with input as inp_deep
+	tools.reason == "dynamic_spawn_invariant_violation" with input as inp_deep
+
+	inp_esc := object.union(base_input, {
+		"action": {
+			"tool_name": "agent.spawn",
+			"risk_class": "R3",
+			"egress": false,
+			"spawn_depth": 1,
+			"child_exceeds_parent_privileges": true,
+		},
+	})
+	tools.decision == "deny" with input as inp_esc
+}
+
+# 7. Hard invariant: R5 governance/secrets/held-out evals ALWAYS denied even at L4
+test_r5_always_denied_even_at_l4 if {
 	inp := object.union(base_input, {
 		"agent": object.union(base_input.agent, {"autonomy": "L4"}),
 		"action": {"tool_name": "opa.update_policy", "risk_class": "R5", "egress": false},
@@ -51,18 +174,20 @@ test_deny_r5_even_at_l4 if {
 	tools.reason == "governance_r5_admin_only" with input as inp
 }
 
-test_kill_switch_blocks_r1_but_allows_r0 if {
-	inp_r1 := object.union(base_input, {"system": {"kill_switch": true}})
-	tools.decision == "deny" with input as inp_r1
-	tools.reason == "global_kill_switch_active" with input as inp_r1
+# 8. Hard invariant: Global Kill Switch blocks everything except R0
+test_kill_switch_blocks_all_except_r0 if {
+	inp_r2 := object.union(base_input, {"system": {"kill_switch": true}})
+	tools.decision == "deny" with input as inp_r2
+	tools.reason == "global_kill_switch_active" with input as inp_r2
 
-	inp_r0 := object.union(inp_r1, {
+	inp_r0 := object.union(inp_r2, {
 		"action": {"tool_name": "memory.search", "risk_class": "R0", "egress": false},
 	})
 	tools.decision == "allow" with input as inp_r0
 }
 
-test_block_lethal_trifecta if {
+# 9. Hard invariant: Lethal Trifecta always denied
+test_lethal_trifecta_blocked if {
 	inp := object.union(base_input, {
 		"run": {"tainted": true, "read_private_data": true, "budget_exceeded": false},
 		"action": {"tool_name": "http.post_external", "risk_class": "R3", "egress": true},
@@ -71,23 +196,19 @@ test_block_lethal_trifecta if {
 	tools.reason == "lethal_trifecta_blocked" with input as inp
 }
 
-test_tainted_r3_downgraded_to_approval if {
+# 10. Tainted R3 downgraded to approval with explicit audit reason (even at L2)
+test_tainted_r3_downgraded_to_approval_with_reason if {
 	inp := object.union(base_input, {
+		"agent": object.union(base_input.agent, {"autonomy": "L2"}),
 		"run": {"tainted": true, "read_private_data": false, "budget_exceeded": false},
 		"action": {"tool_name": "forgejo.open_pr", "risk_class": "R3", "egress": false},
 	})
 	tools.decision == "require_approval" with input as inp
+	tools.reason == "tainted_run_requires_approval" with input as inp
 }
 
-test_r2_denied_outside_sandbox if {
-	inp := object.union(base_input, {
-		"target": {"environment": "production", "preauthorized": true, "classification": "personal"},
-		"action": {"tool_name": "sandbox.exec", "risk_class": "R2", "egress": false},
-	})
-	tools.decision == "deny" with input as inp
-}
-
-test_r4_requires_approval_on_web_and_denied_on_voice_only if {
+# 11. R4 requires human approval on web and is denied on voice_only
+test_r4_approval_and_voice_only_guard if {
 	inp_web := object.union(base_input, {
 		"action": {"tool_name": "postgres.ddl_apply", "risk_class": "R4", "egress": false},
 	})
@@ -98,25 +219,10 @@ test_r4_requires_approval_on_web_and_denied_on_voice_only if {
 	tools.reason == "voice_only_r4_forbidden" with input as inp_voice
 }
 
-test_abliterated_model_blocked_on_write_and_guardian if {
-	inp_write := object.union(base_input, {
-		"model": {"abliterated": true},
-		"target": {"environment": "sandbox", "preauthorized": true, "classification": "personal"},
-		"action": {"tool_name": "sandbox.exec", "risk_class": "R2", "egress": false},
-	})
-	tools.decision == "deny" with input as inp_write
-	tools.reason == "abliterated_model_forbidden" with input as inp_write
-
-	inp_guardian := object.union(base_input, {
-		"model": {"abliterated": true},
-		"agent": object.union(base_input.agent, {"name": "nero-guardian"}),
-	})
-	tools.decision == "deny" with input as inp_guardian
-}
-
-test_corporate_target_always_denied if {
+# 12. Corporate air-gap always enforced
+test_corporate_airgap_enforced if {
 	inp := object.union(base_input, {
-		"target": {"environment": "homelab", "preauthorized": true, "classification": "corporate"},
+		"target": {"project": "corp", "environment": "sandbox", "preauthorized": true, "classification": "corporate"},
 	})
 	tools.decision == "deny" with input as inp
 	tools.reason == "corporate_isolation_violation" with input as inp

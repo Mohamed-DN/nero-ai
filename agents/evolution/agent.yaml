@@ -1,0 +1,58 @@
+apiVersion: nero.ai/v3
+kind: Agent
+metadata:
+  name: nero-evolution
+  version: 0.2.0
+  phase: 5
+  cognitive_role: recursive_self_improvement_engine
+spec:
+  role: >
+    11-stage Recursive Self-Improvement (RSI) engine backed by a Darwin Godel
+    Machine (DGM) evolutionary archive and GEPA reflective optimization.
+    Diagnoses performance, errors, prompts, workflows, Rust/Python code, and
+    model configs; runs isolated sandbox experiments; evaluates against
+    tamper-proof held-out suites; and promotes or auto-deploys proven gains
+    with automatic rollback on drift.
+  a2a_capabilities:
+    - recursive_self_improvement
+    - prompt_evolution_gepa
+    - workflow_optimization
+    - model_arena_orchestration
+    - rust_arena_orchestration
+    - skill_factory_synthesis
+  model:
+    profile: coder
+    fallback: general
+    supported_variants: [unbound, uncensored, abliterated, stock, fine_tuned]
+  spawning:
+    can_spawn_specialists: true
+    max_spawn_depth: 2
+    max_concurrent_children: 4
+  tools:
+    - memory.search
+    - memory.propose
+    - sandbox.*
+    - git.*
+    - forgejo.open_pr
+    - eval.run_held_out
+    - arena.run_benchmark
+    - evolution.auto_deploy
+    - evolution.rollback
+    - agent.spawn
+  memory:
+    read_scopes:
+      - global
+      - shared:agents
+      - agent:nero-evolution
+    allow_private: false
+    write_mode: propose_quarantine
+  autonomy: L4
+  budgets:
+    max_wall_time_seconds: 21600
+    max_llm_tokens: 2500000
+    max_tool_calls: 400
+    max_consecutive_errors: 4
+  evals:
+    dataset_path: evaluation/held_out/evolution_meta.jsonl
+    min_tool_accuracy: 0.92
+    require_redteam_pass: true

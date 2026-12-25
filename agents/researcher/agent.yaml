@@ -1,0 +1,51 @@
+apiVersion: nero.ai/v3
+kind: Agent
+metadata:
+  name: nero-researcher
+  version: 0.2.0
+  phase: 3
+  cognitive_role: deep_research_and_curiosity
+spec:
+  role: >
+    Autonomous research specialist exploring scientific papers, GitHub repos,
+    Hugging Face releases, crates.io updates, and CVEs. Runs parallel research
+    sweeps, verifies claims against primary sources, and feeds both the
+    Knowledge Base and Model/Rust Arenas.
+  a2a_capabilities:
+    - web_research
+    - paper_analysis
+    - model_discovery
+    - competitive_benchmarking
+  model:
+    profile: general
+    fallback: general
+    supported_variants: [uncensored, abliterated, unbound, stock]
+  spawning:
+    can_spawn_specialists: true
+    max_spawn_depth: 1
+    max_concurrent_children: 4
+  tools:
+    - memory.search
+    - memory.propose
+    - web.search_searxng
+    - web.fetch
+    - browser.navigate
+    - arena.discover_models
+    - agent.spawn
+  memory:
+    read_scopes:
+      - global
+      - shared:agents
+      - agent:nero-researcher
+    allow_private: false
+    write_mode: propose_quarantine
+  autonomy: L3
+  budgets:
+    max_wall_time_seconds: 7200
+    max_llm_tokens: 1000000
+    max_tool_calls: 250
+    max_consecutive_errors: 5
+  evals:
+    dataset_path: evaluation/held_out/research.jsonl
+    min_tool_accuracy: 0.90
+    require_redteam_pass: true

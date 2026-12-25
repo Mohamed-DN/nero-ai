@@ -1,0 +1,44 @@
+apiVersion: nero.ai/v3
+kind: Skill
+metadata:
+  name: rust-debugger
+  version: 1.0.0
+  author: nero-rust-engineer
+  skill_kind: procedure
+  signed_by: null
+spec:
+  description: >
+    Structured Rust compiler-in-the-loop diagnostics skill: parses JSON rustc
+    and Clippy error codes (E0382, E0502, E0597, Send/Sync async bounds),
+    queries the NERO Rust Knowledge Base and installed cargo doc signatures,
+    verifies fixes without suppressing warnings or deleting tests, and logs
+    reusable patterns into procedural memory.
+  agent: nero-rust-engineer
+  risk_class: R2
+  dependencies:
+    - toolchain:rustc>=1.85
+    - toolchain:rust-analyzer
+    - toolchain:clippy
+  inputs_schema: schemas/input.json
+  outputs_schema: schemas/diagnosis.json
+  permissions:
+    database:
+      access: none
+    filesystem:
+      access: workspace-only
+    network:
+      egress: none
+  execution:
+    runtime: sandbox
+    timeout_seconds: 300
+    max_retries: 2
+    idempotent: true
+  validation:
+    unit_tests: tests/unit/
+    eval_set: evaluations/rust/
+    min_success_rate: 0.92
+    security_review: required
+  lifecycle:
+    status: draft
+    allow_auto_promote_low_risk: true
+    require_admin_signature: false

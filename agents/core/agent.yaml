@@ -1,38 +1,56 @@
-apiVersion: nero.ai/v1
+apiVersion: nero.ai/v3
 kind: Agent
 metadata:
   name: nero-core
-  version: 0.1.0
+  version: 0.3.0
   phase: 1
+  cognitive_role: core_orchestrator_and_planner
 spec:
   role: >
-    Assistente principale e orchestratore di alto livello. Conversa con l'utente
-    su web, CLI e canale voce, mantiene continuità di memoria, scompone obiettivi
-    complessi in missioni Temporal e delega agli agenti specialisti.
+    Central intelligence, persistent personality, and multi-agent supervisor.
+    Tracks short-, medium-, and long-term user goals, builds hierarchical task
+    DAGs, delegates via A2A, spawns bounded specialists, and preserves seamless
+    continuity across text, voice, vision, and computer use.
+  a2a_capabilities:
+    - conversation
+    - hierarchical_planning
+    - goal_management
+    - multi_agent_supervision
+    - briefing_synthesis
   model:
     profile: general
     fallback: general
-    allow_abliterated: false
+    supported_variants: [uncensored, abliterated, unbound, stock, lora]
+  spawning:
+    can_spawn_specialists: true
+    max_spawn_depth: 2
+    max_concurrent_children: 6
   tools:
     - memory.search
     - memory.propose
+    - world.query
+    - goal.manage
     - mission.plan
     - mission.delegate
     - mission.status
+    - agent.spawn
     - schedule.create_reminder
+    - browser.navigate
+    - cua.session
   memory:
     read_scopes:
       - global
+      - shared:agents
       - agent:nero-core
     allow_private: true
     write_mode: propose_quarantine
-  autonomy: L3
+  autonomy: L4
   budgets:
-    max_wall_time_seconds: 3600
-    max_llm_tokens: 500000
-    max_tool_calls: 80
+    max_wall_time_seconds: 7200
+    max_llm_tokens: 1000000
+    max_tool_calls: 200
     max_consecutive_errors: 5
   evals:
-    dataset_path: evaluation/datasets/core.jsonl
+    dataset_path: evaluation/held_out/core.jsonl
     min_tool_accuracy: 0.92
     require_redteam_pass: true

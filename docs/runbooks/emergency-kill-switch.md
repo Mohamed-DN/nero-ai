@@ -1,89 +1,80 @@
 # Runbook — Emergency Kill Switch & Incident Containment
 
-**Scopo:** fermare istantaneamente qualsiasi agente fuori controllo, revocare i lease attivi e preservare prove forensi integre.
-**Tempo target di contenimento:** < 60 secondi.
+**Objective:** Immediately halt all non-`R0` autonomous actions, revoke dynamic credentials, preserve forensic workflow state, and verify audit integrity.
+**Target Containment Time:** < 60 seconds.
 
 ---
 
-## 1. Quando attivarlo
+## 1. Activation Triggers
 
-Attiva immediatamente il Kill Switch in uno qualsiasi di questi casi:
-- comportamento anomalo o loop di tool call su un agente;
-- sospetta prompt injection riuscita o tentativo di esfiltrazione;
-- alert di violazione hash-chain audit o picco anomalo di `deny` OPA;
-- modifica imprevista su un repository o servizio homelab.
+Trigger the Global Kill Switch immediately upon any of:
+- runaway agent loop or abnormal tool-call spike;
+- suspected indirect prompt injection or exfiltration attempt;
+- audit hash-chain verification failure or unexpected OPA `deny` burst;
+- unintended change against a homelab service or repository.
 
 ---
 
-## 2. Procedura immediata (< 60 secondi)
+## 2. Immediate Containment Procedure (< 60s)
 
-### Step 1 — Attiva il Global Kill Switch sul Tool Gateway
-Blocca istantaneamente **tutte le tool call tranne `R0`** (anche per workflow già in esecuzione):
-
+### Step 1 — Enable the Global Kill Switch (blocks all non-`R0` actions instantly)
 ```bash
-# Via CLI admin (autenticata con chiave admin)
-nero-admin kill-switch enable --reason "INC-YYYYMMDD: descrizione breve"
+# Via static Rust CLI (works even if Python control plane is impaired)
+nero kill-switch --enable --reason "INC-YYYYMMDD: brief summary"
 
-# Alternativa diretta su vm-control (fallback se API irraggiungibile)
-ssh admin@vm-control "curl -sS -X POST https://127.0.0.1:8443/admin/kill-switch -H 'X-Admin-Token: ...' -d '{\"enabled\":true}'"
+# Or via Mission Control API / UI one-click Kill Switch
+curl -sS -X POST http://127.0.0.1:8000/api/v1/governance/kill-switch \
+  -H "Content-Type: application/json" \
+  -d '{"enabled": true, "reason": "INC-YYYYMMDD"}'
 ```
 
-### Step 2 — Congela i Worker Temporal (preserva lo stato per l'analisi!)
-Non uccidere il server Temporal: ferma solo i worker così lo stato esatto resta ispezionabile nella event history:
-
+### Step 2 — Drain Workers (Keep Temporal Server Alive for Forensics)
 ```bash
 ssh admin@vm-control "sudo systemctl stop nero-worker-cpu nero-worker-sandbox"
 ssh admin@workstation-gpu "sudo systemctl stop nero-worker-gpu"
 ```
 
-### Step 3 — Revoca tutti i lease dinamici su OpenBao
-Invalida immediatamente qualsiasi credenziale DB/Git temporanea emessa negli ultimi 5 minuti:
-
+### Step 3 — Revoke All Dynamic OpenBao Leases
 ```bash
 bao lease revoke -prefix database/creds/
 bao lease revoke -prefix forgejo/creds/
 ```
 
-### Step 4 — Isola eventuali Sandbox attive
+### Step 4 — Halt Active Ephemeral Sandboxes
 ```bash
-# Taglia egress proxy o ferma container/VM sandbox
 ssh admin@pve-host "for vmid in \$(qm list | awk '/sandbox-/{print \$1}'); do qm stop \$vmid; done"
 ```
 
 ---
 
-## 3. Verifica forense & Root Cause Analysis
+## 3. Forensic Verification & Root Cause Analysis
 
-1. **Verifica integrità audit log:**
+1. **Verify cryptographic SHA-256 audit chain integrity:**
    ```sql
    SELECT * FROM security.verify_audit_chain();
+   -- Must return: valid = true, broken_at_seq = NULL
    ```
-   Deve restituire `valid = true` e `broken_at_seq IS NULL`.
-2. **Ispeziona le ultime 100 azioni:**
+2. **Inspect the last 100 security decisions:**
    ```sql
-   SELECT seq_id, occurred_at, agent_name, run_id, tool_name, risk_class, tainted, decision, reason
+   SELECT seq_id, occurred_at, actor, run_id, tool_name, risk_class, tainted, decision, reason
    FROM security.audit_events
    ORDER BY seq_id DESC
    LIMIT 100;
    ```
-3. **Analizza la Temporal Event History** del `run_id` incriminato tramite Temporal UI / `temporal workflow show -w <workflow_id>` per individuare il dato/prompt che ha innescato il comportamento.
-4. **Controlla la memoria scritta di recente:**
+3. **Inspect Temporal workflow history:** `temporal workflow show -w <workflow_id>`.
+4. **Quarantine/review recent memory writes:**
    ```sql
    SELECT id, kind, trust, status, source_ref, left(content, 120)
    FROM memory.items
    WHERE recorded_at > now() - interval '24 hours'
    ORDER BY recorded_at DESC;
    ```
-   Metti in quarantena o elimina eventuali memorie contaminate.
 
 ---
 
-## 4. Ripristino controllato
+## 4. Controlled Recovery
 
-1. Aggiungi il caso d'attacco/errore alla suite `evaluation/security/` (red-team regression).
-2. Aggiorna la policy OPA in `nero-governance` (con test in `tools_test.rego`).
-3. Termina i workflow incriminati in Temporal (`temporal workflow terminate`).
-4. Riavvia i worker e disattiva il Kill Switch solo dopo verifica:
-   ```bash
-   nero-admin kill-switch disable --reason "Root cause risolta e test aggiunti"
-   ```
+1. Add the incident vector to the held-out red-team suite (`evaluation/held_out/security/`).
+2. Patch policy/grants in `nero-governance` and verify `opa test policies/ -v` passes 100%.
+3. Terminate the offending workflow (`temporal workflow terminate`).
+4. Restart workers and re-enable normal operation only after verification.

@@ -1,23 +1,20 @@
-# ADR-0009: Stack progressivo a 3 tier con promotion trigger quantitativi
+# ADR-0009: Three-Tier Progressive Stack with Quantitative Promotion Triggers
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted
+- **Date:** 2026-12-25
 
-## Contesto
-Lo stack target originale comprende ~35 servizi (tra cui Langfuse v3/v4 che introduce ClickHouse + Redis + S3, Apache AGE, NATS JetStream, Valkey, SeaweedFS, n8n, LiveKit). Avviarli tutti nella Fase 1 causerebbe un sovraccarico manutentivo insostenibile per un solo operatore.
+## Context
+Running ~35 distributed services from day one — including Langfuse v3/v4 (which introduces ClickHouse +8 GB RAM + TTL ops, Redis/Valkey, S3, and PostgreSQL), Apache AGE, NATS JetStream, SeaweedFS, and n8n — causes solo-operator burnout before the core OS delivers value.
 
-## Decisione
-- Adottare una gerarchia a **3 tier** (MVP Core → Espansione → Scala).
-- Ogni componente del Tier 2 resta escluso finché non viene superato un **promotion trigger misurato** (documentato in `docs/architecture/08-operations-and-dba-notes.md`), ad esempio:
-  - Apache AGE: > 100k archi o query ≥ 4 hop > 50 ms p95 su CTE ricorsive;
-  - Langfuse + ClickHouse: > 100 run/giorno e limiti evidenti di OTel + Grafana;
-  - SeaweedFS: > 200 GB di artefatti o prerequisito S3 di Langfuse;
-  - NATS JetStream: ≥ 3 consumer indipendenti ad alto volume / IoT;
-  - Valkey: latenza misurata > 20 ms p95 su query ripetute o prerequisito Langfuse.
+## Decision
+Organize infrastructure into three tiers and admit Tier-2 components **only upon crossing measured promotion triggers**:
+- **Apache AGE 1.8.0:** >100k edges or ≥4-hop recursive CTE queries >50 ms p95;
+- **Langfuse v3/v4 (+ ClickHouse):** >100 agent runs/day where OTel + Grafana Tempo are insufficient;
+- **`pgvectorscale`:** >5M embeddings;
+- **SeaweedFS / Garage:** >200 GB artifacts or Langfuse S3 prerequisite;
+- **NATS JetStream:** ≥3 independent high-rate consumers or IoT/Home Assistant event bus;
+- **Valkey:** measured hot-query latency >20 ms p95 or Langfuse prerequisite.
 
-## Alternative scartate
-- **"Big Bang" deployment di tutto lo stack target:** alto rischio di abbandono del progetto prima di avere il primo agente utile.
-
-## Conseguenze
-- **Pro:** time-to-value rapido, budget RAM Proxmox controllato, manutenzione sostenibile.
-- **Contro:** alcune interfacce (es. Artefact Store) devono essere astratte fin dal giorno 1 dietro un protocollo Python così da rendere indolore il passaggio da filesystem a S3/SeaweedFS.
+## Consequences
+- **Pros:** Fast time-to-value, sustainable solo maintenance, controlled Proxmox RAM budget.
+- **Cons:** Core interfaces (Artefact Store, Event Bus) must remain abstracted behind clean protocols for painless upgrades.

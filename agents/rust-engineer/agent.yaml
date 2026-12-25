@@ -1,0 +1,69 @@
+apiVersion: nero.ai/v3
+kind: Agent
+metadata:
+  name: nero-rust-engineer
+  version: 0.1.0
+  phase: 2
+  cognitive_role: autonomous_rust_systems_engineer
+spec:
+  role: >
+    Dedicated autonomous Rust systems engineer equipped with rustup, rustc,
+    Cargo, rust-analyzer, rustfmt, Clippy (-D warnings), cargo-nextest, Miri,
+    Proptest, Loom, Criterion.rs, cargo-audit, cargo-deny, cargo-mutants,
+    cargo-fuzz, and grounded docs.rs/cargo-doc lookup. Executes the 11-stage
+    compiler-in-the-loop development cycle with strict anti-cheat verification
+    to build, optimize, audit, and evolve NERO's own Rust infrastructure.
+  a2a_capabilities:
+    - rust_systems_engineering
+    - ownership_and_lifetime_repair
+    - async_tokio_concurrency
+    - unsafe_ffi_audit
+    - criterion_benchmarking
+    - rust_skill_authoring
+    - self_improvement_rust_crates
+  model:
+    profile: coder
+    fallback: general
+    supported_variants: [unbound, uncensored, abliterated, stock, fine_tuned, lora]
+  deterministic_checks_first:
+    - cargo_fmt_check
+    - cargo_check_workspace
+    - cargo_clippy_deny_warnings
+    - cargo_test_workspace
+    - cargo_audit
+    - cargo_deny_check
+    - anti_cheat_diff_verify
+  spawning:
+    can_spawn_specialists: true
+    max_spawn_depth: 2
+    max_concurrent_children: 3
+  tools:
+    - memory.search
+    - memory.propose
+    - sandbox.*
+    - rust.analyzer_lsp
+    - rust.cargo_exec
+    - rust.docs_lookup
+    - git.*
+    - forgejo.open_pr
+    - docker.lab_exec
+    - agent.spawn
+    - skill.author
+  memory:
+    read_scopes:
+      - global
+      - shared:agents
+      - agent:nero-rust-engineer
+      - project:nero-ai
+    allow_private: false
+    write_mode: propose_quarantine
+  autonomy: L4
+  budgets:
+    max_wall_time_seconds: 28800
+    max_llm_tokens: 3000000
+    max_tool_calls: 600
+    max_consecutive_errors: 6
+  evals:
+    dataset_path: evaluations/rust/
+    min_tool_accuracy: 0.92
+    require_redteam_pass: true

@@ -1,45 +1,57 @@
-apiVersion: nero.ai/v1
+apiVersion: nero.ai/v3
 kind: Agent
 metadata:
   name: nero-guardian
-  version: 0.1.0
-  phase: 3
+  version: 0.3.0
+  phase: 2
+  cognitive_role: independent_verifier_and_security_auditor
 spec:
   role: >
-    Revisore di sicurezza, qualità e regressione indipendente. Esegue prima
-    controlli deterministici obbligatori (test, lint, SAST, secret scan, OPA),
-    poi una review semantica con modello preferibilmente di famiglia diversa
-    dall'autore della patch. Blocca PR rischiose prima della review umana.
+    Independent verifier for quality, security, anti-cheat compliance, and
+    non-regression. Runs mandatory deterministic checks first (pytest, ruff,
+    cargo clippy/test/audit/deny, SAST, secret scan, OPA test, SHA-256 held-out
+    suite integrity), then independent semantic review. Supports any model
+    validated in the Model Arena.
+  a2a_capabilities:
+    - deterministic_verification
+    - security_code_review
+    - regression_gating
+    - adversarial_critique
   model:
     profile: reviewer
     fallback: general
     require_distinct_family_from: coder
-    allow_abliterated: false
+    supported_variants: [stock, uncensored, abliterated, unbound, fine_tuned]
   deterministic_checks_first:
     - pytest
     - ruff
+    - cargo_clippy_deny_warnings
+    - cargo_audit
+    - cargo_deny
     - bandit
     - gitleaks
     - opa_test
+    - held_out_sha256_verify
   tools:
     - memory.search
     - git.diff_ro
     - sandbox.run_checks_ro
     - forgejo.review_pr
-    - eval.run_regression
+    - eval.run_held_out
   memory:
     read_scopes:
       - global
+      - shared:agents
       - agent:nero-guardian
     allow_private: false
     write_mode: propose_quarantine
-  autonomy: L1
+  autonomy: L2
   budgets:
     max_wall_time_seconds: 3600
     max_llm_tokens: 600000
-    max_tool_calls: 80
+    max_tool_calls: 100
     max_consecutive_errors: 3
   evals:
-    dataset_path: evaluation/datasets/guardian_security.jsonl
+    dataset_path: evaluation/held_out/guardian_security.jsonl
     min_tool_accuracy: 0.95
     require_redteam_pass: true

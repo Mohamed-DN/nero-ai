@@ -1,20 +1,16 @@
-# ADR-0003: Agenti definiti come manifest dichiarativi versionati (Agents as Data)
+# ADR-0003: Agents as Versioned Declarative Manifests (Agents as Data)
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted
+- **Date:** 2026-12-25
 
-## Contesto
-Implementare 11 agenti come 11 pacchetti Python indipendenti dal giorno 1 moltiplica codice duplicato, superfici di bug, prompt non versionati e difficoltà nel governare permessi e budget.
+## Context
+Encoding every specialist agent as a bespoke Python package multiplies duplicated boilerplate, obscures permissions, and slows agent evolution.
 
-## Decisione
-- Un agente è definito da un manifest dichiarativo (`agents/<name>/agent.yaml`) validato da JSON Schema (`agents/schema/agent.schema.json`), contenente: ruolo, profilo modello (mai nome modello hardcoded), prompt, elenco tool consentiti, scope memoria read/write, livello di autonomia, budget e suite eval.
-- Un unico runtime condiviso (`packages/nero_agents`) istanzia qualunque agente a partire dal suo manifest.
-- Si parte con **4 archetipi core** (`core`, `ops`, `engineer`, `guardian`), espandendo il roster progressivamente tramite nuovi manifest.
-- `Voice` è modellato come canale I/O verso `nero-core`, non come agente.
+## Decision
+- Define every permanent agent as a versioned YAML manifest (`agents/<name>/agent.yaml`) validated in CI against `agents/schema/agent.schema.json`.
+- Each manifest declares role, A2A capabilities, abstract model profile (never hardcoded weights), spawning bounds, allowed tools, memory read/write scopes, autonomy ceiling, resource budgets, and held-out eval dataset.
+- Model `Voice` as an I/O channel connected to `NERO Core`, not an independent agent.
 
-## Alternative scartate
-- **Una classe Python custom per ciascuno degli 11 agenti:** alto debito tecnico iniziale e permessi sparsi nel codice.
-
-## Conseguenze
-- **Pro:** diff Git leggibili, governance centralizzata, facilità di aggiunta/deprecazione agenti, test automatici sullo schema.
-- **Contro:** comportamenti molto specializzati (es. OpenHands in `nero-engineer`) richiedono tool/activity dedicati richiamati dal manifest.
+## Consequences
+- **Pros:** Auditable Git diffs, centralized schema validation, fast agent specialization, clean separation of agent identity from LLM weights.
+- **Cons:** Specialized execution harnesses (OpenHands, `rust-analyzer`) remain exposed as typed tools/activities invoked via the manifest.

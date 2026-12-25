@@ -1,0 +1,42 @@
+# Comprehensive Technical Audit of NERO AI v2
+
+This audit critically examines every artifact of **NERO AI v2** (commit `ffdfeb9`: README, 8 architecture docs, 12 ADRs, 4 PostgreSQL migrations, OPA Rego policies, agent/skill manifests, configs, and Docker Compose files) without sugar-coating.
+
+---
+
+## 1. Executive Summary
+
+NERO AI v2 established strong foundational instincts (model independence, Temporal + LangGraph, Proxmox + single GPU separation, PostgreSQL core), yet fell short of a 10/10 autonomous OS due to **12 concrete defects** spanning SQL concurrency bugs, silent PostgreSQL RLS bypasses, broken Phase 2 container bootstrap, outdated 2026 quantization analysis, model-censorship coupling in policy, and zero executable code or runtime tests.
+
+---
+
+## 2. All 12 Concrete Findings & v3 Remediations
+
+| # | v2 Artifact | Severity | Technical Defect Found | v3 Fix (Verified) |
+|---|---|---|---|---|
+| **A1** | `database/migrations/003_tasks_execution_and_audit.sql` | **Critical (Concurrency Bug)** | `seq_id` used `bigserial` (`nextval` allocated *before* the `BEFORE INSERT` trigger), while `pg_advisory_xact_lock` was acquired *inside* the trigger. Under concurrent inserts, Tx B (`seq_id=11`) can acquire the lock ahead of Tx A (`seq_id=10`), chaining hashes out of sequence and **breaking `verify_audit_chain()`**. | Replaced with `security.audit_chain_head` single-row lock (`SELECT ... FOR UPDATE` inside a `SECURITY DEFINER` trigger) allocating `seq_id`, `prev_hash`, and `event_hash` strictly atomically. Verified against real PostgreSQL 18 in CI. |
+| **A2** | `database/migrations/002_memory_and_knowledge.sql` + `docker-compose.phase1.yml` | **Critical (Security Bug)** | `memory.items` enabled RLS without `FORCE ROW LEVEL SECURITY`, and `docker-compose.phase1.yml` connected the app using `POSTGRES_USER` (a PostgreSQL **superuser**). In PostgreSQL, **superusers and table owners silently bypass RLS**. | Added `000_init_roles_and_databases.sql` creating least-privilege non-superuser role `nero_runtime (NOSUPERUSER NOBYPASSRLS)` + enabled **`FORCE ROW LEVEL SECURITY`** on `memory.items`. Verified with real non-superuser queries in CI. |
+| **A3** | `infrastructure/compose/docker-compose.phase1.yml` + `phase2.yml` | **High (Bootstrap Bug)** | `phase2.yml` pointed Temporal at databases `temporal` and `temporal_visibility`, neither of which was created by `initdb.d`. Temporal crashed on first boot. | `000_init_roles_and_databases.sql` provisions `temporal`, `temporal_visibility`, and `forgejo` databases plus dedicated non-superuser roles in UTC. |
+| **A4** | `database/migrations/002_memory_and_knowledge.sql` | **High (Recall & Schema Gap)** | Single unpartitioned HNSW index mixed embeddings across incompatible `model_id` vector spaces; `hybrid_search()` omitted `hnsw.iterative_scan = relaxed_order` (filtered recall collapse); lacked `pg_trgm`, selective decay, compression, decision rationale, and 5 of the 10 required memory types. | Partitioned `memory.embeddings BY LIST (model_id)`, added `pg_trgm`, set `hnsw.iterative_scan = relaxed_order`, and modeled all **10 memory dimensions**, `decision_rationale`, `outcome_score`, decay, and compression. |
+| **A5** | `policies/tools.rego` + `ADR-0008` + `agent.schema.json` | **Critical (Design & Requirement Violation)** | Hardcoded bans on abliterated/uncensored models (`abliterated_blocked`, `"allow_abliterated": {"const": false}`). Conflated model-layer censorship with platform-layer security and violated explicit user requirements. | **Superseded ADR-0008**: full first-class support for stock, uncensored, abliterated, unbound, fine-tuned, and LoRA models. Security is 100% model-independent and enforced deterministically at the Tool Gateway + OPA + Sandbox layer. |
+| **A6** | `policies/tools.rego` | **High (Autonomy Friction)** | No **Persistent Granular Grants** (per project/environment/tool/risk), `R2` hard-locked strictly to literal `"sandbox"`, no eval-gated low-risk auto-deploy, and silent `denied_by_default` fall-through on tainted `L2` `R3` calls. | Rewrote `tools.rego` v3 + Rust `nero-tool-gateway` + Python `nero_policy` with persistent revocable grants, unrestricted sandbox/lab experimentation, eval-gated low-risk auto-deploy, and explicit audit reasons. |
+| **A7** | `docs/architecture/04-gpu-and-model-routing.md` | **High (Outdated 2026 Quant & Rust LLM Analysis)** | Evaluated 30B dense models only at Q4 (OOM on 16 GB) or flat `IQ3_XXS`, missing **STQ-Trellis** (mixed-bitrate Hadamard trellis quantization with 16 GB tier), **EXL3 (ExLlamaV3)** 2.5–3.5 bpw on Blackwell `sm_120`, **DFlash** (arXiv:2602.06036), Rust-specific benchmarks (`DeepSWE`, `MultiPL-E`, `Qwen3-Coder-Next`, `Qwen3.8-27B`), and honest 16 GB QLoRA/GRPO boundaries. | Added `docs/rust-llm-and-hybrid-research.md` and `docs/architecture/06-gpu-inference-and-model-arena.md` grounded in verified Dec 2026 sources, plus executable `evaluations/rust/` **NERO Rust Arena**. |
+| **A8** | Cognitive OS layer missing | **High (Architecture Gap)** | Jumped straight from API/Temporal to 4 agents; missing **NERO Reflex (CPU 24/7)**, Attention, Goals, World Model, Context Compiler, Curiosity, Metacognition, Simulation, Blackboard, and Dynamic Specialist Spawning. | Designed 15-component Cognitive OS (`02-cognitive-architecture.md`) and implemented deterministic vertical slices in `packages/`. |
+| **A9** | Incomplete Multi-Agent Protocols | **Medium** | Covered MCP (North-South) only; omitted **A2A (Agent2Agent, Linux Foundation AAIF)** East-West Agent Cards, Blackboard, Agent Debate caps, and monotonic privilege enforcement during Dynamic Agent Spawning. | Added A2A cards, Blackboard, bounded Debate (≤2 rounds), and privilege-monotonic `AgentSpawner` (`max_spawn_depth <= 2`). |
+| **A10** | Passive Nightly-Only Evolution | **High** | Dreaming ran strictly on a 01:00 cron; Evolution lacked an evolutionary archive (DGM), reflective prompt optimization (GEPA), event-driven dreaming, and cryptographic anti-eval-gaming locks. | Implemented 11-step RSI engine with DGM archive, event-driven + idle + nightly Dreaming, Skill Factory (including Rust skills), and SHA-256 locked held-out `IndependentEvaluator`. |
+| **A11** | No Hybrid Rust Performance Layer | **Medium** | Pure Python for latency-critical infrastructure (`gpu-manager`, `tool-gateway`, `cli`) risked GIL/GC jitter, higher always-on RAM overhead, and weaker concurrency guarantees on hot paths. | Introduced pragmatic **Rust + Python hybrid workspace**: Rust owns `nero-contracts`, `nero-gpu-manager`, `nero-tool-gateway`, and `nero-cli`; Python retains AI/agentic/ML orchestration. |
+| **A12** | Zero Executable Code, Zero Tests, Zero UI | **Critical (Deliverable Gap)** | v2 shipped documentation and unexecuted SQL only. | v3 delivers working Rust crates, 7 Python 3.13 packages, FastAPI + Mission Control interactive web dashboard, executable Rust Arena crate, and automated CI across Rust, Python, OPA, and real PostgreSQL 18. |
+
+---
+
+## 3. Verified vs Hardware-Pending Disclosure
+
+- **Verified by actual execution (Local + GitHub Actions CI):**
+  - Rust workspace (`nero-contracts`, `nero-gpu-manager`, `nero-tool-gateway`, `nero-cli`, `nero-rust-arena`): `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test --workspace` (unit + async Tokio + `proptest` + concurrency stress), `cargo audit`, `cargo deny`, and `cargo bench --no-run`.
+  - Python 3.13 vertical slices (`packages/*`, `apps/api`): `ruff check` and full `pytest` suite (policy, memory 10D, context compiler, world/goals, agents/spawning, Rust engineer anti-cheat loop, evolution/dreaming/arena, FastAPI Mission Control API & UI).
+  - OPA Rego v3: `opa test policies/ -v` on OPA `v1.23.3`.
+  - PostgreSQL 18 + `pgvector`: real container execution of migrations `000`–`005`, `FORCE RLS` isolation verified as non-superuser `nero_runtime`, concurrent audit hash-chain integrity verified via `security.verify_audit_chain()`, and `memory.hybrid_search()` tested end-to-end.
+- **Pending physical hardware execution (Phase 0 on RTX 5070 Ti 16 GB + Proxmox):**
+  - Actual measured tok/s, TTFT, peak VRAM/RAM, NIAH effective context window, and compile-first-try Rust Arena scores for quantized weights (`Qwen4-35B-A3B Uncensored STQ`, `Muse Glimmer 1.5 30B Unbound STQ/EXL3`, `Qwen3.8-27B`, `Qwen3-Coder-Next`, and `NERO Reflex` CPU candidates).
+  - Live LiveKit + Faster-Whisper + Qwen3-TTS audio latency over WireGuard.
+  - Physical Proxmox VLAN firewall enforcement and monthly bare-metal DR restore timing.

@@ -1,21 +1,17 @@
-# ADR-0010: Isolamento tecnico assoluto tra piattaforma personale e ambienti aziendali
+# ADR-0010: Strict Technical Air-Gap Between Personal Platform and Corporate Environments
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted
+- **Date:** 2026-12-25
 
-## Contesto
-Una piattaforma AI autonoma self-hosted accumula memoria permanente, log di esecuzione, artefatti e backup cifrati su infrastruttura privata. L'ingresso anche accidentale di credenziali, schemi DB o documentazione riservata aziendale creerebbe gravi rischi di sicurezza, conformità e responsabilità contrattuale.
+## Context
+A self-hosted autonomous OS aggregates long-term memory, logs, artifacts, and encrypted backups on personal hardware. Any accidental ingestion of corporate credentials, database schemas, or proprietary documents would create severe security and contractual risk.
 
-## Decisione
-- Imporre un **air-gap tecnico e organizzativo**:
-  1. nessuna connessione VPN, route di rete o proxy tra Proxmox/Workstation NERO e reti aziendali;
-  2. nessuna credenziale, certificato, dump SQL o documento aziendale importato in memoria, Forgejo o OpenBao;
-  3. filtro/classificatore in ingestion che blocca contenuti con marker riservati o domini aziendali.
-- NERO opera esclusivamente su progetti personali, laboratori self-hosted (PostgreSQL/Oracle homelab) e materiale pubblico/studio.
+## Decision
+Enforce a hard technical air-gap:
+1. Zero VPNs, routes, or proxies between NERO Proxmox/GPU nodes and any corporate network.
+2. Zero corporate credentials, SQL dumps, or proprietary documents stored in NERO memory, Forgejo, or OpenBao.
+3. Policy invariant in OPA & Rust `nero-tool-gateway`: any target classified `corporate` is unconditionally `deny`.
 
-## Alternative scartate
-- **Separazione solo logica tramite tag `scope: work`:** insufficiente di fronte a bug di configurazione, backup condivisi o prompt injection.
-
-## Conseguenze
-- **Pro:** zero rischio di data leak aziendale, libertà totale di sperimentazione nel homelab.
-- **Contro:** nessuno per l'obiettivo della piattaforma personale.
+## Consequences
+- **Pros:** Zero corporate data-leak risk; complete freedom to experiment inside personal homelabs.
+- **Cons:** None for a personal intelligence OS.

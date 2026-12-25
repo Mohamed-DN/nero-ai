@@ -1,74 +1,55 @@
-# Runbook — Disaster Recovery Drill (Target RTO < 4h, RPO < 5m)
+# Runbook — Monthly Disaster Recovery Drill (Target RTO < 4h, RPO < 5m)
 
-**Frequenza:** mensile (automatizzato su VM Proxmox effimera di test).
-**Principio:** un backup mai testato con un restore reale su ambiente pulito non è considerato valido.
-
----
-
-## 1. Perimetro del ripristino
-
-Per ricostruire completamente NERO AI su hardware pulito servono esattamente **4 sorgenti**:
-1. **pgBackRest repository** (full/diff + archivio WAL continuo di PostgreSQL 18: `nero`, `temporal`, `forgejo`).
-2. **Restic repository cifrato** (`nero-governance`, Artefact Store, snapshot OpenBao cifrato, configurazioni Ansible/Compose).
-3. **Chiavi di sblocco off-line** (password manager / backup cartaceo cifrato: unseal keys OpenBao, passphrase Restic, chiave privata firma skill).
-4. **Immagini/pesi LLM** (non è necessario includerli nel backup: riscaricabili da Hugging Face / mirror locale tramite hash nel `models.registry`).
+**Cadence:** Monthly automated drill onto a clean ephemeral Proxmox VM.
+**Rule:** An untested backup does not exist.
 
 ---
 
-## 2. Procedura del Drill Mensile
+## 1. Recovery Inputs
 
-### Step 1 — Provisioning VM pulita di test (00:00 – 00:30)
-Avvia una VM isolata su Proxmox (`vm-dr-test`, senza accesso alla rete `core` di produzione) tramite playbook Ansible base.
+Full bare-metal reconstruction of NERO AI v3 requires exactly **4 sources**:
+1. **pgBackRest repository** (PostgreSQL 18 full/diff + continuous WAL archive covering `nero`, `temporal`, `temporal_visibility`, `forgejo`).
+2. **Client-encrypted Restic repository** (`nero-governance`, Artefact Store, encrypted OpenBao snapshots, Ansible/Compose configs).
+3. **Offline recovery keys** (password manager / encrypted physical backup: OpenBao unseal keys, Restic passphrase, admin skill-signing key).
+4. **LLM weights** (excluded from backups; re-verified via SHA-256 in `models.registry`).
 
-### Step 2 — Restore PostgreSQL 18 con Point-In-Time Recovery (00:30 – 01:30)
+---
+
+## 2. Monthly Drill Steps
+
+### Step 1 — Provision Isolated Test VM (`00:00 – 00:30`)
+Spin up `vm-dr-test` on an isolated Proxmox bridge (zero route to live `VLAN core`) using base Ansible playbooks.
+
+### Step 2 — PostgreSQL 18 PITR Restore (`00:30 – 01:30`)
 ```bash
-# Arresta PostgreSQL sulla VM di test e ripristina l'ultimo stato consistente
 sudo systemctl stop postgresql
 sudo -u postgres pgbackrest --stanza=nero-prod --delta restore
 sudo systemctl start postgresql
 ```
-
-Verifiche post-restore DB:
+Verify as non-superuser `nero_runtime`:
 ```sql
--- 1. Controllo integrità schemi e conteggi
-SELECT count(*) AS memory_items FROM memory.items WHERE deleted_at IS NULL;
-SELECT count(*) AS active_skills FROM skills.registry WHERE status = 'active';
-
--- 2. Verifica integrità catena crittografica di audit
 SELECT * FROM security.verify_audit_chain();
-
--- 3. Verifica funzionalità ricerca ibrida RRF (pgvector + FTS)
-EXPLAIN ANALYZE
-SELECT * FROM memory.items
-WHERE status = 'active' AND valid_to IS NULL
-LIMIT 10;
+SELECT count(*) AS active_memories FROM memory.items WHERE status = 'active';
+SELECT count(*) AS active_skills FROM skills.registry WHERE status = 'active';
 ```
 
-### Step 3 — Restore Restic (Artefact Store, Forgejo, Governance) (01:30 – 02:15)
+### Step 3 — Restic Restore & Policy Verification (`01:30 – 02:15`)
 ```bash
-export RESTIC_REPOSITORY="s3:..."
-restic snapshots --latest 5
 restic restore latest --target /srv/nero-dr-restore
+opa test /srv/nero-dr-restore/nero-governance/policies/ -v
 ```
-Verifica integrità:
-- `opa test /srv/nero-dr-restore/nero-governance/policies/` → **100% pass**.
-- Controllo SHA-256 di 20 artefatti campionati tra `memory`/`execution` e `/srv/nero-dr-restore/artifacts/`.
 
-### Step 4 — Smoke Test Funzionale (02:15 – 03:00)
-1. Avvia `Temporal Server` e `nero-api` contro il DB ripristinato in isolamento.
-2. Verifica che le ultime missioni concluse risultino leggibili in `execution.runs`.
-3. Verifica che la signature verification delle skill attive passi contro la chiave pubblica in `nero-governance`.
-
-### Step 5 — Report & Cleanup (03:00 – 03:15)
-- Registra tempo totale (`RTO misurato`), timestamp ultimo WAL (`RPO misurato`) ed eventuali problemi in `docs/dr-reports/YYYY-MM.md`.
-- Distruggi `vm-dr-test`.
+### Step 4 — Smoke Test & Cleanup (`02:15 – 03:00`)
+- Boot `nero-tool-gateway`, `Temporal`, and `nero-api` against the restored database in isolation.
+- Verify `/api/v1/audit/verify` returns `valid: true` and `/api/v1/overview` loads cleanly.
+- Record measured RTO/RPO in `docs/dr-reports/YYYY-MM.md` and destroy `vm-dr-test`.
 
 ---
 
-## 3. Criteri di successo del Drill
+## 3. Drill Acceptance Criteria
 
-- [ ] `RTO misurato < 4 ore`
-- [ ] `RPO misurato < 5 minuti` (ultimo WAL applicato)
-- [ ] `security.verify_audit_chain()` restituisce `valid = true`
-- [ ] `opa test` supera il 100% dei test dopo il restore
-- [ ] Zero credenziali o segreti in chiaro trovati nei log del drill
+- [ ] Measured **RTO < 4 hours** and **RPO < 5 minutes**
+- [ ] `security.verify_audit_chain()` returns `valid = true`
+- [ ] Non-superuser `nero_runtime` enforces `FORCE ROW LEVEL SECURITY` on `memory.items`
+- [ ] `opa test` passes 100% after restore
+- [ ] Zero plaintext secrets in drill logs

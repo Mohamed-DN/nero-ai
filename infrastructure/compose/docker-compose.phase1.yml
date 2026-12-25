@@ -1,7 +1,7 @@
 # =============================================================================
-# NERO AI — Phase 1 (Foundation & Memory Core) Docker Compose Blueprint
-# Minimal moving parts: PostgreSQL 18 + pgvector, Open WebUI, SearXNG.
-# Inference runs natively on the RTX 5070 Ti workstation (Basalt / llama.cpp).
+# NERO AI v3 — Phase 1 (Core OS, Memory 10D, Mission Control) Compose Blueprint
+# Fixes v2 Audit A2 (uses postgres admin for initdb, app runs as non-superuser
+# nero_runtime with FORCE RLS) and A3 (creates temporal/forgejo DBs in 000).
 # =============================================================================
 
 services:
@@ -12,8 +12,8 @@ services:
     environment:
       TZ: UTC
       POSTGRES_DB: ${POSTGRES_DB:-nero}
-      POSTGRES_USER: ${POSTGRES_USER:-nero_app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env}
     command:
       - "postgres"
       - "-c"
@@ -25,14 +25,14 @@ services:
       - "-c"
       - "maintenance_work_mem=512MB"
       - "-c"
-      - "max_connections=150"
+      - "max_connections=200"
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql
       - ../../database/migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nero_app} -d ${POSTGRES_DB:-nero}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-postgres} -d ${POSTGRES_DB:-nero}"]
       interval: 10s
       timeout: 5s
       retries: 5

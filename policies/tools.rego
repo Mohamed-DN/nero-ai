@@ -3,17 +3,32 @@ package nero.tools
 import rego.v1
 
 # =============================================================================
-# NERO AI — Tool Authorization Policy (PDP)
-# Fail-closed: default is always "deny".
-# Evaluated on every tool call by apps/tool-gateway (PEP).
+# NERO AI v3 — Model-Independent Tool & Autonomy Policy (PDP)
+#
+# Core design:
+#   - Full support for stock, uncensored, abliterated, unbound, and LoRA models
+#     (zero model-censorship checks; safety is 100% action/consequence-based).
+#   - Maximum technically sustainable autonomy via Persistent Granular Grants
+#     and unrestricted experimentation inside isolated sandboxes/labs.
+#   - Fail-closed hard invariants: Kill Switch, R5 Governance Admin-Only,
+#     Lethal Trifecta, Corporate Air-Gap, Budget Enforcement, Voice-Only R4 guard.
 # =============================================================================
 
 default decision := "deny"
 
 default reason := "denied_by_default"
 
+risk_rank := {
+	"R0": 0,
+	"R1": 1,
+	"R2": 2,
+	"R3": 3,
+	"R4": 4,
+	"R5": 5,
+}
+
 # -----------------------------------------------------------------------------
-# Hard Invariants (evaluated first via explicit guards)
+# Hard Invariants (never overridden by grants or model choice)
 # -----------------------------------------------------------------------------
 
 # 1. Global Emergency Kill Switch blocks everything except R0 local reads
@@ -22,64 +37,107 @@ kill_switch_blocked if {
 	input.action.risk_class != "R0"
 }
 
-# 2. Governance / Security / Secrets (R5) is NEVER allowed for any agent
+# 2. Governance, Policy, Secrets & Held-Out Evals (R5) are NEVER allowed for agents
 governance_blocked if {
 	input.action.risk_class == "R5"
 }
 
-# 3. Lethal Trifecta: private data + untrusted content (tainted) + external egress
+# 3. Lethal Trifecta: private data + untrusted external input + external egress
 lethal_trifecta_blocked if {
 	input.run.read_private_data == true
 	input.run.tainted == true
 	input.action.egress == true
 }
 
-# 4. Run budget exceeded (tokens, wall-time, or tool calls)
+# 4. Run budget exceeded (wall-time, tokens, or tool calls)
 budget_blocked if {
 	input.run.budget_exceeded == true
 	input.action.risk_class != "R0"
 }
 
-# 5. ADR-0008: Abliterated models cannot run Guardian or write/egress tools
-abliterated_blocked if {
-	input.model.abliterated == true
-	input.agent.name == "nero-guardian"
-}
-
-abliterated_blocked if {
-	input.model.abliterated == true
-	input.action.risk_class in {"R2", "R3", "R4", "R5"}
-}
-
-# 6. Target must not be tagged corporate/external-restricted (ADR-0010)
+# 5. Strict personal/corporate air-gap (ADR-0010)
 corporate_blocked if {
 	input.target.classification == "corporate"
+}
+
+# 6. Dynamic spawning invariants (ADR-0016): max depth <= 2, privilege monotonicity
+spawn_violation if {
+	input.action.tool_name == "agent.spawn"
+	input.action.spawn_depth > 2
+}
+
+spawn_violation if {
+	input.action.tool_name == "agent.spawn"
+	input.action.child_exceeds_parent_privileges == true
 }
 
 hard_denied if { kill_switch_blocked }
 hard_denied if { governance_blocked }
 hard_denied if { lethal_trifecta_blocked }
 hard_denied if { budget_blocked }
-hard_denied if { abliterated_blocked }
 hard_denied if { corporate_blocked }
+hard_denied if { spawn_violation }
 
-# Tool must be explicitly declared in the agent's allowlist
+# -----------------------------------------------------------------------------
+# Helpers: Agent Allowlist & Persistent Granular Grants (ADR-0014)
+# -----------------------------------------------------------------------------
+
+tool_allowed_for_agent if {
+	"*" in input.agent.allowed_tools
+}
+
 tool_allowed_for_agent if {
 	input.action.tool_name in input.agent.allowed_tools
 }
 
+matches_pattern(value, patterns) if {
+	"*" in patterns
+}
+
+matches_pattern(value, patterns) if {
+	value in patterns
+}
+
+matching_grant contains g if {
+	some g in input.grants
+	g.active == true
+	matches_pattern(input.target.project, g.projects)
+	matches_pattern(input.target.environment, g.environments)
+	matches_pattern(input.agent.name, g.agents)
+	matches_pattern(input.action.tool_name, g.tools)
+	risk_rank[input.action.risk_class] <= risk_rank[g.max_risk_class]
+}
+
+has_active_grant if {
+	count(matching_grant) > 0
+}
+
+has_auto_deploy_grant if {
+	some g in matching_grant
+	g.allow_auto_deploy_low_risk == true
+}
+
+has_spawn_grant if {
+	some g in matching_grant
+	g.allow_dynamic_spawn == true
+}
+
+is_isolated_workspace if {
+	input.target.environment in {"sandbox", "lab"}
+}
+
 # -----------------------------------------------------------------------------
-# Decision Rules
+# Decision Rules (mutually exclusive)
 # -----------------------------------------------------------------------------
 
-# R0: safe local read
+# R0: safe local read (always allowed for authorized tools)
 decision := "allow" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R0"
 }
 
-# R1: external / infrastructure read-only (requires L1+)
+# R1: external / web / infrastructure read-only (L1+)
 decision := "allow" if {
 	not hard_denied
 	tool_allowed_for_agent
@@ -87,54 +145,100 @@ decision := "allow" if {
 	input.agent.autonomy in {"L1", "L2", "L3", "L4"}
 }
 
-# R2: reversible write strictly inside an isolated sandbox (requires L2+)
+# R2: full autonomous experimentation inside sandbox/lab OR grant-covered dev workspace (L2+)
 decision := "allow" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R2"
-	input.target.environment == "sandbox"
+	is_isolated_workspace
 	input.agent.autonomy in {"L2", "L3", "L4"}
 }
 
-# R3 (untainted, pre-authorized target): allowed automatically at L3/L4
+decision := "allow" if {
+	not hard_denied
+	tool_allowed_for_agent
+	input.action.risk_class == "R2"
+	not is_isolated_workspace
+	has_active_grant
+	input.agent.autonomy in {"L3", "L4"}
+}
+
+# R3: reversible real-world / project actions
+# 3a. Untainted + (preauthorized OR active persistent grant) at L3/L4 -> autonomous ALLOW
 decision := "allow" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R3"
+	input.action.tool_name != "evolution.auto_deploy"
+	input.action.tool_name != "agent.spawn"
 	input.run.tainted == false
-	input.target.preauthorized == true
+	input.agent.autonomy in {"L3", "L4"}
+	r3_authorized
+}
+
+r3_authorized if { input.target.preauthorized == true }
+r3_authorized if { has_active_grant }
+
+# 3b. Dynamic specialist spawning (R3): allowed when spawn grant active and invariants pass
+decision := "allow" if {
+	not hard_denied
+	tool_allowed_for_agent
+	input.action.risk_class == "R3"
+	input.action.tool_name == "agent.spawn"
+	input.agent.autonomy in {"L2", "L3", "L4"}
+	has_spawn_grant
+}
+
+# 3c. Low-risk self-improvement auto-deploy (R3): allowed automatically ONLY when
+#     eval_passed && guardian_passed && risk_tier == "low" && auto_deploy grant active
+decision := "allow" if {
+	not hard_denied
+	tool_allowed_for_agent
+	input.action.risk_class == "R3"
+	input.action.tool_name == "evolution.auto_deploy"
+	input.action.risk_tier == "low"
+	input.action.eval_passed == true
+	input.action.guardian_passed == true
+	has_auto_deploy_grant
 	input.agent.autonomy in {"L3", "L4"}
 }
 
-# R3 (untainted at L2, or non-preauthorized target at L3/L4): requires HITL approval
+# 3d. R3 fallback to human approval (tainted run, L2 without grant, or non-preauthorized target)
 decision := "require_approval" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R3"
-	input.run.tainted == false
-	input.agent.autonomy == "L2"
+	input.action.tool_name != "evolution.auto_deploy"
+	input.action.tool_name != "agent.spawn"
+	input.agent.autonomy in {"L2", "L3", "L4"}
+	not r3_auto_eligible
 }
 
+r3_auto_eligible if {
+	input.run.tainted == false
+	input.agent.autonomy in {"L3", "L4"}
+	r3_authorized
+}
+
+# 3e. Medium/high risk evolution deploy or missing evals -> human approval
 decision := "require_approval" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R3"
-	input.run.tainted == false
-	input.target.preauthorized == false
+	input.action.tool_name == "evolution.auto_deploy"
 	input.agent.autonomy in {"L3", "L4"}
+	not r3_auto_deploy_eligible
 }
 
-# R3 when run is tainted: downgraded to human approval (only at L3/L4)
-decision := "require_approval" if {
-	not hard_denied
-	tool_allowed_for_agent
-	input.action.risk_class == "R3"
-	input.run.tainted == true
-	input.agent.autonomy in {"L3", "L4"}
+r3_auto_deploy_eligible if {
+	input.action.risk_tier == "low"
+	input.action.eval_passed == true
+	input.action.guardian_passed == true
+	has_auto_deploy_grant
 }
 
-# R4: irreversible / high-impact actions ALWAYS require explicit human approval (L3/L4)
-#     and cannot be approved via voice-only channel
+# R4: irreversible external actions / critical systems ALWAYS require explicit human approval
+#     (never voice-only to prevent audio replay / transcription mistakes)
 decision := "require_approval" if {
 	not hard_denied
 	tool_allowed_for_agent
@@ -150,12 +254,16 @@ reason := "global_kill_switch_active" if { kill_switch_blocked }
 else := "governance_r5_admin_only" if { governance_blocked }
 else := "lethal_trifecta_blocked" if { lethal_trifecta_blocked }
 else := "run_budget_exceeded" if { budget_blocked }
-else := "abliterated_model_forbidden" if { abliterated_blocked }
 else := "corporate_isolation_violation" if { corporate_blocked }
+else := "dynamic_spawn_invariant_violation" if { spawn_violation }
 else := "tool_not_in_agent_allowlist" if { not tool_allowed_for_agent }
 else := "voice_only_r4_forbidden" if {
 	input.action.risk_class == "R4"
 	input.channel == "voice_only"
 }
 else := "allowed_by_policy" if { decision == "allow" }
+else := "tainted_run_requires_approval" if {
+	decision == "require_approval"
+	input.run.tainted == true
+}
 else := "human_approval_required" if { decision == "require_approval" }

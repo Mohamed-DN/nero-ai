@@ -1,0 +1,179 @@
+name: NERO AI v3 — Full Hybrid CI (Rust + Python + OPA + PostgreSQL 18)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust:
+    name: Rust Workspace (fmt, clippy, test, proptest, bench, audit, deny)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain (stable + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check all workspace targets
+        run: cargo check --workspace --all-targets
+
+      - name: Clippy deny warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Run all unit, async, concurrency, proptest & Rust Arena tests
+        run: cargo test --workspace
+
+      - name: Verify Criterion benchmark compiles
+        run: cargo bench -p nero-gpu-manager --no-run
+
+      - name: Smoke-test nero-cli subcommands
+        run: |
+          cargo run -p nero-cli -- gpu-sim
+          cargo run -p nero-cli -- policy-eval
+          cargo run -p nero-cli -- verify-manifests --root .
+          cargo run -p nero-cli -- rust-arena-summary
+
+      - name: Install & run cargo-audit and cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+
+      - name: Generate Rust dependency SBOM (cargo metadata)
+        run: cargo metadata --format-version 1 --locked > rust-sbom-metadata.json || cargo metadata --format-version 1 > rust-sbom-metadata.json
+
+      - name: Upload Rust SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-dependency-inventory
+          path: rust-sbom-metadata.json
+
+  python:
+    name: Python 3.13 (ruff, pytest, schemas, links)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup uv & Python 3.13
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --extra dev
+
+      - name: Lint with Ruff
+        run: uv run ruff check packages apps tests
+
+      - name: Run full Pytest suite
+        run: uv run pytest -v
+
+  opa:
+    name: OPA v1 Governance Policy Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install OPA v1.23.3 & run unit tests
+        run: |
+          curl -fsSL -o /usr/local/bin/opa https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
+          chmod +x /usr/local/bin/opa
+          opa version
+          opa test policies/ -v
+
+  postgres18:
+    name: PostgreSQL 18 + pgvector (Migrations, FORCE RLS, Audit Chain, Hybrid RRF)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_DB: nero
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d nero"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+
+      - name: Execute migrations 000..005 and verify RLS, Audit Chain & Hybrid Search
+        env:
+          PGPASSWORD: ci_postgres_password
+        run: |
+          for f in database/migrations/00*.sql; do
+            echo "Applying $f..."
+            psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+          # 1. Verify separate databases exist in UTC
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "
+            SELECT datname FROM pg_database WHERE datname IN ('nero','temporal','temporal_visibility','forgejo') ORDER BY datname;
+          " | grep -q "temporal_visibility"
+
+          # 2. Verify FORCE RLS as non-superuser nero_runtime (cannot see other agent scopes!)
+          PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 -c "
+            BEGIN;
+            SET LOCAL app.allowed_scopes = 'global,agent:nero-core';
+            INSERT INTO memory.items (kind, subject, content, source_type, source_ref, trust, status, scope)
+            VALUES
+              ('fact', 'public-fact', 'PostgreSQL 18 supports pgvector halfvec', 'manual', 'ci:1', 'verified', 'active', 'global'),
+              ('fact', 'core-secret', 'Core-only internal reasoning note', 'manual', 'ci:2', 'verified', 'active', 'agent:nero-core');
+            COMMIT;
+
+            BEGIN;
+            SET LOCAL app.allowed_scopes = 'global,agent:nero-ops';
+            DO \$\$
+            DECLARE cnt int;
+            BEGIN
+              SELECT count(*) INTO cnt FROM memory.items WHERE subject = 'core-secret';
+              IF cnt <> 0 THEN
+                RAISE EXCEPTION 'FORCE RLS FAILED: nero-ops read agent:nero-core scope!';
+              END IF;
+            END \$\$;
+            COMMIT;
+          "
+
+          # 3. Verify hybrid_search() RRF function executes cleanly with halfvec(1024)
+          PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 -c "
+            BEGIN;
+            SET LOCAL app.allowed_scopes = 'global';
+            SELECT item_id, subject, rrf_score
+            FROM memory.hybrid_search('PostgreSQL halfvec', array_fill(0.01::real, ARRAY[1024])::halfvec(1024));
+            COMMIT;
+          " | grep -q "public-fact"
+
+          # 4. Verify concurrency-safe audit hash chain across 20 parallel inserts + append-only guard
+          for i in $(seq 1 20); do
+            PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -q -c "
+              INSERT INTO security.audit_events (actor, run_id, tool_name, risk_class, tainted, decision, reason, payload_sha256)
+              VALUES ('agent:nero-rust-engineer', 'ci-run-$i', 'sandbox.cargo_test', 'R2', false, 'allow', 'allowed_by_policy', 'deadbeef');
+            " &
+          done
+          wait
+
+          psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -tAc "
+            SELECT valid || ':' || checked_rows FROM security.verify_audit_chain();
+          " | grep -qx "t:20"
+          echo "PostgreSQL 18 + FORCE RLS + Hybrid Search + 20-way Concurrent Audit Hash Chain: ALL PASSED!"

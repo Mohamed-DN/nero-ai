@@ -7,13 +7,17 @@
 *.p12
 secrets/
 
-# Local runtime data & models
+# Local runtime data & LLM weights
 .data/
 models/
 *.gguf
 *.basalt
 *.safetensors
 *.onnx
+
+# Rust
+/target/
+**/*.rs.bk
 
 # Python
 __pycache__/
@@ -26,7 +30,7 @@ dist/
 build/
 *.egg-info/
 
-# Containers & OS
+# OS & logs
 .DS_Store
 Thumbs.db
 *.log

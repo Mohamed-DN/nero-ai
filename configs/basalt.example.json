@@ -2,14 +2,16 @@
   "version": 2,
   "models": [
     {
-      "model": "models/Qwen4-35B-A3B-NVFP4-DQ6_K.basalt",
+      "model": "models/Qwen4-35B-A3B-Uncensored-STQ-16GB.basalt",
       "gpu": "0",
       "kv": "int8",
-      "context_length": 32768
+      "context_length": 32768,
+      "speculative": "dflash"
     }
   ],
   "engine": {
-    "resident-experts": true
+    "resident-experts": true,
+    "prefix-cache": true
   },
   "server": {
     "host": "127.0.0.1",

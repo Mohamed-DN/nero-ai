@@ -1,76 +1,139 @@
-# NERO AI — Model Profiles & GPU Lease Policy (RTX 5070 Ti 16 GB)
-# Gli agenti richiedono solo il nome del profilo, mai pesi specifici.
+# NERO AI v3 — Model Profiles & GPU Lease Policy (RTX 5070 Ti 16 GB Blackwell sm_120)
+# Full support for stock, uncensored, abliterated, unbound, MoE, dense, and LoRA models (ADR-0008 v3).
+# Model selection & promotion are governed strictly by reproducible Model Arena & Rust Arena benchmarks.
 
 gpu:
-  device: rtx-5070-ti-16gb
+  device: rtx-5070-ti-16gb-sm120
+  total_vram_mb: 16384
   vram_budget_mb: 14800
   idle_unload_seconds: 1800
   preemption_grace_seconds: 45
+  prefix_cache_affinity_window_ms: 2500
   priority_order:
-    - interactive_voice
-    - interactive_chat
-    - mission_step
-    - nightly_dreaming
-    - benchmark
+    - P0_interactive_voice
+    - P1_interactive_chat
+    - P2_active_mission
+    - P3_dreaming
+    - P4_arena_benchmark
 
 profiles:
   general:
+    # NERO Core: daytime resident model on RTX 5070 Ti 16 GB
     policy: resident
     primary:
       engine: basalt
       base_url: http://127.0.0.1:8080/v1
-      model_id: qwen4-35b-a3b-nvfp4
+      model_id: qwen4-35b-a3b-uncensored-stq-16gb
+      alignment_variant: uncensored
+      quantization: STQ-Trellis-3.00bpw
+      speculative: dflash
+      estimated_vram_mb: 13200
       context_length: 32768
-      abliterated: false
     fallback:
       engine: llama_cpp
       base_url: http://127.0.0.1:8081/v1
-      model_id: qwen4-35b-a3b-q3_k_xl
+      model_id: qwen4-35b-a3b-uncensored-q3_k_xl
+      alignment_variant: uncensored
+      quantization: UD-Q3_K_XL-cpu-moe
+      estimated_vram_mb: 12800
       context_length: 32768
-      abliterated: false
 
   coder:
-    # Di giorno usa il modello residente per evitare swap;
-    # in finestra batch può caricare un modello coder dedicato dopo eval Fase 0.
-    policy: batch_window
-    batch_windows_utc:
-      - "01:00-06:30"
+    # NERO Engineer & NERO Rust Engineer:
+    # Muse Glimmer 1.5 30B Unbound (STQ / EXL3 2.5-3.5 bpw), benchmarked in NERO Rust Arena
+    # against Qwen4-35B-A3B Uncensored STQ, Qwen3.8-27B, and Qwen3-Coder-Next (64 GB RAM offload).
+    policy: on_demand_or_batch
     primary:
+      engine: exllamav3
+      base_url: http://127.0.0.1:8082/v1
+      model_id: muse-glimmer-1.5-30b-unbound-exl3-3.0bpw
+      alignment_variant: unbound
+      quantization: EXL3-3.0bpw-kv-q8
+      speculative: mtp
+      estimated_vram_mb: 13800
+      context_length: 32768
+    fallback:
       engine: basalt
       base_url: http://127.0.0.1:8080/v1
-      model_id: qwen4-35b-a3b-nvfp4
-      context_length: 65536
-      abliterated: false
-    fallback:
-      engine: llama_cpp
-      base_url: http://127.0.0.1:8081/v1
-      model_id: qwen4-35b-a3b-q3_k_xl
+      model_id: qwen4-35b-a3b-uncensored-stq-16gb
+      alignment_variant: uncensored
+      quantization: STQ-Trellis-3.00bpw
+      estimated_vram_mb: 13200
       context_length: 32768
-      abliterated: false
-    cloud_escape_hatch:
-      enabled: false
-      require_human_approval: true
-      require_pii_redaction: true
+    rust_arena_challengers:
+      - model_id: muse-glimmer-1.5-30b-unbound-stq-16gb
+        engine: basalt
+        quantization: STQ-Trellis-16GB
+      - model_id: qwen3.8-27b-uncensored-exl3-3.5bpw
+        engine: exllamav3
+        quantization: EXL3-3.5bpw
+      - model_id: qwen3-coder-next-80b-a3b-cpu-moe
+        engine: llama_cpp
+        quantization: Q3_K_XL-ram-offload-64gb
+      - model_id: devstral-small-2-24b-exl3-3.5bpw
+        engine: exllamav3
+        quantization: EXL3-3.5bpw
+      - model_id: gpt-oss-20b-mxfp4
+        engine: llama_cpp
+        quantization: MXFP4
 
   reviewer:
+    # NERO Guardian: distinct family from `coder` when feasible; model-independent security
     policy: batch_window
     prefer_distinct_family_from: coder
     primary:
-      engine: llama_cpp
-      base_url: http://127.0.0.1:8081/v1
-      model_id: qwen4-35b-a3b-q3_k_xl
+      engine: basalt
+      base_url: http://127.0.0.1:8080/v1
+      model_id: qwen4-35b-a3b-uncensored-stq-16gb
+      alignment_variant: uncensored
+      quantization: STQ-Trellis-3.00bpw
+      estimated_vram_mb: 13200
       context_length: 32768
-      abliterated: false
+
+  reflex:
+    # NERO Reflex: always-on 24/7 CPU runner on Proxmox (zero VRAM)
+    policy: cpu_permanent
+    primary:
+      engine: llama_cpp
+      base_url: http://127.0.0.1:8083/v1
+      model_id: qwen3.5-4b-q4_k_m
+      alignment_variant: stock
+      quantization: Q4_K_M-CPU
+      estimated_vram_mb: 0
+      estimated_ram_mb: 3200
+      context_length: 8192
+    arena_candidates:
+      - gemma-4-e4b-q4_k_m
+      - qwen3.5-2b-q4_k_m
+      - arch-router-1.5b-q4_k_m
+
+  voice_stt:
+    policy: cpu_permanent
+    primary:
+      engine: cpu_onnx
+      model_id: faster-whisper-medium-int8
+      languages: [it, en, ar]
+
+  voice_tts:
+    policy: cpu_or_gpu_headroom
+    primary:
+      engine: basalt
+      model_id: qwen3-tts-0.6b
+      streaming_first_packet_ms_target: 100
+      min_free_vram_mb: 2048
+    fallback:
+      engine: cpu_onnx
+      model_id: piper-en-it-cpu
 
   embed:
-    policy: cpu_only
+    policy: cpu_permanent
     primary:
       engine: cpu_onnx
       model_id: bge-m3@1.0
       dimensions: 1024
 
   rerank:
-    policy: cpu_only
+    policy: cpu_permanent
     primary:
       engine: cpu_onnx
       model_id: bge-reranker-v2-m3@1.0

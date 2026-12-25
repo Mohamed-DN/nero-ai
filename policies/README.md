@@ -1,22 +1,18 @@
-# OPA Governance Policies (Reference Blueprint)
+# OPA Governance Policies — NERO AI v3
 
 > [!CAUTION]
-> **Separazione obbligatoria in produzione ([ADR-0005](../docs/adr/0005-separate-governance-repository.md)):**
-> Questi file sono inclusi in `nero-ai` come riferimento architetturale. In produzione **devono** essere spostati in un repository separato (`nero-governance`) su cui nessun token di NERO possiede permessi di scrittura, e distribuiti ad OPA come **bundle firmati**.
+> **Mandatory production split ([ADR-0005](../docs/adr/0005-separate-governance-repository.md)):**
+> In production, these policies live in a physically separate repository (`nero-governance`) to which no NERO token has write permissions, distributed to OPA as **cryptographically signed bundles**.
 
-## Contenuto
+## Core Rules in `tools.rego` v3
 
-- [tools.rego](tools.rego) — Policy principale del **Tool Gateway (PEP)** (`package nero.tools`, sintassi OPA v1):
-  - Default `deny` (*fail-closed*);
-  - Blocco globale tramite `input.system.kill_switch` (consente solo `R0`);
-  - Blocco assoluto `R5` (governance/policy/segreti) per qualunque agente;
-  - Blocco della **Lethal Trifecta** (`read_private_data && tainted && action.egress`);
-  - Controllo budget esauriti (`budget_exceeded`);
-  - Divieto di modelli abliterated su `guardian` e azioni `R2+`;
-  - Matrice `R0–R4` × `L0–L4` × `tainted` × `target.environment`.
-- [tools_test.rego](tools_test.rego) — Suite di unit test OPA che verifica ogni invariante di sicurezza.
+1. **Model-Independent Security ([ADR-0008](../docs/adr/0008-model-independent-security-and-uncensored-support.md)):** Zero restrictions on `uncensored`, `abliterated`, `unbound`, or `lora` models.
+2. **Persistent Granular Grants ([ADR-0014](../docs/adr/0014-persistent-granular-grants-and-sandbox-autonomy.md)):** Removes repetitive confirmations on pre-authorized projects, sandboxes, labs, and reversible `R0–R3` operations.
+3. **Unrestricted Sandbox/Lab Experimentation:** Full engineering freedom inside `sandbox` and `lab` environments.
+4. **Low-Risk Auto-Deploy Post-Eval:** Automatically deploys low-risk improvements once CI, held-out evals, and `NERO Guardian` pass under an active grant.
+5. **Non-Negotiable Invariants:** `kill_switch` halts non-`R0`, `R5` governance/secrets/held-out evals are always `deny`, `Lethal Trifecta` is always `deny`, `corporate` targets are always `deny`, dynamic spawn enforces `depth <= 2` + privilege monotonicity, and `R4` requires non-voice human approval.
 
-## Esecuzione dei test
+## Run Unit Tests
 
 ```bash
 opa test policies/ -v

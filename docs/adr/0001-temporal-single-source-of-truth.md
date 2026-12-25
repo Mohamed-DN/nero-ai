@@ -1,20 +1,20 @@
-# ADR-0001: Temporal come Single Source of Truth dell'esecuzione
+# ADR-0001: Temporal as Single Source of Truth for Execution State
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted
+- **Date:** 2026-12-25
 
-## Contesto
-NERO esegue missioni lunghe ore o giorni. Mantenere lo stato di esecuzione contemporaneamente in Temporal, in un checkpointer LangGraph e nelle tabelle applicative `execution.*` di PostgreSQL produce inevitabilmente split-brain dopo crash, retry o timeout di rete.
+## Context
+NERO executes autonomous missions spanning hours, days, or months. Writing execution state simultaneously to Temporal, a LangGraph checkpointer, and PostgreSQL `execution.*` tables guarantees split-brain inconsistencies after worker crashes or network retries.
 
-## Decisione
-- **Temporal** è l'unica source of truth per lo stato di esecuzione di missioni, step, retry, timeout, schedule e attese umane (`Signals`).
-- Le tabelle `execution.*` in PostgreSQL sono strettamente un **read model CQRS** aggiornato in modo idempotente per alimentare Mission Control e query analitiche.
-- Le missioni lunghe si decompongono in **Child Workflows per fase** e applicano `continue_as_new` ben prima dei limiti di history (50k eventi / 50 MB).
+## Decision
+- **Temporal** is the sole source of truth for mission execution state, retries, timeouts, schedules, and zero-compute human-in-the-loop waits (`Signals`).
+- PostgreSQL `execution.*` tables act strictly as an **idempotent CQRS read model** for Mission Control dashboards and historical queries.
+- Long-horizon missions decompose into **Child Workflows per phase** and invoke `continue_as_new` well below Temporal's 50k-event / 50 MB history cap.
 
-## Alternative scartate
-- **Custom state machine su PostgreSQL + Celery/Dramatiq:** richiede reimplementare replay deterministico, segnali HITL a costo zero, versioning e recovery.
-- **Scrittura duale sincrona (Temporal + PG):** impossibile garantire atomicità senza two-phase commit; garantisce divergenze in caso di crash.
+## Rejected Alternatives
+- **Custom PostgreSQL + Celery state machine:** reimplements deterministic replay, zero-compute waits, and workflow versioning poorly.
+- **Dual synchronous writes (Temporal + PG):** lacks atomic two-phase commit and diverges on crashes.
 
-## Conseguenze
-- **Pro:** crash recovery nativo, attese umane a costo zero, nessun conflitto di stato.
-- **Contro:** curva iniziale di apprendimento sul determinismo dei workflow; necessaria cura DBA sul database `temporal_visibility` (retention e `autovacuum`).
+## Consequences
+- **Pros:** Native crash recovery, zero-compute HITL waits, clean state ownership.
+- **Cons:** Requires workflow determinism discipline and DBA tuning on `temporal_visibility` (retention & `autovacuum`).

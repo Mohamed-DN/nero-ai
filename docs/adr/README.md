@@ -1,18 +1,24 @@
-# Architecture Decision Records (ADR)
+# Architecture Decision Records (ADR — NERO AI v3)
 
-Ogni decisione strutturale rilevante di **NERO AI** è registrata qui con contesto, decisione, alternative scartate e conseguenze.
+Every major architectural decision in **NERO AI v3** is documented below with context, decision, rejected alternatives, and operational consequences.
 
-| ID | Titolo | Stato |
+| ID | Title | Status |
 |---|---|---|
-| [ADR-0001](0001-temporal-single-source-of-truth.md) | Temporal come Single Source of Truth dell'esecuzione (CQRS su PostgreSQL) | Accepted |
-| [ADR-0002](0002-langgraph-inside-temporal.md) | Esecuzione di LangGraph dentro Temporal senza checkpointer separato | Accepted |
-| [ADR-0003](0003-agents-as-declarative-manifests.md) | Agenti definiti come manifest dichiarativi versionati (Agents as Data) | Accepted |
-| [ADR-0004](0004-action-risk-authorization-opa.md) | Autorizzazione per azione × classe di rischio × taint valutata da OPA | Accepted |
-| [ADR-0005](0005-separate-governance-repository.md) | Separazione fisica del repository `nero-governance` | Accepted |
-| [ADR-0006](0006-single-resident-gpu-model-and-batch-swap.md) | Modello primario residente su 16 GB VRAM + swap solo in finestre batch | Accepted |
-| [ADR-0007](0007-unified-bitemporal-memory-engine.md) | Motore di memoria unificato bitemporale con quarantena, `halfvec` e RLS | Accepted |
-| [ADR-0008](0008-no-abliterated-models-for-privileged-agents.md) | Divieto di modelli abliterated ("Unbound") per agenti privilegiati e review | Accepted |
-| [ADR-0009](0009-progressive-stack-promotion-triggers.md) | Stack progressivo a 3 tier con promotion trigger quantitativi | Accepted |
-| [ADR-0010](0010-strict-personal-corporate-isolation.md) | Isolamento tecnico assoluto tra piattaforma personale e ambienti aziendali | Accepted |
-| [ADR-0011](0011-evals-before-autonomy-and-evolution.md) | Eval-First: nessuna autonomia o self-evolution senza regression gate | Accepted |
-| [ADR-0012](0012-mcp-gateway-streamable-http-two-hop-auth.md) | MCP Gateway centralizzato su Streamable HTTP con sicurezza Two-Hop OAuth 2.1 | Accepted |
+| [ADR-0001](0001-temporal-single-source-of-truth.md) | Temporal as Single Source of Truth for Execution State (CQRS on PostgreSQL) | Accepted |
+| [ADR-0002](0002-langgraph-inside-temporal.md) | Executing LangGraph Inside Temporal Without a Separate Checkpointer | Accepted |
+| [ADR-0003](0003-agents-as-declarative-manifests.md) | Agents as Versioned Declarative Manifests (Agents as Data) | Accepted |
+| [ADR-0004](0004-action-risk-authorization-opa.md) | Action × Risk Class × Taint × Grant Authorization via OPA | Accepted (v3) |
+| [ADR-0005](0005-separate-governance-repository.md) | Physical Separation of `nero-governance` Repository and Held-Out Evals | Accepted |
+| [ADR-0006](0006-single-resident-gpu-model-and-batch-swap.md) | RTX 5070 Ti 16 GB Strategy: STQ/EXL3/DFlash, Rust Lease FSM & CPU Reflex | Accepted (v3) |
+| [ADR-0007](0007-unified-bitemporal-memory-engine.md) | 10-Dimension Bi-Temporal Permanent Memory, `FORCE RLS` & Partitioned `halfvec` | Accepted (v3) |
+| [ADR-0008](0008-model-independent-security-and-uncensored-support.md) | Model-Independent Security & Full Uncensored / Abliterated / Unbound / LoRA Support | **Accepted (Supersedes v2)** |
+| [ADR-0009](0009-progressive-stack-promotion-triggers.md) | Three-Tier Progressive Stack with Quantitative Promotion Triggers | Accepted |
+| [ADR-0010](0010-strict-personal-corporate-isolation.md) | Strict Technical Air-Gap Between Personal Platform and Corporate Environments | Accepted |
+| [ADR-0011](0011-evals-before-autonomy-and-evolution.md) | Eval-First Discipline: Tamper-Proof Regression Gates Before Promotion | Accepted (v3) |
+| [ADR-0012](0012-mcp-gateway-streamable-http-two-hop-auth.md) | Centralized MCP Gateway Over Streamable HTTP with Two-Hop OAuth 2.1 | Accepted |
+| [ADR-0013](0013-cognitive-os-15-components-classification.md) | 15-Component Cognitive OS Without Microservice Sprawl | Accepted (v3) |
+| [ADR-0014](0014-persistent-granular-grants-and-sandbox-autonomy.md) | Persistent Granular Grants, Unrestricted Sandbox Autonomy & Low-Risk Auto-Deploy | Accepted (v3) |
+| [ADR-0015](0015-recursive-self-improvement-dgm-archive-and-anti-gaming.md) | 11-Stage Recursive Self-Improvement with DGM Archive & Anti-Eval-Gaming | Accepted (v3) |
+| [ADR-0016](0016-multi-agent-a2a-blackboard-and-bounded-spawning.md) | East-West A2A, Blackboard & Bounded Dynamic Specialist Spawning | Accepted (v3) |
+| [ADR-0017](0017-hybrid-rust-python-architecture-and-interop.md) | Pragmatic Hybrid Rust + Python Architecture & HTTP/UDS-First Interoperability | **New in v3** |
+| [ADR-0018](0018-rust-toolchain-anti-cheat-loop-and-rust-arena.md) | Autonomous Rust Development Loop, Anti-Cheat Enforcement & NERO Rust Arena | **New in v3** |

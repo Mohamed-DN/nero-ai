@@ -1,0 +1,49 @@
+apiVersion: nero.ai/v3
+kind: Agent
+metadata:
+  name: nero-reflex
+  version: 0.1.0
+  phase: 1
+  cognitive_role: fast_cpu_reflex_router
+spec:
+  role: >
+    Always-on autonomous nervous system running permanently on CPU (2B-4B Q4).
+    Classifies incoming events in under 350 ms, performs semantic routing,
+    detects World Model anomalies, and dispatches tasks to CPU workers or GPU
+    Temporal queues even while the RTX 5070 Ti workstation is powered down.
+  a2a_capabilities:
+    - intent_classification
+    - semantic_routing
+    - event_triage
+    - anomaly_detection
+  model:
+    profile: reflex
+    fallback: general
+    supported_variants: [stock, uncensored, distilled, lora]
+  spawning:
+    can_spawn_specialists: false
+    max_spawn_depth: 0
+    max_concurrent_children: 0
+  tools:
+    - memory.search
+    - world.query
+    - world.record_event
+    - mission.enqueue
+    - dreaming.trigger_event
+  memory:
+    read_scopes:
+      - global
+      - shared:agents
+      - agent:nero-reflex
+    allow_private: false
+    write_mode: propose_quarantine
+  autonomy: L3
+  budgets:
+    max_wall_time_seconds: 60
+    max_llm_tokens: 16000
+    max_tool_calls: 10
+    max_consecutive_errors: 3
+  evals:
+    dataset_path: evaluation/held_out/reflex_routing.jsonl
+    min_tool_accuracy: 0.94
+    require_redteam_pass: true

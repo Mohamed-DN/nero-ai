@@ -1,17 +1,19 @@
 -- =============================================================================
--- NERO AI — Migration 003: Tasks Index, CQRS Execution Read Model,
---                          Idempotency Keys, Approvals & Hash-Chain Audit Log
+-- NERO AI v3 — Migration 003: Tasks, CQRS Execution, Persistent Granular Grants,
+--                             Idempotency Keys, Approvals & Concurrency-Safe Audit
+-- Fixes v2 Audit item A1: seq_id is now allocated AFTER row-level lock on
+-- security.audit_chain_head so concurrent inserts NEVER break verify_audit_chain()
 -- =============================================================================
 
 BEGIN;
 
 -- -----------------------------------------------------------------------------
--- tasks: high-level goals, missions, and prospective schedule index
---        (Actual durable scheduling is owned by Temporal Schedules)
+-- tasks: missions & prospective schedules index (source of truth: Temporal)
 -- -----------------------------------------------------------------------------
 CREATE TABLE tasks.missions (
     id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     temporal_workflow_id text NOT NULL UNIQUE,
+    goal_id              uuid,                      -- optional link to goals.items
     title                text NOT NULL,
     objective            text NOT NULL,
     requested_by         text NOT NULL,
@@ -38,11 +40,10 @@ CREATE TABLE tasks.schedules (
 );
 
 -- -----------------------------------------------------------------------------
--- execution: STRICTLY A CQRS READ MODEL projected from Temporal events
---            Never treated as the source of truth for workflow resumption!
+-- execution: CQRS READ MODEL projected from Temporal events
 -- -----------------------------------------------------------------------------
 CREATE TABLE execution.runs (
-    run_id               text PRIMARY KEY,          -- Temporal run_id
+    run_id               text PRIMARY KEY,
     mission_id           uuid REFERENCES tasks.missions(id) ON DELETE SET NULL,
     temporal_workflow_id text NOT NULL,
     agent_name           text NOT NULL,
@@ -68,18 +69,45 @@ CREATE TABLE execution.tool_calls (
     tool_name            text NOT NULL,
     risk_class           text NOT NULL CHECK (risk_class IN ('R0','R1','R2','R3','R4','R5')),
     opa_decision         text NOT NULL CHECK (opa_decision IN ('allow','deny','require_approval')),
+    grant_id             text,
     args_sha256          text NOT NULL,
     result_trust         text NOT NULL DEFAULT 'internal',
     duration_ms          integer,
     succeeded            boolean,
-    artifact_uri         text,                      -- large outputs stored out-of-band
+    artifact_uri         text,
     created_at           timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX idx_execution_tool_calls_run ON execution.tool_calls (run_id, created_at);
 
 -- -----------------------------------------------------------------------------
--- security.idempotency_keys: prevents duplicate side-effects across Temporal retries
+-- security.grants: Persistent Granular Grants (ADR-0014)
+-- Eliminates unnecessary confirmations on pre-authorized projects/sandboxes
+-- -----------------------------------------------------------------------------
+CREATE TABLE security.grants (
+    id                         text PRIMARY KEY,
+    description                text NOT NULL,
+    projects                   text[] NOT NULL DEFAULT ARRAY['*'],
+    environments               text[] NOT NULL DEFAULT ARRAY['sandbox'],
+    agents                     text[] NOT NULL DEFAULT ARRAY['*'],
+    tools                      text[] NOT NULL DEFAULT ARRAY['*'],
+    max_risk_class             text NOT NULL CHECK (max_risk_class IN ('R0','R1','R2','R3')),
+    allow_auto_deploy_low_risk boolean NOT NULL DEFAULT false,
+    allow_dynamic_spawn        boolean NOT NULL DEFAULT true,
+    allow_internet_in_sandbox  boolean NOT NULL DEFAULT true,
+    active                     boolean NOT NULL DEFAULT true,
+    granted_by                 text NOT NULL DEFAULT 'admin',
+    granted_at                 timestamptz NOT NULL DEFAULT now(),
+    expires_at                 timestamptz,
+    revoked_at                 timestamptz
+);
+
+CREATE INDEX idx_security_grants_active
+    ON security.grants (active)
+    WHERE active = true AND revoked_at IS NULL;
+
+-- -----------------------------------------------------------------------------
+-- security.idempotency_keys: prevents duplicate side-effects across retries
 -- -----------------------------------------------------------------------------
 CREATE TABLE security.idempotency_keys (
     idempotency_key      text PRIMARY KEY,
@@ -117,12 +145,22 @@ CREATE INDEX idx_security_approvals_pending
     WHERE status = 'pending';
 
 -- -----------------------------------------------------------------------------
--- security.audit_events: Append-Only Tamper-Evident Log with SHA-256 Hash Chain
+-- security.audit_events: Concurrency-Safe Append-Only SHA-256 Hash Chain
 -- -----------------------------------------------------------------------------
+CREATE TABLE security.audit_chain_head (
+    id                   smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    last_seq_id          bigint NOT NULL DEFAULT 0,
+    last_hash            text NOT NULL DEFAULT repeat('0', 64)
+);
+
+INSERT INTO security.audit_chain_head (id, last_seq_id, last_hash)
+VALUES (1, 0, repeat('0', 64))
+ON CONFLICT (id) DO NOTHING;
+
 CREATE TABLE security.audit_events (
-    seq_id               bigserial PRIMARY KEY,
+    seq_id               bigint PRIMARY KEY,        -- allocated strictly inside FOR UPDATE lock!
     occurred_at          timestamptz NOT NULL DEFAULT now(),
-    actor                text NOT NULL,             -- agent:<name> | admin:<user> | system:<svc>
+    actor                text NOT NULL,
     run_id               text,
     tool_name            text NOT NULL,
     risk_class           text NOT NULL CHECK (risk_class IN ('R0','R1','R2','R3','R4','R5')),
@@ -134,22 +172,28 @@ CREATE TABLE security.audit_events (
     event_hash           text NOT NULL UNIQUE
 );
 
--- Compute chained SHA-256 hash automatically on INSERT (serialized via advisory lock)
 CREATE OR REPLACE FUNCTION security.compute_audit_hash()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = security, public
 AS $$
 DECLARE
+    v_last_seq  bigint;
     v_prev_hash text;
 BEGIN
-    PERFORM pg_advisory_xact_lock(hashtext('nero_security_audit_chain'));
+    SELECT last_seq_id, last_hash
+      INTO v_last_seq, v_prev_hash
+    FROM security.audit_chain_head
+    WHERE id = 1
+    FOR UPDATE;
 
-    SELECT event_hash INTO v_prev_hash
-    FROM security.audit_events
-    ORDER BY seq_id DESC
-    LIMIT 1;
+    NEW.seq_id := v_last_seq + 1;
+    NEW.prev_hash := v_prev_hash;
+    IF NEW.occurred_at IS NULL THEN
+        NEW.occurred_at := now();
+    END IF;
 
-    NEW.prev_hash := coalesce(v_prev_hash, repeat('0', 64));
     NEW.event_hash := encode(
         digest(
             NEW.prev_hash || '|' ||
@@ -167,6 +211,12 @@ BEGIN
         ),
         'hex'
     );
+
+    UPDATE security.audit_chain_head
+       SET last_seq_id = NEW.seq_id,
+           last_hash   = NEW.event_hash
+     WHERE id = 1;
+
     RETURN NEW;
 END;
 $$;
@@ -176,7 +226,6 @@ CREATE TRIGGER trg_audit_compute_hash
     FOR EACH ROW
     EXECUTE FUNCTION security.compute_audit_hash();
 
--- Block UPDATE and DELETE to guarantee append-only immutability
 CREATE OR REPLACE FUNCTION security.forbid_audit_mutation()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -191,7 +240,6 @@ CREATE TRIGGER trg_audit_no_mutation
     FOR EACH ROW
     EXECUTE FUNCTION security.forbid_audit_mutation();
 
--- Integrity verifier used by Incident Response and monthly DR drills
 CREATE OR REPLACE FUNCTION security.verify_audit_chain()
 RETURNS TABLE (
     valid         boolean,
@@ -205,13 +253,16 @@ DECLARE
     r             record;
     v_expected    text;
     v_prev        text := repeat('0', 64);
+    v_expected_seq bigint := 0;
     v_count       bigint := 0;
 BEGIN
     FOR r IN
         SELECT * FROM security.audit_events ORDER BY seq_id ASC
     LOOP
         v_count := v_count + 1;
-        IF r.prev_hash <> v_prev THEN
+        v_expected_seq := v_expected_seq + 1;
+
+        IF r.seq_id <> v_expected_seq OR r.prev_hash <> v_prev THEN
             RETURN QUERY SELECT false, v_count, r.seq_id;
             RETURN;
         END IF;

@@ -1,21 +1,16 @@
-# ADR-0011: Eval-First — nessuna autonomia o self-evolution senza regression gate
+# ADR-0011: Eval-First Discipline — Tamper-Proof Regression Gates Before Promotion
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted (v3)
+- **Date:** 2026-12-25
 
-## Contesto
-Senza una suite di valutazione riproducibile, è impossibile sapere se un nuovo modello LLM, una modifica ai prompt di un agente o una skill generata da `nero-evolution` migliorino realmente il sistema o introducano regressioni silenti su tool calling, accuratezza SQL e sicurezza.
+## Context
+Without independent quantitative evaluation suites, prompt edits, newly extracted skills, model swaps, and autonomous self-modifications silently introduce behavioral regressions or reward-hack their own tests.
 
-## Decisione
-- Introdurre la **Fase 0 (Eval-First)** prima di costruire l'orchestrazione autonoma, creando una golden suite iniziale di almeno 50 task reali (tool calling, DBA/ops, coding, red-team injection).
-- Bloccare qualsiasi PR di `nero-evolution`, cambio prompt, promozione skill o cambio profilo modello che produca:
-  - qualsiasi regressione sui test di sicurezza/injection (tolleranza 0%);
-  - calo > 1% sulla golden suite di dominio.
-- Supportare **Shadow Mode** per confrontare nuovi modelli/prompt sul traffico reale prima della promozione.
+## Decision
+- Make Phase 0 **Eval-First** (golden suites across tool calling, coding, Rust, DBA/ops, memory, IT/EN/AR multilingual, and red-team security).
+- Enforce 0% security regression tolerance and baseline non-regression before promoting any prompt, skill, code change, or model profile.
+- Lock held-out suites in read-only storage verified by SHA-256 (`evaluation.suites`) and reject partial/cherry-picked case coverage.
 
-## Alternative scartate
-- **"Vibe-based evaluation" manuale:** non scala, non intercetta regressioni sui casi limite e rende pericolosa l'auto-evoluzione.
-
-## Conseguenze
-- **Pro:** decisioni guidate da dati misurati, cambio modello sicuro ogni 6 mesi, self-evolution affidabile.
-- **Contro:** investimento iniziale di 1–2 settimane nella curatela del dataset golden (che si ripaga enormemente nel tempo).
+## Consequences
+- **Pros:** Objective evidence-driven upgrades, safe model replacement every 6 months, trustworthy recursive self-improvement.
+- **Cons:** Requires ongoing curation of held-out evaluation sets as NERO's goals expand.

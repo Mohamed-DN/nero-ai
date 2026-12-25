@@ -1,19 +1,16 @@
-# ADR-0005: Separazione fisica del repository `nero-governance`
+# ADR-0005: Physical Separation of `nero-governance` Repository and Held-Out Evals
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted
+- **Date:** 2026-12-25
 
-## Contesto
-NERO include un agente di auto-miglioramento (`nero-evolution`) e un agente di coding (`nero-engineer`) capaci di creare branch e PR sul codice della piattaforma. Se policy OPA, permessi e chiavi pubbliche vivessero nello stesso repository, un errore umano in review o un bug CI potrebbe consentire all'agente di alterare le proprie restrizioni.
+## Context
+`NERO Engineer`, `NERO Rust Engineer`, and `NERO Evolution` autonomously write code, open PRs, and optimize NERO itself. Storing OPA policies, signing public keys, or official held-out evaluation datasets inside the agent-writable `nero-ai` repository creates an unacceptable self-modification and eval-gaming vector.
 
-## Decisione
-- In produzione, tutte le policy OPA, la matrice di autonomia e le chiavi pubbliche di firma skill vivono in un repository separato (`nero-governance`) sotto una diversa organizzazione Forgejo (`nero-admin`).
-- Nessun token di servizio NERO possiede permessi di scrittura (neppure apertura PR) su `nero-governance`.
-- OPA carica esclusivamente **bundle firmati** pubblicati da `nero-governance`.
+## Decision
+- In production, move OPA policies, autonomy rules, skill-signing public keys, and official held-out eval datasets into a physically separate repository (`nero-governance` under a separate admin organization).
+- Grant zero write or PR permissions on `nero-governance` to any NERO service token.
+- Load OPA policies exclusively as **cryptographically signed bundles** and verify held-out eval suites via SHA-256 before every evaluation run.
 
-## Alternative scartate
-- **CODEOWNERS sullo stesso repo `nero-ai`:** protezione più debole e dipendente da configurazioni di piattaforma facilmente aggirabili da token con scope ampio.
-
-## Conseguenze
-- **Pro:** separazione dei poteri fisica e verificabile.
-- **Contro:** gestire due repository durante modifiche che toccano sia un nuovo tool sia la relativa policy.
+## Consequences
+- **Pros:** Physical, non-bypassable separation of powers between proposer and verifier.
+- **Cons:** Policy updates accompanying new tools require an explicit admin commit in `nero-governance`.

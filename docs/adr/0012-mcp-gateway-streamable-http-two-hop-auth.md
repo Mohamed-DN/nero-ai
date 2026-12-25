@@ -1,19 +1,16 @@
-# ADR-0012: MCP Gateway centralizzato su Streamable HTTP con sicurezza Two-Hop OAuth 2.1
+# ADR-0012: Centralized MCP Gateway Over Streamable HTTP with Two-Hop OAuth 2.1
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted
+- **Date:** 2026-12-25
 
-## Contesto
-Lo standard Model Context Protocol (MCP) è evoluto da `stdio` locale a **Streamable HTTP** per server remoti. Esporre server MCP direttamente agli agenti introduce rischi di token passthrough, DNS rebinding, credenziali troppo ampie e impossibilità di applicare policy uniformi o idempotenza.
+## Context
+The Model Context Protocol (MCP) standardizes remote tool access over **Streamable HTTP**. Connecting agents directly to remote MCP servers with static keys risks token passthrough, DNS rebinding, and bypass of centralized audit and taint controls.
 
-## Decisione
-- Nessun agente si connette direttamente a un server MCP: tutto il traffico passa attraverso `apps/tool-gateway` (MCP Gateway / PEP).
-- I server MCP remoti usano **Streamable HTTP** con validazione stretta dell'header `Origin`, payload size limits e autenticazione **OAuth 2.1** conforme a **RFC 9728** (Protected Resource Metadata) e **RFC 8707** (Resource Indicators per impedire il token passthrough).
-- I server MCP locali sensibili girano isolati in container/sandbox e ricevono credenziali a breve TTL solo dal Tool Gateway tramite **OpenBao**.
+## Decision
+- Route all agent-to-tool traffic through the centralized Rust **`nero-tool-gateway` (PEP)**.
+- Enforce **Streamable HTTP** with `Origin` validation, payload limits, and **OAuth 2.1** compliant with **RFC 9728** (Protected Resource Metadata) and **RFC 8707** (Resource Indicators binding tokens to specific target MCP servers).
+- Issue short-TTL (5-minute) dynamic backend credentials strictly from **OpenBao** to `nero-tool-gateway`, never directly to LLM contexts or sandboxes.
 
-## Alternative scartate
-- **Connessione diretta agente → MCP server con API key statiche:** viola il principio del privilegio minimo, aggira OPA e impedisce il taint tracking centralizzato.
-
-## Conseguenze
-- **Pro:** un unico punto per OPA, audit hash-chain, idempotenza, kill switch e metriche.
-- **Contro:** il Tool Gateway diventa un componente critico (mitigato da architettura stateless + health check + fail-closed).
+## Consequences
+- **Pros:** Unified enforcement point for OPA, idempotency, taint tracking, kill switch, and SHA-256 audit logging.
+- **Cons:** `nero-tool-gateway` is a critical path component — mitigated by stateless Rust Axum design, health checks, and fail-closed defaults.

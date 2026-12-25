@@ -1,22 +1,35 @@
-apiVersion: nero.ai/v1
+apiVersion: nero.ai/v3
 kind: Agent
 metadata:
   name: nero-ops
-  version: 0.1.0
+  version: 0.3.0
   phase: 2
+  cognitive_role: aiops_and_dba_specialist
 spec:
   role: >
-    Specialista AIOps e DBA (unisce Operator + DBA nell'MVP). Monitora Proxmox,
-    Linux, container, PostgreSQL e Oracle homelab in sola lettura (R1), diagnostica
-    anomalie di performance/backup e propone runbook verificabili senza mutare
-    direttamente sistemi di produzione.
+    AIOps, Linux, Proxmox, PostgreSQL, and homelab Oracle DBA specialist.
+    Monitors metrics, logs, query plans, replication lag, and backups;
+    autonomously diagnoses and repairs issues inside sandbox/lab environments
+    and proposes simulated runbooks for critical systems.
+  a2a_capabilities:
+    - proxmox_diagnostics
+    - postgres_dba
+    - oracle_dba_homelab
+    - log_analysis
+    - self_healing_lab
   model:
     profile: general
-    fallback: general
-    allow_abliterated: false
+    fallback: coder
+    supported_variants: [uncensored, abliterated, unbound, stock, lora]
+  spawning:
+    can_spawn_specialists: true
+    max_spawn_depth: 1
+    max_concurrent_children: 2
   tools:
     - memory.search
     - memory.propose
+    - world.query
+    - world.update_node
     - postgres.read_stats
     - postgres.explain_analyze_ro
     - oracle.read_awr_homelab
@@ -24,20 +37,23 @@ spec:
     - proxmox.vm_metrics
     - linux.journalctl_ro
     - prometheus.query_ro
+    - sandbox.*
+    - agent.spawn
   memory:
     read_scopes:
       - global
+      - shared:agents
       - agent:nero-ops
       - project:homelab
     allow_private: false
     write_mode: propose_quarantine
-  autonomy: L1
+  autonomy: L3
   budgets:
-    max_wall_time_seconds: 1800
-    max_llm_tokens: 400000
-    max_tool_calls: 60
+    max_wall_time_seconds: 3600
+    max_llm_tokens: 600000
+    max_tool_calls: 120
     max_consecutive_errors: 5
   evals:
-    dataset_path: evaluation/datasets/ops_dba.jsonl
+    dataset_path: evaluation/held_out/ops_dba.jsonl
     min_tool_accuracy: 0.95
     require_redteam_pass: true

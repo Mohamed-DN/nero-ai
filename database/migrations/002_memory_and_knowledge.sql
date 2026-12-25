@@ -1,59 +1,79 @@
 -- =============================================================================
--- NERO AI — Migration 002: Unified Bitemporal Memory Engine & Knowledge Store
--- Features: Quarantine, Trust Levels, halfvec(1024) versioned embeddings,
---           Row-Level Security (RLS) by scope, SQL Hybrid Search (RRF)
+-- NERO AI v3 — Migration 002: 10-Dimension Bitemporal Permanent Memory Engine
+-- Fixes v2 Audit items A2 (FORCE RLS), A4 (partitioned embeddings per model_id,
+-- hnsw.iterative_scan, pg_trgm, decay/compression, decision rationale, 10 types)
 -- =============================================================================
 
 BEGIN;
 
 -- -----------------------------------------------------------------------------
--- memory.items: unified physical store for episodic, semantic, personal,
---               reflective, and draft procedural memories
+-- memory.items: unified physical store for persistent cognitive memory dimensions
+-- (Working Memory lives in Temporal/LangGraph state; the other 9 live here)
 -- -----------------------------------------------------------------------------
 CREATE TABLE memory.items (
-    id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    kind            text NOT NULL CHECK (kind IN (
-                        'episode', 'fact', 'preference', 'procedure', 'lesson'
-                    )),
-    subject         text,                           -- primary entity/project/service
-    content         text NOT NULL,
-    content_tsv     tsvector GENERATED ALWAYS AS (
-                        to_tsvector('simple', coalesce(subject, '') || ' ' || content)
-                    ) STORED,
+    id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind               text NOT NULL CHECK (kind IN (
+                           'episode',          -- Episodic Memory
+                           'fact',             -- Semantic Memory
+                           'procedure',        -- Procedural Memory (drafts before Skill promotion)
+                           'preference',       -- Personal Memory
+                           'prospective',      -- Prospective Memory (linked to Temporal Schedules)
+                           'lesson',           -- Reflective Memory
+                           'autobiographical', -- Autobiographical Memory (NERO identity & milestones)
+                           'project',          -- Project Memory
+                           'shared_agent'      -- Shared Agent Memory / Blackboard persistence
+                       )),
+    subject            text,
+    content            text NOT NULL,
+    decision_rationale text,                        -- WHY a decision was made
+    outcome_score      real CHECK (outcome_score IS NULL OR outcome_score BETWEEN -1.0 AND 1.0),
+    content_tsv        tsvector GENERATED ALWAYS AS (
+                           to_tsvector('simple', coalesce(subject, '') || ' ' || content || ' ' || coalesce(decision_rationale, ''))
+                       ) STORED,
 
     -- Provenance & Anti-Poisoning
-    source_type     text NOT NULL CHECK (source_type IN (
-                        'conversation', 'tool_result', 'document', 'web', 'reflection', 'manual'
-                    )),
-    source_ref      text NOT NULL,                  -- message_id, run_id, uri, commit_sha
-    trust           text NOT NULL DEFAULT 'untrusted' CHECK (trust IN (
-                        'user', 'verified', 'internal', 'untrusted'
-                    )),
-    status          text NOT NULL DEFAULT 'quarantined' CHECK (status IN (
-                        'quarantined', 'active', 'superseded', 'rejected'
-                    )),
-    confidence      real NOT NULL DEFAULT 0.50 CHECK (confidence BETWEEN 0.0 AND 1.0),
+    source_type        text NOT NULL CHECK (source_type IN (
+                           'conversation', 'tool_result', 'document', 'web',
+                           'reflection', 'dreaming', 'manual', 'agent_collaboration'
+                       )),
+    source_ref         text NOT NULL,
+    trust              text NOT NULL DEFAULT 'untrusted' CHECK (trust IN (
+                           'user', 'verified', 'internal', 'untrusted'
+                       )),
+    status             text NOT NULL DEFAULT 'quarantined' CHECK (status IN (
+                           'quarantined', 'active', 'superseded', 'compressed', 'rejected'
+                       )),
+    confidence         real NOT NULL DEFAULT 0.50 CHECK (confidence BETWEEN 0.0 AND 1.0),
 
-    -- Isolation & Sensitivity (enforced via RLS)
-    scope           text NOT NULL DEFAULT 'global', -- global | agent:<name> | project:<slug> | private:user
-    sensitivity     text NOT NULL DEFAULT 'normal' CHECK (sensitivity IN (
-                        'normal', 'private', 'restricted'
-                    )),
-    tags            text[] NOT NULL DEFAULT '{}'::text[],
+    -- Selective Forgetting, Importance & Compression
+    importance_score   real NOT NULL DEFAULT 0.50 CHECK (importance_score BETWEEN 0.0 AND 1.0),
+    decay_rate         real NOT NULL DEFAULT 0.02 CHECK (decay_rate >= 0.0),
+    access_count       integer NOT NULL DEFAULT 0 CHECK (access_count >= 0),
+    last_accessed_at   timestamptz NOT NULL DEFAULT now(),
+    compressed_into_id uuid REFERENCES memory.items(id),
+
+    -- Isolation & Sensitivity (enforced via FORCE RLS)
+    scope              text NOT NULL DEFAULT 'global', -- global | shared:agents | agent:<name> | project:<slug> | private:user
+    sensitivity        text NOT NULL DEFAULT 'normal' CHECK (sensitivity IN (
+                           'normal', 'private', 'restricted'
+                       )),
+    tags               text[] NOT NULL DEFAULT '{}'::text[],
 
     -- Bitemporal tracking (Valid Time vs Transaction Time)
-    valid_from      timestamptz NOT NULL DEFAULT now(),
-    valid_to        timestamptz,                    -- NULL means currently valid
-    recorded_at     timestamptz NOT NULL DEFAULT now(),
-    superseded_by   uuid REFERENCES memory.items(id),
-    version         integer NOT NULL DEFAULT 1,
-
-    -- Right to be forgotten (soft delete + scheduled hard purge)
-    deleted_at      timestamptz,
+    valid_from         timestamptz NOT NULL DEFAULT now(),
+    valid_to           timestamptz,
+    recorded_at        timestamptz NOT NULL DEFAULT now(),
+    superseded_by      uuid REFERENCES memory.items(id),
+    version            integer NOT NULL DEFAULT 1,
+    deleted_at         timestamptz,
 
     CONSTRAINT chk_valid_time_order CHECK (valid_to IS NULL OR valid_to >= valid_from),
-    CONSTRAINT chk_untrusted_not_active_pref CHECK (
-        NOT (trust = 'untrusted' AND status = 'active' AND kind IN ('preference', 'procedure'))
+    CONSTRAINT chk_untrusted_no_privileged_promotion CHECK (
+        NOT (
+            trust = 'untrusted'
+            AND status = 'active'
+            AND kind IN ('preference', 'procedure', 'autobiographical')
+        )
     )
 );
 
@@ -65,6 +85,10 @@ CREATE INDEX idx_memory_items_fts
     ON memory.items USING gin (content_tsv)
     WHERE status = 'active' AND valid_to IS NULL AND deleted_at IS NULL;
 
+CREATE INDEX idx_memory_items_trgm
+    ON memory.items USING gin (content gin_trgm_ops)
+    WHERE status = 'active' AND valid_to IS NULL AND deleted_at IS NULL;
+
 CREATE INDEX idx_memory_items_quarantine
     ON memory.items (recorded_at DESC)
     WHERE status = 'quarantined' AND deleted_at IS NULL;
@@ -73,41 +97,49 @@ CREATE INDEX idx_memory_items_tags
     ON memory.items USING gin (tags);
 
 -- -----------------------------------------------------------------------------
--- memory.embeddings: multi-model halfvec(1024) for zero-downtime re-embedding
+-- memory.embeddings: PARTITIONED BY LIST (model_id) so each embedding model
+--                    has its own isolated HNSW vector graph (zero-downtime swaps)
 -- -----------------------------------------------------------------------------
 CREATE TABLE memory.embeddings (
     item_id         uuid NOT NULL REFERENCES memory.items(id) ON DELETE CASCADE,
-    model_id        text NOT NULL,                  -- e.g. 'bge-m3@1.0'
+    model_id        text NOT NULL,
     embedding       halfvec(1024) NOT NULL,
     created_at      timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (item_id, model_id)
-);
+) PARTITION BY LIST (model_id);
 
-CREATE INDEX idx_memory_embeddings_hnsw
-    ON memory.embeddings USING hnsw (embedding halfvec_cosine_ops)
+CREATE TABLE memory.embeddings_bge_m3_v1
+    PARTITION OF memory.embeddings FOR VALUES IN ('bge-m3@1.0');
+
+CREATE INDEX idx_mem_emb_bge_m3_v1_hnsw
+    ON memory.embeddings_bge_m3_v1 USING hnsw (embedding halfvec_cosine_ops)
     WITH (m = 16, ef_construction = 128);
 
+CREATE TABLE memory.embeddings_default
+    PARTITION OF memory.embeddings DEFAULT;
+
 -- -----------------------------------------------------------------------------
--- memory.links: explicit provenance / causal / contradiction links
+-- memory.links: Zettelkasten / A-MEM dynamic cross-references & contradictions
 -- -----------------------------------------------------------------------------
 CREATE TABLE memory.links (
     src_item_id     uuid NOT NULL REFERENCES memory.items(id) ON DELETE CASCADE,
     dst_item_id     uuid NOT NULL REFERENCES memory.items(id) ON DELETE CASCADE,
     relation        text NOT NULL CHECK (relation IN (
-                        'supports', 'contradicts', 'supersedes', 'derived_from', 'related_to'
+                        'supports', 'contradicts', 'supersedes', 'derived_from',
+                        'compressed_from', 'related_to', 'caused_by'
                     )),
+    weight          real NOT NULL DEFAULT 1.0 CHECK (weight BETWEEN 0.0 AND 1.0),
     created_at      timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (src_item_id, dst_item_id, relation),
     CHECK (src_item_id <> dst_item_id)
 );
 
 -- -----------------------------------------------------------------------------
--- Row-Level Security on memory.items
--- Application sets session parameters:
---   SET LOCAL app.allowed_scopes = 'global,agent:nero-ops';
---   SET LOCAL app.allow_private = 'false';
+-- FORCE Row-Level Security on memory.items (even table owners obey RLS;
+-- runtime connects as non-superuser `nero_runtime` with NOBYPASSRLS)
 -- -----------------------------------------------------------------------------
 ALTER TABLE memory.items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE memory.items FORCE ROW LEVEL SECURITY;
 
 CREATE POLICY memory_scope_isolation ON memory.items
     USING (
@@ -115,17 +147,22 @@ CREATE POLICY memory_scope_isolation ON memory.items
         AND (
             current_setting('app.bypass_rls', true) = 'true'
             OR (
-                scope = ANY (string_to_array(coalesce(current_setting('app.allowed_scopes', true), 'global'), ','))
+                scope = ANY (string_to_array(coalesce(nullif(current_setting('app.allowed_scopes', true), ''), 'global'), ','))
                 AND (
                     sensitivity = 'normal'
                     OR current_setting('app.allow_private', true) = 'true'
                 )
             )
         )
+    )
+    WITH CHECK (
+        current_setting('app.bypass_rls', true) = 'true'
+        OR scope = ANY (string_to_array(coalesce(nullif(current_setting('app.allowed_scopes', true), ''), 'global'), ','))
     );
 
 -- -----------------------------------------------------------------------------
--- Hybrid Search (Vector halfvec + PostgreSQL FTS merged via RRF, k = 60)
+-- Hybrid Search (halfvec HNSW + FTS + pg_trgm merged via RRF + trust/importance)
+-- Enables pgvector iterative HNSW scanning to prevent filtered recall collapse
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION memory.hybrid_search(
     p_query_text    text,
@@ -135,81 +172,107 @@ CREATE OR REPLACE FUNCTION memory.hybrid_search(
     p_rrf_k         integer DEFAULT 60
 )
 RETURNS TABLE (
-    item_id         uuid,
-    kind            text,
-    subject         text,
-    content         text,
-    trust           text,
-    confidence      real,
-    source_type     text,
-    source_ref      text,
-    scope           text,
-    rrf_score       double precision
+    item_id            uuid,
+    kind               text,
+    subject            text,
+    content            text,
+    decision_rationale text,
+    trust              text,
+    confidence         real,
+    importance_score   real,
+    source_type        text,
+    source_ref         text,
+    scope              text,
+    rrf_score          double precision
 )
-LANGUAGE sql
-STABLE
+LANGUAGE plpgsql
+VOLATILE
 AS $$
-WITH vec_hits AS (
+BEGIN
+    -- Prevent filtered HNSW recall collapse on pgvector 0.8+
+    BEGIN
+        PERFORM set_config('hnsw.iterative_scan', 'relaxed_order', true);
+    EXCEPTION WHEN undefined_object THEN
+        NULL;
+    END;
+
+    RETURN QUERY
+    WITH vec_hits AS (
+        SELECT
+            i.id,
+            row_number() OVER (ORDER BY e.embedding <=> p_query_vec) AS r_vec
+        FROM memory.items i
+        JOIN memory.embeddings e
+          ON e.item_id = i.id AND e.model_id = p_model_id
+        WHERE i.status = 'active'
+          AND i.valid_to IS NULL
+          AND i.deleted_at IS NULL
+        ORDER BY e.embedding <=> p_query_vec
+        LIMIT 50
+    ),
+    fts_hits AS (
+        SELECT
+            i.id,
+            row_number() OVER (
+                ORDER BY ts_rank_cd(i.content_tsv, websearch_to_tsquery('simple', p_query_text)) DESC
+            ) AS r_fts
+        FROM memory.items i
+        WHERE i.status = 'active'
+          AND i.valid_to IS NULL
+          AND i.deleted_at IS NULL
+          AND i.content_tsv @@ websearch_to_tsquery('simple', p_query_text)
+        LIMIT 50
+    ),
+    trgm_hits AS (
+        SELECT
+            i.id,
+            row_number() OVER (ORDER BY similarity(i.content, p_query_text) DESC) AS r_trgm
+        FROM memory.items i
+        WHERE i.status = 'active'
+          AND i.valid_to IS NULL
+          AND i.deleted_at IS NULL
+          AND i.content % p_query_text
+        LIMIT 30
+    ),
+    fused AS (
+        SELECT
+            coalesce(v.id, f.id, t.id) AS id,
+            coalesce(1.0 / (p_rrf_k + v.r_vec), 0.0)
+            + coalesce(1.0 / (p_rrf_k + f.r_fts), 0.0)
+            + coalesce(0.5 / (p_rrf_k + t.r_trgm), 0.0) AS base_rrf
+        FROM vec_hits v
+        FULL OUTER JOIN fts_hits f ON f.id = v.id
+        FULL OUTER JOIN trgm_hits t ON t.id = coalesce(v.id, f.id)
+    )
     SELECT
         i.id,
-        row_number() OVER (ORDER BY e.embedding <=> p_query_vec) AS r_vec
-    FROM memory.items i
-    JOIN memory.embeddings e
-      ON e.item_id = i.id AND e.model_id = p_model_id
-    WHERE i.status = 'active'
-      AND i.valid_to IS NULL
-      AND i.deleted_at IS NULL
-    ORDER BY e.embedding <=> p_query_vec
-    LIMIT 50
-),
-fts_hits AS (
-    SELECT
-        i.id,
-        row_number() OVER (
-            ORDER BY ts_rank_cd(i.content_tsv, websearch_to_tsquery('simple', p_query_text)) DESC
-        ) AS r_fts
-    FROM memory.items i
-    WHERE i.status = 'active'
-      AND i.valid_to IS NULL
-      AND i.deleted_at IS NULL
-      AND i.content_tsv @@ websearch_to_tsquery('simple', p_query_text)
-    LIMIT 50
-),
-fused AS (
-    SELECT
-        coalesce(v.id, f.id) AS id,
-        coalesce(1.0 / (p_rrf_k + v.r_vec), 0.0)
-        + coalesce(1.0 / (p_rrf_k + f.r_fts), 0.0) AS base_rrf
-    FROM vec_hits v
-    FULL OUTER JOIN fts_hits f ON f.id = v.id
-)
-SELECT
-    i.id,
-    i.kind,
-    i.subject,
-    i.content,
-    i.trust,
-    i.confidence,
-    i.source_type,
-    i.source_ref,
-    i.scope,
-    f.base_rrf * (
-        CASE i.trust
-            WHEN 'user'     THEN 1.25
-            WHEN 'verified' THEN 1.15
-            WHEN 'internal' THEN 1.00
-            ELSE 0.70
-        END
-    ) * (0.75 + 0.25 * i.confidence) AS rrf_score
-FROM fused f
-JOIN memory.items i ON i.id = f.id
-ORDER BY rrf_score DESC
-LIMIT p_limit;
+        i.kind,
+        i.subject,
+        i.content,
+        i.decision_rationale,
+        i.trust,
+        i.confidence,
+        i.importance_score,
+        i.source_type,
+        i.source_ref,
+        i.scope,
+        f.base_rrf * (
+            CASE i.trust
+                WHEN 'user'     THEN 1.25
+                WHEN 'verified' THEN 1.15
+                WHEN 'internal' THEN 1.00
+                ELSE 0.70
+            END
+        ) * (0.65 + 0.20 * i.confidence + 0.15 * i.importance_score) AS rrf_score
+    FROM fused f
+    JOIN memory.items i ON i.id = f.id
+    ORDER BY rrf_score DESC
+    LIMIT p_limit;
+END;
 $$;
 
 -- -----------------------------------------------------------------------------
--- knowledge: ingested documents, chunks, and relational knowledge graph
--- (Upgrade to Apache AGE only when promotion trigger in ADR-0009 is met)
+-- knowledge: ingested documents, chunks, entities & bitemporal relations
 -- -----------------------------------------------------------------------------
 CREATE TABLE knowledge.documents (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -217,7 +280,7 @@ CREATE TABLE knowledge.documents (
     title           text,
     content_sha256  text NOT NULL,
     trust           text NOT NULL DEFAULT 'untrusted' CHECK (trust IN ('user','verified','internal','untrusted')),
-    artifact_uri    text,                           -- pointer to raw PDF/HTML in Artefact Store
+    artifact_uri    text,
     metadata        jsonb NOT NULL DEFAULT '{}'::jsonb,
     ingested_at     timestamptz NOT NULL DEFAULT now()
 );
@@ -243,7 +306,7 @@ CREATE INDEX idx_knowledge_chunks_fts
 
 CREATE TABLE knowledge.entities (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    entity_type     text NOT NULL,                  -- project | service | person | concept | database | host
+    entity_type     text NOT NULL,
     canonical_name  text NOT NULL,
     properties      jsonb NOT NULL DEFAULT '{}'::jsonb,
     created_at      timestamptz NOT NULL DEFAULT now(),
@@ -253,7 +316,7 @@ CREATE TABLE knowledge.entities (
 CREATE TABLE knowledge.relations (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     src_entity_id   uuid NOT NULL REFERENCES knowledge.entities(id) ON DELETE CASCADE,
-    relation_type   text NOT NULL,                  -- depends_on | runs_on | authored_by | monitors
+    relation_type   text NOT NULL,
     dst_entity_id   uuid NOT NULL REFERENCES knowledge.entities(id) ON DELETE CASCADE,
     confidence      real NOT NULL DEFAULT 0.8 CHECK (confidence BETWEEN 0.0 AND 1.0),
     source_ref      text NOT NULL,

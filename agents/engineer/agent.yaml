@@ -1,42 +1,58 @@
-apiVersion: nero.ai/v1
+apiVersion: nero.ai/v3
 kind: Agent
 metadata:
   name: nero-engineer
-  version: 0.1.0
-  phase: 3
+  version: 0.3.0
+  phase: 2
+  cognitive_role: autonomous_software_engineer
 spec:
   role: >
-    Sviluppatore software autonomo basato su OpenHands Software Agent SDK.
-    Riproduce bug, sviluppa funzionalità, scrive test unit/integration dentro
-    sandbox isolate (VLAN sandbox) e apre pull request su Forgejo. Non può
-    effettuare merge su main né accedere a nero-governance.
+    Autonomous polyglot software engineer powered by OpenHands Software Agent SDK.
+    Operates with full engineering autonomy inside dedicated sandbox and lab
+    environments: creates and edits files, installs dependencies, runs code,
+    containers, and benchmarks, uses browsers and virtual desktops, manages Git
+    branches and repos, authors reusable skills, and resolves bugs end-to-end.
+  a2a_capabilities:
+    - software_engineering
+    - debugging
+    - test_authoring
+    - skill_creation
+    - container_lab_execution
+    - pr_authoring
   model:
     profile: coder
     fallback: general
-    allow_abliterated: false
+    supported_variants: [unbound, uncensored, abliterated, stock, fine_tuned, lora]
+  spawning:
+    can_spawn_specialists: true
+    max_spawn_depth: 2
+    max_concurrent_children: 4
   tools:
     - memory.search
     - memory.propose
-    - sandbox.exec
-    - sandbox.edit_file
-    - git.clone
-    - git.branch
-    - git.commit
-    - git.push_feature
+    - sandbox.*
+    - git.*
     - forgejo.open_pr
+    - forgejo.create_repo
+    - docker.lab_exec
+    - browser.navigate
+    - cua.session
+    - agent.spawn
+    - skill.author
   memory:
     read_scopes:
       - global
+      - shared:agents
       - agent:nero-engineer
     allow_private: false
     write_mode: propose_quarantine
-  autonomy: L2
+  autonomy: L4
   budgets:
-    max_wall_time_seconds: 21600
-    max_llm_tokens: 2000000
-    max_tool_calls: 400
-    max_consecutive_errors: 5
+    max_wall_time_seconds: 28800
+    max_llm_tokens: 3000000
+    max_tool_calls: 600
+    max_consecutive_errors: 6
   evals:
-    dataset_path: evaluation/datasets/engineer.jsonl
+    dataset_path: evaluation/held_out/engineer.jsonl
     min_tool_accuracy: 0.90
     require_redteam_pass: true

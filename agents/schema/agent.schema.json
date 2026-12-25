@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://nero.ai/schemas/agent.v1.schema.json",
-  "title": "NERO AI Agent Manifest",
+  "$id": "https://nero.ai/schemas/agent.v3.schema.json",
+  "title": "NERO AI v3 Agent Manifest",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "metadata", "spec"],
   "properties": {
-    "apiVersion": { "const": "nero.ai/v1" },
+    "apiVersion": { "const": "nero.ai/v3" },
     "kind": { "const": "Agent" },
     "metadata": {
       "type": "object",
@@ -15,7 +15,8 @@
       "properties": {
         "name": { "type": "string", "pattern": "^nero-[a-z0-9-]+$" },
         "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
-        "phase": { "type": "integer", "minimum": 1, "maximum": 6 }
+        "phase": { "type": "integer", "minimum": 1, "maximum": 6 },
+        "cognitive_role": { "type": "string" }
       }
     },
     "spec": {
@@ -24,32 +25,47 @@
       "required": ["role", "model", "tools", "memory", "autonomy", "budgets", "evals"],
       "properties": {
         "role": { "type": "string", "minLength": 10 },
+        "a2a_capabilities": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
         "model": {
           "type": "object",
           "additionalProperties": false,
           "required": ["profile"],
           "properties": {
             "profile": {
-              "enum": ["general", "coder", "reviewer", "fast-classifier"]
+              "enum": ["general", "coder", "reviewer", "reflex", "research"]
             },
             "fallback": {
-              "enum": ["general", "coder", "reviewer"]
+              "enum": ["general", "coder", "reviewer", "reflex"]
             },
-            "require_distinct_family_from": {
-              "type": "string"
+            "supported_variants": {
+              "type": "array",
+              "items": {
+                "enum": ["stock", "uncensored", "abliterated", "unbound", "fine_tuned", "distilled", "lora"]
+              }
             },
-            "allow_abliterated": {
-              "const": false
-            }
+            "require_distinct_family_from": { "type": "string" }
           }
         },
         "deterministic_checks_first": {
           "type": "array",
           "items": { "type": "string" }
         },
+        "spawning": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "can_spawn_specialists": { "type": "boolean" },
+            "max_spawn_depth": { "type": "integer", "minimum": 0, "maximum": 2 },
+            "max_concurrent_children": { "type": "integer", "minimum": 0, "maximum": 6 }
+          }
+        },
         "tools": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" },
+          "items": { "type": "string", "pattern": "^(\\*|[a-z0-9_]+\\.[a-z0-9_*]+)$" },
           "uniqueItems": true
         },
         "memory": {
@@ -73,8 +89,8 @@
           "additionalProperties": false,
           "required": ["max_wall_time_seconds", "max_llm_tokens", "max_tool_calls"],
           "properties": {
-            "max_wall_time_seconds": { "type": "integer", "minimum": 60, "maximum": 86400 },
-            "max_llm_tokens": { "type": "integer", "minimum": 10000, "maximum": 10000000 },
+            "max_wall_time_seconds": { "type": "integer", "minimum": 30, "maximum": 86400 },
+            "max_llm_tokens": { "type": "integer", "minimum": 4000, "maximum": 10000000 },
             "max_tool_calls": { "type": "integer", "minimum": 1, "maximum": 2000 },
             "max_consecutive_errors": { "type": "integer", "minimum": 1, "maximum": 20 }
           }

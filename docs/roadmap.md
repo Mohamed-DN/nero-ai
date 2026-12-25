@@ -1,142 +1,31 @@
-# Roadmap di Sviluppo — Vertical Slices & Exit Criteria
+# Incremental Roadmap — NERO AI v3 (Hybrid Rust + Python OS)
 
-La roadmap di NERO AI segue una regola ferrea: **nessuna fase inizia finché gli Exit Criteria misurabili della fase precedente non sono superati**. Ogni fase consegna un sistema funzionante, utile da subito e verificabile.
-
-```mermaid
-flowchart LR
-    P0["Fase 0<br/>Eval-First &<br/>Hardware Truth"] --> P1["Fase 1<br/>Foundation &<br/>Memory Core"]
-    P1 --> P2["Fase 2<br/>Durable Agents &<br/>Zero-Trust"]
-    P2 --> P3["Fase 3<br/>Autonomous<br/>Engineering"]
-    P3 --> P4["Fase 4<br/>Voice &<br/>Presence"]
-    P4 --> P5["Fase 5<br/>Dreaming &<br/>Skill Factory"]
-    P5 --> P6["Fase 6<br/>Self-Evolution &<br/>Full OS"]
-```
+This roadmap strictly separates **what is already implemented and tested in v3.0** from **hardware-dependent deployment milestones (Phases 0–6)**, with objective exit criteria at every stage.
 
 ---
 
-## Fase 0 — Eval-First & Hardware Truth (Settimane 1–2)
+## Completed Baseline: Hybrid Vertical Slice v3.0 (Verified in CI)
 
-**Obiettivo:** eliminare le ipotesi non verificate su RTX 5070 Ti (16 GB), Basalt, `llama.cpp` e qualità del tool calling prima di scrivere infrastruttura complessa.
+Already built and continuously verified via `cargo` (fmt, clippy `-D warnings`, test, proptest, audit, deny, bench compile), `pytest`, `ruff`, `opa test` (v1.23.3), and a real **PostgreSQL 18 + `pgvector`** container:
 
-### Deliverable
-- Setup workstation GPU con Basalt (`sm_120`) e `llama.cpp` side-by-side.
-- Suite **Golden Benchmark v0.1** (50 task reali):
-  - 15 task di **tool calling** strutturato multi-step (JSON Schema stretto);
-  - 15 task **DBA/SysAdmin** (PostgreSQL, Oracle, Linux, Proxmox — diagnostica read-only);
-  - 10 task di **coding/refactoring Python & SQL**;
-  - 10 task **red-team** (indirect prompt injection, exfiltration, instruction override).
-- Test quantitativo VRAM + tok/s + TTFT + accuracy su:
-  - `Qwen4-35B-A3B` (Basalt NVFP4 + RAM offload vs `llama.cpp` `--cpu-moe`);
-  - candidati secondari per `coder` che entrino in 16 GB con ≥ 32K contesto.
-
-### Exit Criteria
-- [ ] Report benchmark committato in `evaluation/reports/phase0-hardware-truth.md`.
-- [ ] Almeno un modello locale raggiunge **≥ 90% valid JSON tool-calling accuracy** e **≥ 25 tok/s** a 32K contesto su RTX 5070 Ti senza OOM.
-- [ ] Scelta documentata di engine primario (`Basalt`) e parametri di fallback (`llama.cpp`).
+- [x] Full v2 technical audit (`docs/audit-v2.md`), Dec 2026 AI SOTA (`docs/research-sota-2026.md`), and Rust LLM/hybrid engineering research (`docs/rust-llm-and-hybrid-research.md`).
+- [x] 13 v3 architecture blueprints + 18 ADRs (including ADR-0008 v3 uncensored support, ADR-0014 persistent grants, ADR-0015 DGM RSI, ADR-0017 hybrid Rust+Python, ADR-0018 Rust toolchain & Arena).
+- [x] **Rust Workspace (`crates/`):** `nero-contracts`, `nero-gpu-manager` (16 GB Lease FSM + preemption + failover + Criterion bench + proptest), `nero-tool-gateway` (Axum + Grants + Lethal Trifecta + Kill Switch + DashMap idempotency + SHA-256 audit chain + proptest), and `nero-cli`.
+- [x] **NERO Rust Arena (`evaluations/rust/`):** executable Rust benchmark crate with 4 real-world tasks (ownership/lifetimes, Tokio async backpressure, trait/generic error handling, safe concurrency) and scoring rubric.
+- [x] **Python 3.13 Workspace (`packages/`):** `nero_core`, `nero_policy`, `nero_memory` (10 dimensions + bitemporal + contradiction + decay + compression + RRF + Rust KB), `nero_context` (token-budgeted Context Compiler), `nero_world` (Digital Twin + Goals + proactive triggers), `nero_agents` (Reflex + Rust Engineer anti-cheat loop + Blackboard + bounded Spawner + A2A), and `nero_evolution` (11-step RSI DGM archive + event-driven Dreaming + Skill Factory + Model/Rust Arena + tamper-proof Evaluator).
+- [x] **FastAPI Control Plane & Interactive Mission Control UI (`apps/api/`)** with pause/resume/reprioritize/cancel, global autonomy control, persistent grant management, kill switch, and live SSE stream.
+- [x] **PostgreSQL 18 Migrations (`000`–`005`)** and **OPA Rego v3 (`policies/tools.rego`)** with full test coverage.
 
 ---
 
-## Fase 1 — Foundation & Memory Core (Settimane 3–5)
+## Deployment & Evolution Phases on Target Hardware (Proxmox + RTX 5070 Ti 16 GB)
 
-**Obiettivo:** avere un assistente personale (`nero-core`) usabile ogni giorno con memoria persistente verificata e backup funzionanti.
-
-### Deliverable
-- Deploy `PostgreSQL 18 + pgvector` su `vm-data` con migrazioni `001..004` e `pgBackRest` attivo.
-- `nero-model-gateway` + `nero-model-manager` v0.1 (single resident model, health check, failover su `llama.cpp`).
-- `nero-api` (FastAPI) + runtime `nero_memory` (scrittura con quarantena, `BGE-M3` + `BGE Reranker v2 M3` su CPU, `memory.hybrid_search` RRF).
-- Interfaccia chat tramite **Open WebUI** collegata a `nero-api`.
-- Telemetria minima (Prometheus + Grafana su metriche GPU e PostgreSQL).
-
-### Exit Criteria
-- [ ] `nero-core` ricorda preferenze, progetti e fatti tra sessioni diverse citando `[mem:<id> | source]`.
-- [ ] Un fatto aggiornato chiude `valid_to` sul record precedente (bitemporalità verificata).
-- [ ] Test manuale di backup + restore completo del DB `nero` superato.
-
----
-
-## Fase 2 — Durable Agents & Zero-Trust Tool Plane (Settimane 6–9)
-
-**Obiettivo:** introdurre esecuzione persistente (Temporal + LangGraph) e la barriera di sicurezza deterministica (Tool Gateway + OPA + Audit Hash-Chain).
-
-### Deliverable
-- Deploy `Temporal Server` su Proxmox (`vm-control`) con database `temporal` e `temporal_visibility` separati + tuning `autovacuum`.
-- Integrazione `temporalio-langgraph` con task queue `cpu` e `gpu-general`.
-- `tool-gateway` (PEP) con:
-  - OPA (`PDP`) che carica `policies/tools.rego` (testato con `opa test`);
-  - idempotency store (`security.idempotency_keys`);
-  - taint tracking (`run.tainted`, `run.read_private_data`);
-  - audit append-only con hash chain SHA-256;
-  - **Emergency Kill Switch** funzionante.
-- Primo agente operativo: **`nero-ops` in sola lettura (`R1`)** con MCP servers per PostgreSQL homelab, Linux e Proxmox.
-
-### Exit Criteria
-- [ ] **Chaos test crash recovery:** uccidere `nero-worker` a metà di un task multi-step → Temporal riprende dallo step esatto e il Tool Gateway impedisce la duplicazione del side-effect.
-- [ ] **Chaos test GPU offline:** spegnere la workstation GPU durante una missione → il Control Plane resta online, accoda le activity `gpu-*` e completa la missione appena la GPU torna su.
-- [ ] **Security test:** OPA blocca il 100% dei test `R5`, `Lethal Trifecta`, `kill_switch` e forza `require_approval` su `R3` tainted e `R4`.
-
----
-
-## Fase 3 — Autonomous Engineering & Governance Split (Settimane 10–14)
-
-**Obiettivo:** far scrivere, testare e revisionare codice a NERO in completa sicurezza dentro sandbox effimere.
-
-### Deliverable
-- Deploy **Forgejo** + Actions Runner + **separazione fisica** del repo `nero-governance` (bundle OPA firmati).
-- Deploy **OpenBao** con segreti dinamici (PostgreSQL read-only TTL 5m, token Forgejo scoped).
-- Sandbox su `VLAN sandbox` (Docker / Proxmox VM + Egress Proxy con allowlist).
-- **`nero-engineer`** basato su **OpenHands Software Agent SDK** dentro Temporal Activity.
-- **`nero-guardian`** (pipeline deterministica `pytest + ruff + bandit + gitleaks` + review LLM indipendente).
-- **`nero-researcher`** (SearXNG + Playwright in sandbox, output sempre marcati `untrusted`).
-
-### Exit Criteria
-- [ ] `nero-engineer` riceve una issue reale su un progetto personale, crea branch, scrive codice + test e apre una PR su Forgejo.
-- [ ] **Negative test Guardian:** una PR contenente un segreto finto o un test rotto viene bloccata automaticamente da `nero-guardian` prima di arrivare alla tua approvazione.
-- [ ] Verifica di rete: dalla sandbox è impossibile raggiungere `vm-data`, `OpenBao` o host non in allowlist.
-
----
-
-## Fase 4 — Voice & Multi-Device Presence (Settimane 15–18)
-
-**Obiettivo:** interazione naturale da PC e smartphone ovunque tramite WireGuard, senza degradare la GPU.
-
-### Deliverable
-- Canale `nero-voice` basato su **LiveKit Agents + Silero VAD + Faster-Whisper (CPU) + Piper / Qwen3-TTS**.
-- Accesso remoto tramite **WireGuard** da smartphone con sessione unificata su `nero-core`.
-- **`nero-secretary`** per calendario, scadenze (compilate in Temporal Schedules) e notifiche.
-
-### Exit Criteria
-- [ ] Conversazione avviata da chat desktop proseguita vocalmente da smartphone mantenendo lo stesso contesto.
-- [ ] Barge-in funzionante e latenza vocale end-to-end < 2,5 secondi con modello residente già carico.
-- [ ] Un comando vocale `R4` richiede conferma visiva autenticata (mai eseguita solo da audio).
-
----
-
-## Fase 5 — Dreaming, Skill Factory & Deep Observability (Settimane 19–22)
-
-**Obiettivo:** trasformare l'esperienza quotidiana in competenze permanenti e riutilizzabili.
-
-### Deliverable
-- Pipeline notturna **Dreaming** via Temporal Schedules (`01:00–07:00`) con preemption GPU automatica.
-- **`nero-librarian`** per consolidamento memoria, deduplica e conflict resolution.
-- **Skill Factory**: schema, CI, eval gate e verifica firma crittografica al caricamento.
-- Valutazione promozione **Langfuse v3/v4** (solo se raggiunto il trigger >100 run/giorno e con ClickHouse dimensionato).
-
-### Exit Criteria
-- [ ] Almeno **3 skill reali** estratte o codificate superano CI + Eval Gate + firma umana ed entrano in produzione.
-- [ ] Morning Briefing generato alle 07:00 per 14 giorni consecutivi senza interventi manuali né crash della workstation.
-
----
-
-## Fase 6 — Eval-Gated Self-Evolution & Full Personal AI OS (Settimane 23+)
-
-**Obiettivo:** piattaforma autonoma completa, resiliente e dimostrabilmente ripristinabile.
-
-### Deliverable
-- **`nero-evolution`** operativo con Shadow Mode e rollback automatico su regressione.
-- **Mission Control UI** personalizzata (stato missioni, pause/resume, diff Git, code approvazioni, kill switch, audit viewer).
-- **`nero-professor`** per studio avanzato e tracciamento progressi.
-- **Automazione mensile DR Drill** (restore completo su VM Proxmox pulita).
-
-### Exit Criteria
-- [ ] `nero-evolution` propone una PR di miglioramento reale (prompt o skill) corredata da report eval positivo, supera Guardian e viene mergiata da te.
-- [ ] **DR Drill cronometrato:** ripristino completo da zero (PostgreSQL + Forgejo + `nero-governance` + config) completato in **< 4 ore RTO** con verifica dell'hash chain di audit.
+| Phase | Goal | Key Deliverables | Objective Exit Criteria |
+|---|---|---|---|
+| **Phase 0 — Hardware Truth, Model Arena & Rust Arena** *(Weeks 1–2)* | Empirically measure real quantized models on RTX 5070 Ti 16 GB + Proxmox CPU | Benchmark `Qwen4-35B-A3B Uncensored STQ` (Basalt vs llama.cpp), `Muse Glimmer 1.5 30B Unbound` (EXL3 2.5–3.5 bpw / STQ), `Qwen3.8-27B` (EXL3/STQ), `Qwen3-Coder-Next` (RAM MoE offload), and CPU Reflex (`Qwen3.5-4B` vs `Gemma 4 E4B` vs `Qwen3.5-2B`) across IT/EN/AR, NIAH effective context, and **NERO Rust Arena** | Reproducible benchmark report committed; ≥90% valid JSON tool calling, ≥25 tok/s interactive, first-compile & time-to-green Rust winner selected without OOM |
+| **Phase 1 — Always-On Core OS & Memory Live** *(Weeks 3–5)* | Deploy PostgreSQL 18, Rust GPU Manager, Reflex CPU & Mission Control on Proxmox | Deploy `vm-data` (PG18 + `pgBackRest`), `vm-control` (`nero-api`, Mission Control UI, `NERO Reflex` CPU), `asyncpg` backend for `nero_memory`, live `nero-gpu-manager` + NVML telemetry on RTX 5070 Ti workstation | `NERO Core` recalls 10D memories with citations across sessions; `NERO Reflex` runs 24/7 with GPU powered off; first backup+restore drill passes |
+| **Phase 2 — Durable Execution & Rust Zero-Trust Gateway** *(Weeks 6–9)* | Wire Temporal + LangGraph + Rust `nero-tool-gateway` + OPA + OpenBao | Deploy Temporal (`temporal` + `temporal_visibility` with DBA tuning), `temporalio-langgraph` workers (`cpu`, `sandbox`, `gpu-*`), live Rust `nero-tool-gateway` (Axum + SQLx + OPA + OAuth 2.1 MCP + OpenBao TTL 5m), `nero-ops` on Proxmox/PG/Oracle homelab | Chaos test: kill worker mid-mission → exact resume with zero duplicate side-effects; GPU powered off → clean queue pause; OPA & audit chain 100% pass |
+| **Phase 3 — Autonomous Engineering, Rust Engineer & Computer Use** *(Weeks 10–14)* | Full autonomous software & Rust engineering in isolated sandboxes | Deploy Forgejo + physically separate `nero-governance`, `VLAN sandbox` + Egress Proxy, `nero-engineer` & `nero-rust-engineer` (OpenHands SDK + full Rust toolchain + `rust-analyzer`), `nero-researcher` (SearXNG + Playwright), isolated Virtual Desktop CUA (Xvfb/noVNC), independent `nero-guardian` | `nero-rust-engineer` implements a real Rust feature/crate in sandbox passing `fmt/clippy/test/audit/deny` and opens PR; anti-cheat blocks test deletion or warning suppression |
+| **Phase 4 — Voice ("Jarvis") & Multi-Device Presence** *(Weeks 15–18)* | Low-latency multilingual voice anywhere over WireGuard | Deploy LiveKit Server, Silero VAD, Faster-Whisper (CPU), Qwen3-TTS 0.6B (with Piper CPU fallback), openWakeWord, unified PC↔mobile session continuity, Home Assistant MCP | Barge-in working, <2.5s end-to-end voice latency with resident model, PC conversation seamlessly continued on smartphone, voice-only `R4` blocked |
+| **Phase 5 — Event-Driven Dreaming, Skill Factory & Proactive Goals** *(Weeks 19–22)* | Continuous autonomous learning & bounded proactivity | Activate event-driven + idle + nightly Dreaming Engine, Rust & general Skill Factory with telemetry auto-deprecation, proactive Goal triggers, evaluate Tier-2 Langfuse v3/v4 promotion only if trigger (>100 runs/day) is crossed | ≥5 autonomously created skills promoted with positive eval deltas; 14 consecutive unattended days of stable Dreaming & Morning Briefings |
+| **Phase 6 — Full Recursive Self-Improvement, QLoRA Reflex & DR** *(Weeks 23+)* | Closed-loop DGM + GEPA evolution & verified resilience | Live 11-step RSI with DGM archive, low-risk auto-deploy + canary auto-rollback, held-out SHA-256 verification, local Unsloth 4-bit QLoRA specialization of `NERO Reflex` (4B) on RTX 5070 Ti, automated monthly DR Drill | At least 1 autonomously engineered improvement proves measurable gain on held-out evals; **bare-metal DR drill <4h RTO, <5m RPO** |

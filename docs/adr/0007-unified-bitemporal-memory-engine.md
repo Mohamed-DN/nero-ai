@@ -1,21 +1,17 @@
-# ADR-0007: Motore di memoria unificato bitemporale con quarantena, `halfvec` e RLS
+# ADR-0007: 10-Dimension Bi-Temporal Permanent Memory, `FORCE RLS` & Partitioned `halfvec`
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted (v3)
+- **Date:** 2026-12-25
 
-## Contesto
-Gestire 7 storage o tabelle indipendenti per i 7 tipi cognitivi di memoria frammenta il retrieval, complica il diritto all'oblio e rende difficile prevenire il *memory poisoning* da fonti web o esterne.
+## Context
+The v2 audit revealed three production defects in `002_memory_and_knowledge.sql`: missing `FORCE ROW LEVEL SECURITY` combined with a superuser compose connection (silently bypassing RLS), a single HNSW index mixing embeddings across incompatible `model_id` spaces without `hnsw.iterative_scan`, and omission of 5 of the 10 cognitive memory dimensions plus selective decay, compression, and decision rationale.
 
-## Decisione
-- Conservare i 7 tipi come tassonomia logica ma consolidare lo storage persistente in `memory.items` (con discriminante `kind`), separando **Working Memory** (stato Temporal/LangGraph) e **Prospective Memory** (Temporal Schedules).
-- Implementare **bitemporalità** (`valid_from`, `valid_to`, `recorded_at`, `superseded_by`), **provenienza obbligatoria**, colonna `trust` (`user`, `verified`, `internal`, `untrusted`) e **quarantena** in ingresso.
-- Archiviare gli embedding in `memory.embeddings` usando `halfvec(1024)` con chiave primaria `(item_id, model_id)` per consentire re-embedding a zero downtime.
-- Applicare **PostgreSQL Row-Level Security (RLS)** sullo `scope` e retrieval ibrido (HNSW + FTS + RRF in SQL + BGE Reranker).
+## Decision
+- Store all 9 persistent cognitive dimensions (`episode`, `fact`, `procedure`, `preference`, `prospective`, `lesson`, `autobiographical`, `project`, `shared_agent`) in unified bi-temporal `memory.items` (with `Working Memory` in Temporal/LangGraph state), adding `decision_rationale`, `outcome_score`, `importance_score`, `access_count`, `decay_rate`, and `compressed_into_id`.
+- Enforce both `ENABLE` and **`FORCE ROW LEVEL SECURITY`** with non-superuser runtime role `nero_runtime (NOBYPASSRLS)`.
+- Partition `memory.embeddings BY LIST (model_id)` using `halfvec(1024)` and enable `hnsw.iterative_scan = 'relaxed_order'` + `pg_trgm` inside `memory.hybrid_search()`.
+- Retain mandatory quarantine, contradiction detection (A-MEM / Graphiti style), and SQL constraints barring `untrusted` promotion into privileged memory kinds.
 
-## Alternative scartate
-- **Vector DB esterno (Qdrant/Milvus/Weaviate):** aggiunge un secondo sistema stateful da sincronizzare e sottoporre a backup senza alcun vantaggio reale sotto i 5–10M di vettori.
-- **7 tabelle distinte senza quarantena:** alta complessità di join e vulnerabilità al memory poisoning.
-
-## Conseguenze
-- **Pro:** consistenza ACID, backup unificato via `pgBackRest`, sicurezza enforceata dal DB, re-embedding indolore.
-- **Contro:** richiede attenzione al tuning `shared_buffers` e `hnsw.iterative_scan` al crescere del dataset.
+## Consequences
+- **Pros:** ACID durability, real DB-enforced agent isolation, zero-downtime re-embedding, and full memory portability across LLM swaps.
+- **Cons:** Adding a new embedding model requires creating a dedicated list partition on `memory.embeddings`.

@@ -1,35 +1,27 @@
-# Proxmox VE & Network Topology
+# Proxmox VE & Physical Network Topology
 
-## 1. Layout delle VM (Always-On su Proxmox)
+## 1. Always-On Proxmox VM Layout + On-Demand GPU Workstation
 
-Proxmox VE + Ansible + Docker Compose offrono isolamento forte (VM/VLAN/firewall) con un decimo della complessità operativa di Kubernetes.
+Proxmox VE + Ansible + Docker Compose deliver strong hardware/VLAN isolation with a fraction of Kubernetes' solo-operator burden.
 
-| VM / Nodo | VLAN | vCPU | RAM (Min / Consigliata) | Storage | Servizi ospitati |
+| Node / VM | VLAN | vCPU | RAM (Min / Recommended) | Storage | Hosted Workloads |
 |---|---|---|---|---|---|
-| `vm-control` | `core` (VLAN 20) | 4–6 | 8 / 16 GB | 80 GB NVMe | `nero-api`, Temporal Server, CPU workers, `tool-gateway`, OPA, Open WebUI / Mission Control |
+| `vm-control` | `core` (VLAN 20) | 4–8 | 12 / 24 GB | 100 GB NVMe | `nero-api` + Mission Control UI, Temporal Server, Python workers, **NERO Reflex (CPU 2B–4B)**, Rust `nero-tool-gateway`, OPA v1 |
 | `vm-data` | `core` (VLAN 20) | 4–6 | 12 / 24 GB | 500 GB–1 TB NVMe | PostgreSQL 18 (`nero`, `temporal`, `temporal_visibility`, `forgejo`), Artefact Store, `pgBackRest` |
-| `vm-sec` | `mgmt` (VLAN 10) | 2 | 4 / 8 GB | 100 GB NVMe | OpenBao, Forgejo + Actions Runner, repo `nero-governance` |
-| `vm-obs` | `core` (VLAN 20) | 2–4 | 4 / 16 GB | 200 GB NVMe | Prometheus, Grafana, OTel Collector *(+ ClickHouse & Langfuse solo in Fase 5)* |
-| `sandbox-*` | `sandbox` (VLAN 30) | 4 | 8 / 16 GB | 100 GB (effimero) | OpenHands workspaces, Playwright browser, esecuzione skill, Egress Proxy |
-| `workstation-gpu` *(fisica)* | `gpu` (VLAN 40) | 12–16 | 32 / **64 GB** | 2 TB NVMe | **RTX 5070 Ti 16 GB**, Basalt, `llama.cpp`, `nero-model-manager`, Temporal `gpu-*` worker |
+| `vm-sec` | `mgmt` (VLAN 10) | 2 | 4 / 8 GB | 100 GB NVMe | OpenBao, Forgejo + Actions Runner, separate `nero-governance` repo |
+| `vm-obs` | `core` (VLAN 20) | 2–4 | 4 / 16 GB | 200 GB NVMe | Prometheus, Grafana, OTel Collector *(+ ClickHouse & Langfuse only if Tier-2 trigger crossed)* |
+| `sandbox-*` | `sandbox` (VLAN 30) | 4–8 | 8 / 16 GB | 150 GB (ephemeral) | OpenHands workspaces, full Rust toolchain + `rust-analyzer`, Playwright, Virtual Desktop (Xvfb/noVNC), Egress Proxy |
+| `workstation-gpu` *(physical)* | `gpu` (VLAN 40) | 12–16 | 32 / **64 GB DDR5** | 2–4 TB NVMe | **RTX 5070 Ti 16 GB**, Rust `nero-gpu-manager`, Basalt (STQ/DFlash), ExLlamaV3 (EXL3), `llama.cpp`, Temporal `gpu-*` pull worker |
 
 ---
 
-## 2. Matrice Firewall VLAN (Default Deny)
+## 2. Default-Deny VLAN Firewall Matrix
 
-| Sorgente → Destinazione | `mgmt` (10) | `core` (20) | `sandbox` (30) | `gpu` (40) | `remote` (WG) | Internet |
+| Source → Destination | `mgmt` (10) | `core` (20) | `sandbox` (30) | `gpu` (40) | `remote` (WG) | Internet |
 |---|---|---|---|---|---|---|
-| **`mgmt` (admin)** | Allow | Allow | Allow | Allow | — | Aggiornamenti |
-| **`core` (control/data)** | Solo OpenBao (8200) & Forgejo (443) | Interno controllato | Solo `tool-gateway` → Sandbox | Solo `model-gateway` (8090) & WoL | — | Solo via proxy/SearXNG |
-| **`sandbox`** | **DENY** | **DENY** *(eccetto risposta a `tool-gateway`)* | Isolamento peer-to-peer | **DENY** | **DENY** | **Solo Egress Proxy allowlist** |
-| **`gpu` (workstation)** | **DENY** | Solo Temporal gRPC (7233) outbound (pull) | **DENY** | — | **DENY** | Download modelli solo su autorizzazione admin |
-| **`remote` (WireGuard)** | **DENY** | Solo `nero-api` (443) & LiveKit | **DENY** | **DENY** | — | — |
-| **Reti aziendali** | **AIR-GAP (nessuna route)** | **AIR-GAP** | **AIR-GAP** | **AIR-GAP** | **AIR-GAP** | — |
-
----
-
-## 3. Provisioning & Reproducibilità
-
-- **Proxmox VM templates:** cloud-init Debian/Ubuntu minimal con `qemu-guest-agent` e hardening SSH (solo chiavi).
-- **Ansible (`infrastructure/ansible/`):** idempotente per bootstrap VM, firewall, PostgreSQL 18, `pgBackRest`, `Restic`, WireGuard e systemd unit.
-- **Workstation GPU:** i worker Temporal `gpu-general` e `gpu-coder` si connettono in **pull** verso `vm-control:7233` (mTLS). Nessuna porta sulla workstation è esposta verso la rete.
+| **`mgmt` (admin)** | Allow | Allow | Allow | Allow | — | Package updates |
+| **`core` (control/data)** | OpenBao (8200) & Forgejo (443) only | Controlled internal | `nero-tool-gateway` → Sandbox only | `nero-gpu-manager` & WoL only | — | Via proxy / SearXNG |
+| **`sandbox`** | **DENY** | **DENY** *(established responses to gateway only)* | Peer-isolated | **DENY** | **DENY** | **Egress Proxy allowlist + logging** |
+| **`gpu` (workstation)** | **DENY** | Outbound Temporal gRPC (7233, mTLS pull) | **DENY** | — | **DENY** | Model downloads on authorized grant |
+| **`remote` (WireGuard)** | **DENY** | `nero-api` (443) & LiveKit only | **DENY** | **DENY** | — | — |
+| **Corporate Networks** | **AIR-GAP (zero routes)** | **AIR-GAP** | **AIR-GAP** | **AIR-GAP** | **AIR-GAP** | — |

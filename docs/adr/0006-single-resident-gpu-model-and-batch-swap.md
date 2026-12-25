@@ -1,21 +1,16 @@
-# ADR-0006: Modello primario residente su 16 GB VRAM + swap solo in finestre batch
+# ADR-0006: RTX 5070 Ti 16 GB Strategy — STQ/EXL3/DFlash, Rust GPU Lease FSM & CPU Reflex
 
-- **Stato:** Accepted
-- **Data:** 2026-12-25
+- **Status:** Accepted (v3)
+- **Date:** 2026-12-25
 
-## Contesto
-La workstation dispone di una singola **RTX 5070 Ti (16 GB VRAM)**. Caricare e scaricare modelli da 12–15 GB ad ogni cambio di agente introduce latenze di 20–60 secondi (thrashing). Inoltre, modelli densi ~30B (come Muse Glimmer 30B) superano i 16 GB a Q4_K_M (~17–18 GB solo pesi) e perdono qualità sensibile a 3-bit con contesto ridotto.
+## Context
+A single **NVIDIA RTX 5070 Ti (16 GB GDDR7, Blackwell `sm_120`)** provides high bandwidth (896 GB/s) and native FP4/Blackwell kernels, but cannot hold multiple 27B–35B models simultaneously. December 2026 quantization advances (**STQ-Trellis**, **EXL3**, **DFlash** speculative decoding) make high-accuracy 16 GB execution viable for both MoE and 27B–30B dense models.
 
-## Decisione
-- Mantenere **un solo modello MoE residente** (`Qwen4-35B-A3B` via Basalt con RAM expert offload su 64 GB DDR5, fallback `llama.cpp`) per il traffico interattivo diurno di tutti gli agenti.
-- Riservare un eventuale modello secondario (`coder` o `reviewer` di famiglia diversa) a **finestre batch dedicate** (notte o missioni lunghe), solo dopo validazione positiva sulle eval di Fase 0.
-- Eseguire embedding (`BGE-M3`), reranking (`BGE Reranker v2 M3`), VAD, STT e TTS leggero (`Piper`) su **CPU** per eliminare contesa VRAM.
-- Coordinare il ciclo di vita tramite `nero-model-manager` (GPU Lease FSM con preemption checkpointata).
+## Decision
+- Maintain **one resident daytime model** (`Qwen4-35B-A3B Uncensored STQ` on Basalt `sm_120` + INT8 KV + DFlash, `llama.cpp` fallback) for interactive `NERO Core` traffic.
+- Support `Muse Glimmer 1.5 30B Unbound` (EXL3 2.5–3.5 bpw / STQ-Trellis) and Rust Arena challengers (`Qwen3.8-27B`, `Qwen3-Coder-Next` via 64 GB RAM MoE offload) on-demand/batch under the **Rust `nero-gpu-manager` Lease FSM** (`P0..P4`, prefix-cache affinity, graceful checkpointed preemption, OOM recovery, optional WoL).
+- Run **`NERO Reflex`** (2B–4B Q4: `Qwen3.5-4B` vs `Gemma 4 E4B` vs `Qwen3.5-2B`) **permanently 24/7 on Proxmox CPU**, keeping NERO responsive even when the GPU workstation is powered off.
 
-## Alternative scartate
-- **Swap sincrono ad ogni chiamata agente:** esperienza d'uso inutilizzabile.
-- **Forzare modelli densi 30B in 3-bit con 4K contesto:** compromette proprio il reasoning e il tool calling multi-step.
-
-## Conseguenze
-- **Pro:** latenza interattiva costante, zero OOM, massima efficienza su 16 GB VRAM.
-- **Contro:** la workstation beneficia fortemente di 64 GB RAM di sistema per l'offload MoE; eventuali review cross-family avvengono in batch.
+## Consequences
+- **Pros:** Eliminates swap thrashing, prevents OOM crashes, exploits Blackwell `sm_120`, and preserves 24/7 operation.
+- **Cons:** Strongly recommends 64 GB DDR5 workstation RAM for MoE expert offloading and requires Phase 0 empirical validation in Model/Rust Arena.
