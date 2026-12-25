@@ -4,7 +4,8 @@
 
 - **Temporal** is the single source of truth for execution state across hours, days, or months ([ADR-0001](../adr/0001-temporal-single-source-of-truth.md)): retries, heartbeats, zero-compute HITL Signals, Schedules, and CPU/GPU Task Queue routing (`cpu`, `sandbox`, `gpu-interactive`, `gpu-general`, `gpu-coder`).
 - **LangGraph** handles structured reasoning inside each phase via `temporalio-langgraph` (GA October 30, 2026) with **no separate production checkpointer** ([ADR-0002](../adr/0002-langgraph-inside-temporal.md)).
-- **Hierarchical Child Workflows + `continue_as_new`** keep individual workflow histories well below Temporal's 50k-event / 50 MB ceiling.
+- **Hierarchical Child Workflows + `continue_as_new` + Claim-Check Pattern ([ADR-0021](../adr/0021-temporal-claim-check-and-mast-guards.md)):** Individual workflow histories stay well below Temporal's 50k-event / 50 MB ceiling, and any payload exceeding **64 KiB** is transparently offloaded into `ClaimCheckStore` (`packages/nero_core/artifacts.py` + `execution.artifact_blobs`) so workflows stay safely beneath Temporal's **2 MB payload / 4 MB gRPC** limits.
+- **Dual Heartbeats:** Long-running GPU inference and Cargo/test loops execute strictly inside Temporal **Activities** emitting `activity.beat()` every ≤15s, synchronized with Rust `nero-gpu-manager` lease TTL renewal (`renew_lease`) so crashed workers never deadlock the RTX 5070 Ti.
 - **Idempotency + Reconciliation:** Every mutating external call carries a deterministic `idempotency_key` enforced in Rust `nero-tool-gateway` and checks live World Model state before retrying.
 
 ---
@@ -20,11 +21,11 @@
 | **5. Bounded Agent Debate** | High-stakes architectural or debugging disagreements | *Proposer* vs *Skeptic* capped at **max 2 rounds**, settled by deterministic benchmarks or tests |
 | **6. Independent Verification** | Every code, skill, prompt, or infrastructure change | `NERO Guardian` runs deterministic gates FIRST, followed by independent semantic critique |
 
-### Hard Anti-Runaway Spawning Invariants ([ADR-0016](../adr/0016-multi-agent-a2a-blackboard-and-bounded-spawning.md))
-- `max_spawn_depth <= 2`
-- `max_active_ephemeral_per_mission <= 6`
+### Hard Anti-Runaway & MAST Countermeasure Invariants ([ADR-0016](../adr/0016-multi-agent-a2a-blackboard-and-bounded-spawning.md) & [ADR-0021](../adr/0021-temporal-claim-check-and-mast-guards.md))
+- **Single-Agent-First Rule:** Avoid unnecessary coordination tax; spawn ephemeral sub-agents only when a task requires distinct toolsets, isolation boundaries, or parallel research.
+- `max_spawn_depth <= 2` and `max_active_ephemeral_per_mission <= 6`.
 - **Privilege monotonicity:** A spawned child can ONLY receive a strict subset of its parent's tools, memory scopes, autonomy ceiling, and remaining budget.
-- Mandatory finite `ttl_seconds` and explicit `success_criteria`.
+- **MAST Runtime Guards (`MastRuntimeGuard`):** Action-hash repetition breaker (halts after 3 identical tool-call cycles), mandatory finite `ttl_seconds`, explicit `success_criteria`, and **externalized deterministic completion verification** (no LLM self-grading).
 
 ---
 

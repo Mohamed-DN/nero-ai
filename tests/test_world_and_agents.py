@@ -9,7 +9,9 @@ from nero_agents import (
     AgentDebate,
     AgentManifestLoader,
     AgentSpawner,
+    AntiCheatVerifier,
     BlackboardEntry,
+    MastRuntimeGuard,
     MetacognitionEngine,
     MissionBlackboard,
     ReflexRouter,
@@ -18,6 +20,7 @@ from nero_agents import (
     SimulationEngine,
     SpawnConstraintError,
 )
+from nero_core import ArtifactIntegrityError, ArtifactRef, ClaimCheckStore
 from nero_core.models import AutonomyLevel, MissionBudget
 from nero_memory import PermanentMemoryEngine
 from nero_world import (
@@ -223,3 +226,63 @@ def test_manifests_reflex_spawner_blackboard_debate_and_rust_anti_cheat() -> Non
     assert clean_res.succeeded is True
     assert clean_res.recorded_memory_id is not None
     assert "E0382" in clean_res.error_codes_seen
+
+
+def test_claim_check_store_mast_guard_and_hardened_rust_anti_cheat() -> None:
+    # 1. Temporal Claim-Check Pattern offloads payloads > threshold and checks SHA-256
+    store = ClaimCheckStore(threshold_bytes=128)
+    small = store.pack_for_temporal("short payload")
+    assert isinstance(small, str)
+    large_text = "x" * 512
+    ref = store.pack_for_temporal(large_text)
+    assert isinstance(ref, ArtifactRef)
+    assert store.resolve_from_temporal(ref) == large_text
+
+    tampered_ref = ref.model_copy(update={"sha256": "0" * 64})
+    with pytest.raises(ArtifactIntegrityError):
+        store.fetch_text(tampered_ref)
+
+    # 2. MAST Multi-Agent Failure Countermeasures (UC Berkeley)
+    guard = MastRuntimeGuard(max_identical_repeats=3)
+    assert (
+        guard.should_spawn_subagent(
+            requires_distinct_toolset=False,
+            requires_isolation_boundary=False,
+            parallel_independent_branches=1,
+        ).allowed
+        is False
+    )
+    assert (
+        guard.should_spawn_subagent(
+            requires_distinct_toolset=True,
+            requires_isolation_boundary=False,
+        ).allowed
+        is True
+    )
+    assert guard.record_action("r-1", "cargo.check", {"pkg": "a"}).allowed is True
+    assert guard.record_action("r-1", "cargo.check", {"pkg": "a"}).allowed is True
+    loop_hit = guard.record_action("r-1", "cargo.check", {"pkg": "a"})
+    assert loop_hit.allowed is False
+    assert loop_hit.reason == "mast_step_repetition_detected"
+
+    assert (
+        guard.verify_completion(external_verifier_passed=False, verification_artifact=None).allowed
+        is False
+    )
+    assert (
+        guard.verify_completion(
+            external_verifier_passed=True,
+            verification_artifact="cargo test: 24 passed, 0 failed",
+        ).allowed
+        is True
+    )
+
+    # 3. Hardened Rust Anti-Cheat catches assert!(true), commented assertions, clippy suppress & deny bypass
+    verdict = AntiCheatVerifier.inspect_diff(
+        "+#[allow(clippy::unwrap_used)]\n+assert!(true);\n+// assert_eq!(x, 1);\n+ignore = [\"RUSTSEC-2026-0543\"]\n"
+    )
+    assert verdict.clean is False
+    assert "suppressed_clippy" in verdict.violations
+    assert "trivial_assert_true" in verdict.violations
+    assert "commented_out_assertion" in verdict.violations
+    assert "deny_advisory_bypass" in verdict.violations

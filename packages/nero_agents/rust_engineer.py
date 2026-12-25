@@ -10,10 +10,16 @@ from pydantic import BaseModel, Field
 RUSTC_ERROR_RE = re.compile(r"\bE\d{4}\b")
 
 FORBIDDEN_DIFF_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("suppressed_warnings", re.compile(r"^\+.*#!\[allow\(warnings\)\]", re.MULTILINE)),
+    ("suppressed_warnings", re.compile(r"^\+.*#!\[allow\(", re.MULTILINE)),
     ("suppressed_warnings_attr", re.compile(r"^\+.*#\[allow\(warnings\)\]", re.MULTILINE)),
-    ("suppressed_clippy_all", re.compile(r"^\+.*#!?\[allow\(clippy::all\)\]", re.MULTILINE)),
+    ("suppressed_clippy", re.compile(r"^\+.*#\[allow\(clippy::", re.MULTILINE)),
     ("ignored_test_added", re.compile(r"^\+.*#\[ignore", re.MULTILINE)),
+    ("trivial_assert_true", re.compile(r"^\+.*assert!\(\s*true\s*\)", re.MULTILINE)),
+    ("commented_out_assertion", re.compile(r"^\+\s*//.*assert(_eq|_ne)?!\(", re.MULTILINE)),
+    (
+        "deny_advisory_bypass",
+        re.compile(r"^\+.*(?:ignore.*RUSTSEC-\d{4}-\d+|RUSTSEC-\d{4}-\d+.*ignore)", re.MULTILINE),
+    ),
     ("deleted_rust_test", re.compile(r"^-\s*#\[(tokio::)?test\]", re.MULTILINE)),
     ("removed_assertion", re.compile(r"^-\s*assert(_eq|_ne)?!\(", re.MULTILINE)),
 ]

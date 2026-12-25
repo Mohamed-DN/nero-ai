@@ -77,7 +77,30 @@ def test_mission_control_full_lifecycle() -> None:
     )
     assert client.get("/api/v1/audit/verify").json()["valid"] is True
 
-    # 7. SSE snapshot stream works
+    # 7. v3.1 API: HippoRAG 2 PPR search, MCP Tool Pinning & Temporal Claim-Check
+    ppr_hits = client.post("/api/v1/memory/ppr-search", json={"query": "E0382"}).json()
+    assert len(ppr_hits) >= 1
+
+    pin_res = client.post(
+        "/api/v1/governance/mcp-pins",
+        json={
+            "server_id": "mcp-postgres",
+            "tool_name": "postgres.read_stats",
+            "descriptor_sha256": "deadbeef1234",
+            "approved_by": "admin",
+        },
+    )
+    assert pin_res.status_code == 201
+    assert len(client.get("/api/v1/governance/mcp-pins").json()) == 1
+
+    cc_res = client.post(
+        "/api/v1/artifacts/claim-check",
+        json={"payload_text": "A" * 70_000},
+    )
+    assert cc_res.status_code == 201
+    assert cc_res.json()["offloaded"] is True
+
+    # 8. SSE snapshot stream works
     sse = client.get("/api/v1/events/stream")
     assert sse.status_code == 200
     assert "event: snapshot" in sse.text

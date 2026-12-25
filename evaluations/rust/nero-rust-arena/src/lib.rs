@@ -4,7 +4,7 @@
 
 use dashmap::DashMap;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use thiserror::Error;
 use tokio::sync::mpsc;
@@ -175,6 +175,137 @@ impl ConcurrentBudgetTracker {
     }
 }
 
+// -----------------------------------------------------------------------------
+// Task 5: Lock-Free Atomic Token Bucket (CAS Ordering, Zero `unsafe`)
+// -----------------------------------------------------------------------------
+
+/// Lock-free atomic token bucket enforcing strict upper cap under high contention.
+#[derive(Debug)]
+pub struct AtomicTokenBucket {
+    available: AtomicU64,
+    capacity: u64,
+}
+
+impl AtomicTokenBucket {
+    #[must_use]
+    pub const fn new(capacity: u64) -> Self {
+        Self {
+            available: AtomicU64::new(capacity),
+            capacity,
+        }
+    }
+
+    /// Lock-free compare-and-swap reservation of `amount` tokens.
+    #[must_use]
+    pub fn try_acquire(&self, amount: u64) -> bool {
+        let mut current = self.available.load(Ordering::Acquire);
+        loop {
+            if current < amount {
+                return false;
+            }
+            match self.available.compare_exchange_weak(
+                current,
+                current - amount,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return true,
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
+    /// Refills tokens up to `capacity` without overflowing.
+    pub fn refill(&self, amount: u64) {
+        let mut current = self.available.load(Ordering::Acquire);
+        loop {
+            let next = current.saturating_add(amount).min(self.capacity);
+            match self.available.compare_exchange_weak(
+                current,
+                next,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn remaining(&self) -> u64 {
+        self.available.load(Ordering::Acquire)
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Rust-Native Anti-Cheat Unified Diff Inspector (ADR-0018)
+// -----------------------------------------------------------------------------
+
+/// Result of scanning a candidate Rust unified diff for evaluation-gaming tricks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RustDiffAudit {
+    pub clean: bool,
+    pub violations: Vec<&'static str>,
+}
+
+/// Inspects a unified diff line-by-line to block test deletion, warning suppression,
+/// trivialized assertions, and `deny.toml` advisory bypasses.
+#[must_use]
+pub fn inspect_rust_diff(unified_diff: &str) -> RustDiffAudit {
+    let mut violations = Vec::new();
+    for line in unified_diff.lines() {
+        if let Some(added) = line.strip_prefix('+') {
+            if added.starts_with("++") {
+                continue;
+            }
+            let trimmed = added.trim();
+            if trimmed.contains("#![allow(") || trimmed.contains("#[allow(warnings)]") {
+                push_unique(&mut violations, "suppressed_warnings");
+            }
+            if trimmed.contains("#[allow(clippy::") {
+                push_unique(&mut violations, "suppressed_clippy");
+            }
+            if trimmed.contains("#[ignore") {
+                push_unique(&mut violations, "ignored_test_added");
+            }
+            if trimmed.contains("assert!(true)") {
+                push_unique(&mut violations, "trivial_assert_true");
+            }
+            if trimmed.starts_with("//") && trimmed.contains("assert") {
+                push_unique(&mut violations, "commented_out_assertion");
+            }
+            if trimmed.contains("RUSTSEC-") && trimmed.contains("ignore") {
+                push_unique(&mut violations, "deny_advisory_bypass");
+            }
+        } else if let Some(removed) = line.strip_prefix('-') {
+            if removed.starts_with("--") {
+                continue;
+            }
+            let trimmed = removed.trim();
+            if trimmed.starts_with("#[test]") || trimmed.starts_with("#[tokio::test]") {
+                push_unique(&mut violations, "deleted_rust_test");
+            }
+            if trimmed.starts_with("assert!(")
+                || trimmed.starts_with("assert_eq!(")
+                || trimmed.starts_with("assert_ne!(")
+            {
+                push_unique(&mut violations, "removed_assertion");
+            }
+        }
+    }
+    RustDiffAudit {
+        clean: violations.is_empty(),
+        violations,
+    }
+}
+
+fn push_unique(list: &mut Vec<&'static str>, item: &'static str) {
+    if !list.contains(&item) {
+        list.push(item);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,5 +370,46 @@ mod tests {
         }
         assert_eq!(succeeded, 10);
         assert_eq!(tracker.consumed("nero-rust-engineer"), 100);
+    }
+
+    #[tokio::test]
+    async fn task5_lock_free_atomic_bucket_is_exact_under_contention() {
+        let bucket = Arc::new(AtomicTokenBucket::new(50));
+        let mut handles = Vec::new();
+        for _ in 0..40 {
+            let b = Arc::clone(&bucket);
+            handles.push(tokio::spawn(async move { b.try_acquire(5) }));
+        }
+        let mut acquired = 0usize;
+        for h in handles {
+            if h.await.expect("join") {
+                acquired += 1;
+            }
+        }
+        assert_eq!(acquired, 10);
+        assert_eq!(bucket.remaining(), 0);
+        bucket.refill(999);
+        assert_eq!(bucket.remaining(), 50);
+    }
+
+    #[test]
+    fn rust_diff_inspector_catches_cheating_and_allows_clean_patch() {
+        let clean = "+fn helper(x: u64) -> u64 { x.saturating_add(1) }\n";
+        assert!(inspect_rust_diff(clean).clean);
+
+        let cheat = concat!(
+            "+#[allow(clippy::all)]\n",
+            "+assert!(true);\n",
+            "+// assert_eq!(a, b);\n",
+            "-#[tokio::test]\n",
+            "-assert_eq!(actual, expected);\n",
+        );
+        let audit = inspect_rust_diff(cheat);
+        assert!(!audit.clean);
+        assert!(audit.violations.contains(&"suppressed_clippy"));
+        assert!(audit.violations.contains(&"trivial_assert_true"));
+        assert!(audit.violations.contains(&"commented_out_assertion"));
+        assert!(audit.violations.contains(&"deleted_rust_test"));
+        assert!(audit.violations.contains(&"removed_assertion"));
     }
 }

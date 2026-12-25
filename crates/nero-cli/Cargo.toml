@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 clap = { workspace = true }
+jiff = { workspace = true }
 nero-contracts = { path = "../nero-contracts" }
 nero-gpu-manager = { path = "../nero-gpu-manager" }
 nero-tool-gateway = { path = "../nero-tool-gateway" }

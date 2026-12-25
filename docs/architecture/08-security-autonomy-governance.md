@@ -24,13 +24,14 @@ Instead of harassing you with repetitive approval prompts, NERO uses **Persisten
 
 | ID | Threat | Model-Independent Deterministic Control |
 |---|---|---|
-| **T1** | Indirect Prompt Injection (web, crates, issues, email) | Dynamic `run.tainted` tracking + Lethal Trifecta block + egress allowlist |
-| **T2** | Sensitive Data Exfiltration | OPA denies `egress` when `read_private_data && tainted`; `VLAN sandbox` has zero route to `vm-data` or `OpenBao` |
-| **T3** | Memory Poisoning | Mandatory quarantine + SQL `CHECK` preventing `untrusted` promotion + `FORCE ROW LEVEL SECURITY` with non-superuser `nero_runtime` |
-| **T4** | Eval Gaming / Test Cheating | Held-out suites locked in read-only repo + `suite_sha256` verification + complete case coverage check + Rust anti-cheat diff inspector (blocks test deletion & `#[allow(warnings)]`) |
-| **T5** | Governance Self-Modification | Separate `nero-governance` repo with zero agent write tokens + signed OPA bundles + `R5` hard-deny |
+| **T1** | Indirect Prompt Injection (web, crates, issues, email) | **CaMeL** Dual-LLM (`P-LLM` control vs `Q-LLM` extraction) + `CapabilityValue` provenance/reader lattice (`packages/nero_policy/camel.py`) + dynamic `run.tainted` tracking + Lethal Trifecta block ([ADR-0020](../adr/0020-camel-capabilities-and-mcp-schema-pinning.md)) |
+| **T2** | Sensitive Data Exfiltration | OPA denies `egress` when `read_private_data && tainted`; CaMeL blocks unauthorized reader sinks; `VLAN sandbox` has zero route to `vm-data` or `OpenBao` |
+| **T3** | Memory Poisoning & RLS Metadata Leak | Mandatory quarantine + SQL `CHECK` preventing `untrusted` promotion + **`FORCE ROW LEVEL SECURITY` on `memory.items`, `memory.embeddings`, AND `memory.links`** with zero spoofable session GUCs (Migration `006`) |
+| **T4** | Eval Gaming / Test Cheating | Held-out suites locked in read-only repo + `suite_sha256` verification + complete case coverage check + hardened Rust/Python Anti-Cheat diff inspector (blocks test deletion, `#[ignore]`, `assert!(true)`, commented assertions, `#[allow(clippy::*)]`, and `deny.toml` ignore tampering) |
+| **T5** | Governance Self-Modification | Separate `nero-governance` repo with zero agent write tokens + signed OPA bundles + `R5` hard-deny + revoked `nero_runtime` writes on `security.grants` and `security.mcp_tool_pins` |
 | **T6** | Privilege Escalation via Spawning | Hard monotonicity invariant (`child_privileges ⊆ parent_privileges`) + `max_spawn_depth <= 2` enforced in both OPA and Rust/Python runtimes |
 | **T7** | Credential Theft | Zero static credentials in prompts/sandboxes; OpenBao dynamic short-TTL (5m) leases issued exclusively to `nero-tool-gateway` |
-| **T8** | MCP Two-Hop / Elicitation Phishing / DNS Rebinding | **MCP 2026-07-28** stateless Streamable HTTP + OAuth 2.1 (RFC 8707 Resource Indicators + RFC 9728 Metadata) + strict `Origin` validation + mandatory **URL Mode Elicitation** for secrets/auth (Form Mode banned for credentials) |
+| **T8** | MCP Tool Poisoning, Rug Pulls & Elicitation Phishing (OWASP `ASI02`/`ASI04`) | **Cryptographic SHA-256 Tool Descriptor Pinning** (`McpToolPin` verified on every call — fail-closed on description drift!) + **MCP 2026-07-28** stateless Streamable HTTP + OAuth 2.1 (RFC 8707/9728) + strict `Origin` check + mandatory **URL Mode Elicitation** for secrets/auth |
 | **T9** | Audit Chain Race / Tampering | Serialized `audit_chain_head (FOR UPDATE)` trigger + append-only trigger + periodic `verify_audit_chain()` |
-| **T10** | Runaway Loops / Infinite Debate | Hard wall-time/token/tool budgets + stagnation detector + `max_debate_rounds = 2` + Global Kill Switch |
+| **T10** | Runaway Loops / Multi-Agent Collapse (MAST) | Hard wall-time/token/tool budgets + `MastRuntimeGuard` action-hash repetition breaker + externalized verification + `max_debate_rounds = 2` + Global Kill Switch |
+| **T11** | Container Escape in Autonomous Sandbox | 3-tier Proxmox isolation spectrum ([ADR-0022](../adr/0022-proxmox-sandbox-isolation-and-sleep-time-compute.md)): Nested-KVM **Firecracker/Kata microVMs** (dedicated guest kernel) → **gVisor (`runsc`)** → **Bubblewrap/Landlock** |

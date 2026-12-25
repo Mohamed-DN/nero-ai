@@ -9,8 +9,10 @@ from typing import Any
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 from nero_agents import AgentManifestLoader, AgentSpawner, ReflexRouter, SpawnConstraintError
+from nero_core.artifacts import ClaimCheckStore
 from nero_core.models import (
     AutonomyLevel,
+    McpToolPin,
     Mission,
     MissionBudget,
     MissionStatus,
@@ -91,6 +93,11 @@ class AuthorizeGoalRequest(BaseModel):
     initiative_policy: InitiativePolicy = InitiativePolicy.EXECUTE_AUTONOMOUS
 
 
+class ClaimCheckRequest(BaseModel):
+    payload_text: str
+    content_type: str = "text/plain; charset=utf-8"
+
+
 class TriggerDreamingRequest(BaseModel):
     trigger: DreamingTrigger = DreamingTrigger.MANUAL
     experiment_gains: list[float] = Field(default_factory=lambda: [0.02, 0.015])
@@ -102,6 +109,7 @@ class NeroRuntimeState:
     def __init__(self, repo_root: Path) -> None:
         self.repo_root = repo_root
         self.policy = PolicyEngine(global_autonomy_ceiling=AutonomyLevel.L4)
+        self.artifacts = ClaimCheckStore()
         self.memory = PermanentMemoryEngine(seed_rust_kb=True)
         self.world = WorldModel()
         self.goals = GoalManager()
@@ -207,8 +215,8 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
     state = NeroRuntimeState(root)
 
     app = FastAPI(
-        title="NERO AI v3 — Autonomous Intelligence OS Control Plane",
-        version="0.3.0",
+        title="NERO AI v3.1 — Autonomous Intelligence OS Control Plane",
+        version="0.3.1",
         description="Hybrid Rust + Python Personal Autonomous Agent OS & Mission Control API",
     )
     app.state.nero = state
@@ -357,6 +365,23 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
         )
         return [h.model_dump(mode="json") for h in hits]
 
+    @app.post("/api/v1/memory/ppr-search")
+    def ppr_search_memory(req: MemorySearchRequest) -> list[dict[str, Any]]:
+        hits = state.memory.multi_hop_ppr_search(
+            req.query,
+            allowed_scopes=req.allowed_scopes,
+            allow_private=req.allow_private,
+            limit=req.limit,
+        )
+        return [h.model_dump(mode="json") for h in hits]
+
+    @app.post("/api/v1/artifacts/claim-check", status_code=201)
+    def pack_claim_check(req: ClaimCheckRequest) -> dict[str, Any]:
+        packed = state.artifacts.pack_for_temporal(req.payload_text, content_type=req.content_type)
+        if isinstance(packed, str):
+            return {"offloaded": False, "size_bytes": len(packed.encode("utf-8"))}
+        return {"offloaded": True, "ref": packed.model_dump(mode="json")}
+
     # --- Agents, Reflex & Dynamic Spawner ---
     @app.get("/api/v1/agents")
     def list_agents() -> dict[str, Any]:
@@ -445,6 +470,15 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
         if not state.policy.revoke_grant(grant_id):
             raise HTTPException(status_code=404, detail="Grant not found")
         return {"revoked": grant_id}
+
+    @app.get("/api/v1/governance/mcp-pins")
+    def list_mcp_pins() -> list[dict[str, Any]]:
+        return [p.model_dump(mode="json") for p in state.policy.list_mcp_pins()]
+
+    @app.post("/api/v1/governance/mcp-pins", status_code=201)
+    def pin_mcp_tool(pin: McpToolPin) -> dict[str, Any]:
+        state.policy.pin_mcp_tool(pin)
+        return pin.model_dump(mode="json")
 
     @app.put("/api/v1/governance/autonomy")
     def set_autonomy(req: AutonomyUpdateRequest) -> dict[str, Any]:

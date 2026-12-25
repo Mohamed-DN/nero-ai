@@ -3,6 +3,8 @@ Metacognition Calibrator & Real Pre-Flight Simulation Engine (ADR-0013 & ADR-001
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -281,4 +283,68 @@ class SimulationEngine:
             impacted_nodes=impacted,
             safe_to_proceed_directly=safe,
             notes=notes,
+        )
+
+
+class MastCheckResult(BaseModel):
+    allowed: bool
+    reason: str
+    repetition_count: int = 0
+
+
+class MastRuntimeGuard:
+    """UC Berkeley MAST Failure Countermeasures (ADR-0021):
+    - Single-Agent-First heuristic (prevents unnecessary multi-agent coordination tax).
+    - Action-hash repetition breaker (halts Step Repetition loops at >= 3 identical calls).
+    - Deterministic external verification gate (blocks LLM self-grading premature completion).
+    """
+
+    def __init__(self, max_identical_repeats: int = 3) -> None:
+        self.max_identical_repeats = max_identical_repeats
+        self._action_counts: dict[str, dict[str, int]] = {}
+
+    @staticmethod
+    def should_spawn_subagent(
+        *,
+        requires_distinct_toolset: bool,
+        requires_isolation_boundary: bool,
+        parallel_independent_branches: int = 1,
+    ) -> MastCheckResult:
+        """Enforces Single-Agent-First scaling law unless multi-agent brings measurable structural value."""
+        if requires_distinct_toolset or requires_isolation_boundary or parallel_independent_branches >= 2:
+            return MastCheckResult(allowed=True, reason="multi_agent_justified")
+        return MastCheckResult(
+            allowed=False,
+            reason="single_agent_first_no_coordination_tax",
+        )
+
+    def record_action(self, run_id: str, tool_name: str, args: dict[str, Any]) -> MastCheckResult:
+        canonical = json.dumps({"tool": tool_name, "args": args}, sort_keys=True, default=str)
+        sig = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+        counts = self._action_counts.setdefault(run_id, {})
+        counts[sig] = counts.get(sig, 0) + 1
+        if counts[sig] >= self.max_identical_repeats:
+            return MastCheckResult(
+                allowed=False,
+                reason="mast_step_repetition_detected",
+                repetition_count=counts[sig],
+            )
+        return MastCheckResult(
+            allowed=True,
+            reason="action_progressed",
+            repetition_count=counts[sig],
+        )
+
+    @staticmethod
+    def verify_completion(
+        *,
+        external_verifier_passed: bool,
+        verification_artifact: str | None,
+    ) -> MastCheckResult:
+        """Prevents MAST Category C (Self-Grading / Premature Termination) by demanding external proof."""
+        if external_verifier_passed and verification_artifact and verification_artifact.strip():
+            return MastCheckResult(allowed=True, reason="externally_verified_complete")
+        return MastCheckResult(
+            allowed=False,
+            reason="mast_external_verification_required",
         )

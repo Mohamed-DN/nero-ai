@@ -1,5 +1,19 @@
-"""Model-independent Zero-Trust Policy Evaluator, Persistent Grants & Audit Chain."""
+"""Model-independent Zero-Trust Policy Evaluator, CaMeL Capability Flow & MCP Pinning."""
 
-from .engine import AuditVerification, PolicyEngine
+from .camel import (
+    CapabilityValue,
+    CapabilityViolationError,
+    ControlFlowGuard,
+    DataProvenance,
+)
+from .engine import AuditVerification, PolicyEngine, compute_mcp_descriptor_sha256
 
-__all__ = ["AuditVerification", "PolicyEngine"]
+__all__ = [
+    "AuditVerification",
+    "CapabilityValue",
+    "CapabilityViolationError",
+    "ControlFlowGuard",
+    "DataProvenance",
+    "PolicyEngine",
+    "compute_mcp_descriptor_sha256",
+]

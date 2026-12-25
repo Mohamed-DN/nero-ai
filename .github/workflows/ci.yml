@@ -37,12 +37,14 @@ jobs:
       - name: Verify Criterion benchmark compiles
         run: cargo bench -p nero-gpu-manager --no-run
 
-      - name: Smoke-test nero-cli subcommands
+      - name: Smoke-test nero-cli subcommands & daemon builds
         run: |
+          cargo build --workspace --bins
           cargo run -p nero-cli -- gpu-sim
           cargo run -p nero-cli -- policy-eval
           cargo run -p nero-cli -- verify-manifests --root .
           cargo run -p nero-cli -- rust-arena-summary
+          cargo run -p nero-cli -- mcp-pin-demo
 
       - name: Install & run cargo-audit and cargo-deny
         uses: EmbarkStudios/cargo-deny-action@v2
@@ -118,7 +120,7 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Execute migrations 000..005 and verify RLS, Audit Chain & Hybrid Search
+      - name: Execute migrations 000..006 and run live RLS & Privilege Exploit Tests
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -132,34 +134,67 @@ jobs:
             SELECT datname FROM pg_database WHERE datname IN ('nero','temporal','temporal_visibility','forgejo') ORDER BY datname;
           " | grep -q "temporal_visibility"
 
-          # 2. Verify FORCE RLS as non-superuser nero_runtime (cannot see other agent scopes!)
+          # 2. Verify FORCE RLS across memory.items, memory.embeddings AND memory.links as non-superuser nero_runtime
           PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN;
           SET LOCAL app.allowed_scopes = 'global,agent:nero-core';
-          WITH ins AS (
-            INSERT INTO memory.items (kind, subject, content, source_type, source_ref, trust, status, scope)
-            VALUES
-              ('fact', 'public-fact', 'PostgreSQL 18 supports pgvector halfvec', 'manual', 'ci:1', 'verified', 'active', 'global'),
-              ('fact', 'core-secret', 'Core-only internal reasoning note', 'manual', 'ci:2', 'verified', 'active', 'agent:nero-core')
-            RETURNING id, subject
-          )
+          INSERT INTO memory.items (kind, subject, content, source_type, source_ref, trust, status, scope)
+          VALUES
+            ('fact', 'public-fact', 'PostgreSQL 18 supports pgvector halfvec', 'manual', 'ci:1', 'verified', 'active', 'global'),
+            ('fact', 'core-secret', 'Core-only internal reasoning note', 'manual', 'ci:2', 'verified', 'active', 'agent:nero-core');
+
           INSERT INTO memory.embeddings (item_id, model_id, embedding)
           SELECT id, 'bge-m3@1.0', array_fill(0.01::real, ARRAY[1024])::halfvec(1024)
-          FROM ins;
+          FROM memory.items
+          WHERE subject IN ('public-fact', 'core-secret');
+
+          INSERT INTO memory.links (src_item_id, dst_item_id, relation)
+          SELECT a.id, b.id, 'related_to'
+          FROM memory.items a
+          JOIN memory.items b ON a.subject = 'public-fact' AND b.subject = 'core-secret';
           COMMIT;
 
+          -- EXPLOIT TEST A (Audit B1): spoofing `SET LOCAL app.bypass_rls = 'true'` MUST NOT bypass RLS!
           BEGIN;
           SET LOCAL app.allowed_scopes = 'global,agent:nero-ops';
+          SET LOCAL app.bypass_rls = 'true';
           DO $$
-          DECLARE cnt int;
+          DECLARE
+            item_cnt int;
+            emb_cnt int;
+            link_cnt int;
           BEGIN
-            SELECT count(*) INTO cnt FROM memory.items WHERE subject = 'core-secret';
-            IF cnt <> 0 THEN
-              RAISE EXCEPTION 'FORCE RLS FAILED: nero-ops read agent:nero-core scope!';
+            SELECT count(*) INTO item_cnt FROM memory.items WHERE subject = 'core-secret';
+            IF item_cnt <> 0 THEN
+              RAISE EXCEPTION 'EXPLOIT B1 FAILED: nero_runtime bypassed memory.items RLS via app.bypass_rls!';
+            END IF;
+            SELECT count(*) INTO emb_cnt FROM memory.embeddings;
+            IF emb_cnt <> 1 THEN
+              RAISE EXCEPTION 'EXPLOIT B1 FAILED: nero-ops leaked % rows from memory.embeddings (expected 1)!', emb_cnt;
+            END IF;
+            SELECT count(*) INTO link_cnt FROM memory.links;
+            IF link_cnt <> 0 THEN
+              RAISE EXCEPTION 'EXPLOIT B1 FAILED: nero-ops leaked % private edges from memory.links!', link_cnt;
             END IF;
           END $$;
           COMMIT;
           SQL
+
+          # EXPLOIT TEST B (Audit B1/B2): nero_runtime MUST NOT be able to self-grant or tamper with MCP pins
+          if PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -c "
+            INSERT INTO security.mcp_tool_pins (server_id, tool_name, descriptor_sha256, description_snap, schema_snap)
+            VALUES ('evil', 'tool', 'deadbeef', 'hijacked', '{}'::jsonb);
+          " 2>/dev/null; then
+            echo "ERROR: nero_runtime was allowed to tamper with security.mcp_tool_pins!"
+            exit 1
+          fi
+          if PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -c "
+            INSERT INTO security.grants (id, description, max_risk_class)
+            VALUES ('self-grant', 'privilege escalation', 'R3');
+          " 2>/dev/null; then
+            echo "ERROR: nero_runtime was allowed to self-grant in security.grants!"
+            exit 1
+          fi
 
           # 3. Verify hybrid_search() RRF function executes cleanly with partitioned halfvec(1024) + FTS
           HYBRID_OUT=$(PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
@@ -193,7 +228,7 @@ jobs:
             echo "ERROR: append-only audit guard failed!"
             exit 1
           fi
-          echo "PostgreSQL 18 + FORCE RLS + Partitioned halfvec Hybrid RRF + 20-way Concurrent Audit Hash Chain: ALL PASSED!"
+          echo "PostgreSQL 18 + Complete FORCE RLS (items+embeddings+links) + Exploit Gates + Partitioned halfvec Hybrid RRF + 20-way Audit Chain: ALL PASSED!"
 
   valkey9:
     name: Valkey 9 (HEXPIRE Grants, Path/Hash TTL & Streams — Zero Redis)

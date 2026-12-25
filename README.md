@@ -36,15 +36,15 @@ We never claim unimplemented components as finished. Here is the exact status of
 
 | Layer | Status in this Repository | Verification Method |
 |---|---|---|
-| **v2 Deep Audit & Dec 2026 Research** | Complete ([Audit](docs/audit-v2.md), [SOTA](docs/research-sota-2026.md), [Rust LLMs](docs/rust-llm-and-hybrid-research.md)) | Verified against Dec 2026 primary sources |
-| **13 Architecture Blueprints & 19 ADRs** | Complete ([Architecture](docs/architecture/01-system-overview.md), [ADRs](docs/adr/README.md)) | Cross-linked & reviewed |
-| **Rust Workspace (`crates/`)** | **Implemented** (`nero-contracts`, `nero-gpu-manager`, `nero-tool-gateway`, `nero-cli`; zero advisories via `jiff`) | `cargo fmt`, `clippy -D warnings`, `cargo test`, `proptest`, `audit`, `deny`, `bench --no-run` in CI |
-| **NERO Rust Arena (`evaluations/rust/`)** | **Implemented** (executable benchmark crate + 4 non-trivial Rust tasks + scoring rubric) | Compiled & tested with `cargo test` in CI |
-| **Python 3.13 Packages (`packages/`)** | **Implemented** (`nero_core`, `nero_policy`, `nero_memory` + HippoRAG 2 PPR, `nero_context`, `nero_world`, `nero_agents`, `nero_evolution` + AZR self-play) | `pytest` + `ruff` locally & in CI |
-| **FastAPI Control Plane & Mission Control UI** | **Implemented** (`apps/api/`) with live REST/SSE controls & interactive dashboard | End-to-end API & HTML tests via `httpx` + `pytest` |
-| **PostgreSQL 18 Migrations (`000`–`005`)** | **Implemented** (non-superuser `nero_runtime`, `FORCE RLS`, concurrency-safe hash chain, partitioned `halfvec`) | Executed & tested against real **PostgreSQL 18 + `pgvector`** container in CI |
+| **v2 & v3.0 Deep Audits + Dec 2026 Research** | Complete ([v2 Audit](docs/audit-v2.md), [v3.1 Deep Audit](docs/audit-v3-deep.md), [SOTA](docs/research-sota-2026.md), [Rust LLMs](docs/rust-llm-and-hybrid-research.md)) | Verified against Dec 2026 primary sources & live exploit CI tests |
+| **13 Architecture Blueprints & 22 ADRs** | Complete ([Architecture](docs/architecture/01-system-overview.md), [ADRs](docs/adr/README.md)) | Cross-linked & reviewed |
+| **Rust Workspace (`crates/`)** | **Implemented** (`nero-contracts`, `nero-gpu-manager` + `nero-gpu-managerd` TTL/Queue daemon, `nero-tool-gateway` + `nero-tool-gatewayd` MCP Pinning daemon, `nero-cli`; zero advisories via `jiff`) | `cargo fmt`, `clippy -D warnings`, `cargo test`, `proptest`, `audit`, `deny`, `bench --no-run` in CI |
+| **NERO Rust Arena (`evaluations/rust/`)** | **Implemented** (executable benchmark crate + 5 non-trivial Rust tasks + Rust Anti-Cheat diff gate + scoring rubric) | Compiled & tested with `cargo test` in CI |
+| **Python 3.13 Packages (`packages/`)** | **Implemented** (`nero_core` + Temporal Claim-Check, `nero_policy` + CaMeL Capability Flow & MCP Pinning, `nero_memory` + HippoRAG 2 PPR, `nero_context`, `nero_world`, `nero_agents` + MAST Guard, `nero_evolution` + AZR self-play) | `pytest` + `ruff` locally & in CI |
+| **FastAPI Control Plane & Mission Control UI** | **Implemented** (`apps/api/`) with live REST/SSE controls, PPR search, MCP Pinning & interactive dashboard | End-to-end API & HTML tests via `httpx` + `pytest` |
+| **PostgreSQL 18 Migrations (`000`–`006`)** | **Implemented** (non-superuser `nero_runtime`, **`FORCE RLS` on `items`+`embeddings`+`links` with zero spoofable bypass GUC**, concurrency-safe hash chain, partitioned `halfvec`, `security.mcp_tool_pins`, `execution.artifact_blobs`) | Executed & exploit-tested against real **PostgreSQL 18 + `pgvector`** container in CI |
 | **Valkey 9 + Valkey GLIDE Hot State** | **Standardized 100% over Redis** ([ADR-0019](docs/adr/0019-valkey-9-and-glide-over-redis.md), Phase 2 Compose) | Executed & tested against real **`valkey/valkey:9-alpine`** (`HEXPIRE` + Streams) in CI |
-| **OPA Governance Policies (`policies/`)** | **Implemented** (`tools.rego` + 12 unit tests — uncensored-capable, persistent grants, sandbox autonomy) | Executed on real **OPA v1.23.3** (`opa test -v`) in CI |
+| **OPA Governance Policies (`policies/`)** | **Implemented** (`tools.rego` + 16 unit tests — 1:1 parity on wildcards, autonomy ceiling, MCP rug-pull pinning, URL-mode elicitation & sandbox autonomy) | Executed on real **OPA v1.23.3** (`opa test -v`) in CI |
 | **Hardware Live Benchmarks & Proxmox Deploy** | Blueprint & configs ready ([Roadmap](docs/roadmap.md)) | Pending execution on physical Proxmox + RTX 5070 Ti 16 GB |
 
 ---
@@ -227,19 +227,19 @@ nero-ai/
 ├── apps/api/                          # FastAPI Control Plane + Mission Control Web Dashboard + SSE
 ├── agents/                            # JSON Schema + 8 declarative v3 agent manifests (including rust-engineer & reflex)
 ├── skills/                            # JSON Schema + versioned skills (postgres-health-check, rust-expert, rust-debugger)
-├── database/migrations/               # PostgreSQL 18 migrations 000..005 (tested in real PG18 CI!)
-├── policies/                          # OPA Rego v1 policies + 12 unit tests (tested on OPA v1.23.3 in CI!)
+├── database/migrations/               # PostgreSQL 18 migrations 000..006 (exploit-tested in real PG18 CI!)
+├── policies/                          # OPA Rego v1 policies + 16 unit tests (tested on OPA v1.23.3 in CI!)
 ├── configs/                           # Basalt v2 + STQ/DFlash, model profiles, .env template
 ├── infrastructure/                    # Fixed Docker Compose Phase 1/2 + Proxmox VLAN topology
 ├── tests/                             # Full Python pytest suite (unit + integration + API + anti-cheat)
-└── docs/                              # Audit v2, Dec 2026 Research, 13 Architecture Docs, 19 ADRs, Runbooks, Roadmap
+└── docs/                              # v2 & v3.1 Audits, Dec 2026 Research, 13 Architecture Docs, 22 ADRs, Runbooks, Roadmap
 ```
 
 ---
 
 ## Documentation Index
 
-- **Audits & Research:** [v2 Complete Audit](docs/audit-v2.md) · [Dec 2026 AI SOTA Research](docs/research-sota-2026.md) · [Rust LLMs & Hybrid Research](docs/rust-llm-and-hybrid-research.md) · [Incremental Roadmap](docs/roadmap.md)
+- **Audits & Research:** [v2 Complete Audit](docs/audit-v2.md) · [v3.1 Deep Forensic Audit](docs/audit-v3-deep.md) · [Dec 2026 AI SOTA Research](docs/research-sota-2026.md) · [Rust LLMs & Hybrid Research](docs/rust-llm-and-hybrid-research.md) · [Incremental Roadmap](docs/roadmap.md)
 - **Architecture Blueprints (01–13):**
   - [01 — Master System Overview](docs/architecture/01-system-overview.md)
   - [02 — 15-Component Cognitive Architecture](docs/architecture/02-cognitive-architecture.md)
@@ -254,4 +254,4 @@ nero-ai/
   - [11 — Mission Control API & Dashboard](docs/architecture/11-mission-control.md)
   - [12 — Operations & PostgreSQL 18 DBA Playbook](docs/architecture/12-operations-and-dba-playbook.md)
   - [13 — Rust + Python Hybrid Architecture & Interoperability](docs/architecture/13-rust-python-hybrid-architecture.md)
-- **Decisions & Operations:** [ADR Index (0001–0019)](docs/adr/README.md) · [Emergency Kill Switch Runbook](docs/runbooks/emergency-kill-switch.md) · [Disaster Recovery Drill Runbook](docs/runbooks/disaster-recovery-drill.md)
+- **Decisions & Operations:** [ADR Index (0001–0022)](docs/adr/README.md) · [Emergency Kill Switch Runbook](docs/runbooks/emergency-kill-switch.md) · [Disaster Recovery Drill Runbook](docs/runbooks/disaster-recovery-drill.md)

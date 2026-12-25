@@ -1,5 +1,6 @@
-"""Core typed domain contracts for NERO AI v3 (Pydantic v2, 1:1 with Rust nero-contracts)."""
+"""Core typed domain contracts & Temporal Claim-Check Store for NERO AI v3.1."""
 
+from .artifacts import ArtifactIntegrityError, ArtifactRef, ClaimCheckStore
 from .models import (
     A2AAgentCard,
     AlignmentVariant,
@@ -7,6 +8,8 @@ from .models import (
     AutonomyLevel,
     GpuPriority,
     InferenceEngine,
+    McpElicitationMode,
+    McpToolPin,
     Mission,
     MissionBudget,
     MissionStatus,
@@ -20,10 +23,15 @@ from .models import (
 __all__ = [
     "A2AAgentCard",
     "AlignmentVariant",
+    "ArtifactIntegrityError",
+    "ArtifactRef",
     "AuditEntry",
     "AutonomyLevel",
+    "ClaimCheckStore",
     "GpuPriority",
     "InferenceEngine",
+    "McpElicitationMode",
+    "McpToolPin",
     "Mission",
     "MissionBudget",
     "MissionStatus",

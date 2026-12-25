@@ -227,3 +227,54 @@ test_corporate_airgap_enforced if {
 	tools.decision == "deny" with input as inp
 	tools.reason == "corporate_isolation_violation" with input as inp
 }
+
+# 13. v3.1 Parity: prefix wildcards in agent allowed_tools & grant projects work identically to Rust/Python
+test_prefix_wildcard_matching_parity if {
+	inp := object.union(base_input, {
+		"agent": object.union(base_input.agent, {"allowed_tools": ["sandbox.*"]}),
+		"grants": [object.union(default_grant, {"projects": ["personal-*"]})],
+		"target": {"project": "personal-rust-lab", "environment": "sandbox", "preauthorized": false, "classification": "personal"},
+		"action": {"tool_name": "sandbox.cargo_nextest", "risk_class": "R2", "egress": false},
+	})
+	tools.decision == "allow" with input as inp
+}
+
+# 14. v3.1 Parity: global autonomy ceiling clamps agent autonomy
+test_global_autonomy_ceiling_clamps_l4_to_l1 if {
+	inp := object.union(base_input, {
+		"system": {"kill_switch": false, "autonomy_ceiling": "L1"},
+		"agent": object.union(base_input.agent, {"autonomy": "L4"}),
+		"action": {"tool_name": "sandbox.install_deps", "risk_class": "R2", "egress": false},
+	})
+	tools.decision == "deny" with input as inp
+}
+
+# 15. ADR-0020: MCP Tool Poisoning / Rug-Pull SHA-256 hash mismatch fails closed
+test_mcp_rug_pull_descriptor_hash_mismatch_denied if {
+	inp := object.union(base_input, {
+		"action": {
+			"tool_name": "sandbox.exec",
+			"risk_class": "R2",
+			"egress": false,
+			"mcp_pinned_sha256": "aaaa1111",
+			"mcp_descriptor_sha256": "bbbb2222",
+		},
+	})
+	tools.decision == "deny" with input as inp
+	tools.reason == "mcp_tool_rug_pull_hash_mismatch" with input as inp
+}
+
+# 16. MCP 2026-07-28: Form Mode elicitation requesting secrets is forbidden (must use URL Mode)
+test_mcp_form_elicitation_secret_forbidden if {
+	inp := object.union(base_input, {
+		"action": {
+			"tool_name": "sandbox.exec",
+			"risk_class": "R2",
+			"egress": false,
+			"elicitation_mode": "form",
+			"elicitation_requests_secret": true,
+		},
+	})
+	tools.decision == "deny" with input as inp
+	tools.reason == "mcp_form_elicitation_secret_forbidden" with input as inp
+}

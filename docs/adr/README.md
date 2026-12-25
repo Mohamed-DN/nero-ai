@@ -23,3 +23,6 @@ Every major architectural decision in **NERO AI v3** is documented below with co
 | [ADR-0017](0017-hybrid-rust-python-architecture-and-interop.md) | Pragmatic Hybrid Rust + Python Architecture & HTTP/UDS-First Interoperability | **New in v3** |
 | [ADR-0018](0018-rust-toolchain-anti-cheat-loop-and-rust-arena.md) | Autonomous Rust Development Loop, Anti-Cheat Enforcement & NERO Rust Arena | **New in v3** |
 | [ADR-0019](0019-valkey-9-and-glide-over-redis.md) | Standardize on Valkey 9 & Valkey GLIDE (Rust Core) Over Redis | **New in v3** |
+| [ADR-0020](0020-camel-capabilities-and-mcp-schema-pinning.md) | CaMeL Capability Flow Separation & MCP Cryptographic Tool Schema Pinning | **New in v3.1** |
+| [ADR-0021](0021-temporal-claim-check-and-mast-guards.md) | Temporal Claim-Check Pattern, Activity Heartbeats & MAST Multi-Agent Guards | **New in v3.1** |
+| [ADR-0022](0022-proxmox-sandbox-isolation-and-sleep-time-compute.md) | Proxmox Multi-Tier Sandbox Isolation Spectrum & Letta Sleep-Time Compute | **New in v3.1** |

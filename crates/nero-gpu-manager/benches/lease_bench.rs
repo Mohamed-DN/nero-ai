@@ -33,6 +33,7 @@ fn bench_resident_lease_acquisition(c: &mut Criterion) {
                     model_id: "qwen4-35b-a3b-uncensored-stq-16gb".to_string(),
                     priority: GpuPriority::P1InteractiveChat,
                     prefix_key: Some("core-prefix".to_string()),
+                    ttl_secs: Some(60),
                 })
                 .await
                 .expect("lease");

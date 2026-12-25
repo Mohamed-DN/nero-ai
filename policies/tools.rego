@@ -3,13 +3,14 @@ package nero.tools
 import rego.v1
 
 # =============================================================================
-# NERO AI v3 — Model-Independent Tool & Autonomy Policy (PDP)
+# NERO AI v3.1 — Model-Independent Tool, MCP Pinning & Autonomy Policy (PDP)
 #
-# Core design:
+# Full 1:1 parity with Rust `nero-tool-gateway` and Python `nero_policy`:
 #   - Full support for stock, uncensored, abliterated, unbound, and LoRA models
 #     (zero model-censorship checks; safety is 100% action/consequence-based).
-#   - Maximum technically sustainable autonomy via Persistent Granular Grants
-#     and unrestricted experimentation inside isolated sandboxes/labs.
+#   - Prefix wildcard matching (`sandbox.*`, `personal-*`) + global autonomy ceiling.
+#   - MCP Tool Poisoning / Rug-Pull SHA-256 Descriptor Pinning (OWASP ASI02/ASI04).
+#   - MCP 2026-07-28 Elicitation guard (bans Form Mode for secrets/auth -> URL Mode).
 #   - Fail-closed hard invariants: Kill Switch, R5 Governance Admin-Only,
 #     Lethal Trifecta, Corporate Air-Gap, Budget Enforcement, Voice-Only R4 guard.
 # =============================================================================
@@ -26,6 +27,20 @@ risk_rank := {
 	"R4": 4,
 	"R5": 5,
 }
+
+autonomy_rank := {
+	"L0": 0,
+	"L1": 1,
+	"L2": 2,
+	"L3": 3,
+	"L4": 4,
+}
+
+default_ceiling := "L4"
+
+system_ceiling_rank := autonomy_rank[object.get(input.system, "autonomy_ceiling", default_ceiling)]
+
+effective_autonomy_rank := min([autonomy_rank[input.agent.autonomy], system_ceiling_rank])
 
 # -----------------------------------------------------------------------------
 # Hard Invariants (never overridden by grants or model choice)
@@ -71,36 +86,75 @@ spawn_violation if {
 	input.action.child_exceeds_parent_privileges == true
 }
 
+# 7. MCP Tool Poisoning / Rug-Pull Defense (ADR-0020 / OWASP ASI02 & ASI04)
+mcp_rug_pull_blocked if {
+	pinned := object.get(input.action, "mcp_pinned_sha256", "")
+	pinned != ""
+	actual := object.get(input.action, "mcp_descriptor_sha256", "")
+	actual != pinned
+}
+
+# 8. MCP 2026-07-28 Elicitation Security: Form Mode forbidden for secrets/credentials/auth
+mcp_form_secret_blocked if {
+	object.get(input.action, "elicitation_mode", "") == "form"
+	object.get(input.action, "elicitation_requests_secret", false) == true
+}
+
 hard_denied if { kill_switch_blocked }
 hard_denied if { governance_blocked }
 hard_denied if { lethal_trifecta_blocked }
 hard_denied if { budget_blocked }
 hard_denied if { corporate_blocked }
 hard_denied if { spawn_violation }
+hard_denied if { mcp_rug_pull_blocked }
+hard_denied if { mcp_form_secret_blocked }
 
 # -----------------------------------------------------------------------------
-# Helpers: Agent Allowlist & Persistent Granular Grants (ADR-0014)
+# Helpers: Prefix-Wildcard Matching, Agent Allowlist & Persistent Grants
 # -----------------------------------------------------------------------------
 
-tool_allowed_for_agent if {
-	"*" in input.agent.allowed_tools
+matches_single_pattern(value, pattern) if {
+	pattern == "*"
 }
 
-tool_allowed_for_agent if {
-	input.action.tool_name in input.agent.allowed_tools
+matches_single_pattern(value, pattern) if {
+	pattern == value
+}
+
+matches_single_pattern(value, pattern) if {
+	endswith(pattern, "*")
+	prefix := trim_suffix(pattern, "*")
+	startswith(value, prefix)
 }
 
 matches_pattern(value, patterns) if {
-	"*" in patterns
+	some p in patterns
+	matches_single_pattern(value, p)
 }
 
-matches_pattern(value, patterns) if {
-	value in patterns
+tool_allowed_for_agent if {
+	matches_pattern(input.action.tool_name, input.agent.allowed_tools)
+}
+
+grant_not_expired(g) if {
+	not g.expires_at_ns
+}
+
+grant_not_expired(g) if {
+	now_ns := object.get(input.system, "now_ns", 0)
+	now_ns == 0
+}
+
+grant_not_expired(g) if {
+	now_ns := object.get(input.system, "now_ns", 0)
+	now_ns > 0
+	g.expires_at_ns > now_ns
 }
 
 matching_grant contains g if {
 	some g in input.grants
 	g.active == true
+	grant_not_expired(g)
 	matches_pattern(input.target.project, g.projects)
 	matches_pattern(input.target.environment, g.environments)
 	matches_pattern(input.agent.name, g.agents)
@@ -137,21 +191,21 @@ decision := "allow" if {
 	input.action.risk_class == "R0"
 }
 
-# R1: external / web / infrastructure read-only (L1+)
+# R1: external / web / infrastructure read-only (effective L1+)
 decision := "allow" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R1"
-	input.agent.autonomy in {"L1", "L2", "L3", "L4"}
+	effective_autonomy_rank >= 1
 }
 
-# R2: full autonomous experimentation inside sandbox/lab OR grant-covered dev workspace (L2+)
+# R2: full autonomous experimentation inside sandbox/lab OR grant-covered dev workspace
 decision := "allow" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R2"
 	is_isolated_workspace
-	input.agent.autonomy in {"L2", "L3", "L4"}
+	effective_autonomy_rank >= 2
 }
 
 decision := "allow" if {
@@ -160,11 +214,11 @@ decision := "allow" if {
 	input.action.risk_class == "R2"
 	not is_isolated_workspace
 	has_active_grant
-	input.agent.autonomy in {"L3", "L4"}
+	effective_autonomy_rank >= 3
 }
 
 # R3: reversible real-world / project actions
-# 3a. Untainted + (preauthorized OR active persistent grant) at L3/L4 -> autonomous ALLOW
+# 3a. Untainted + (preauthorized OR active persistent grant) at effective L3/L4 -> autonomous ALLOW
 decision := "allow" if {
 	not hard_denied
 	tool_allowed_for_agent
@@ -172,7 +226,7 @@ decision := "allow" if {
 	input.action.tool_name != "evolution.auto_deploy"
 	input.action.tool_name != "agent.spawn"
 	input.run.tainted == false
-	input.agent.autonomy in {"L3", "L4"}
+	effective_autonomy_rank >= 3
 	r3_authorized
 }
 
@@ -185,7 +239,7 @@ decision := "allow" if {
 	tool_allowed_for_agent
 	input.action.risk_class == "R3"
 	input.action.tool_name == "agent.spawn"
-	input.agent.autonomy in {"L2", "L3", "L4"}
+	effective_autonomy_rank >= 2
 	has_spawn_grant
 }
 
@@ -200,7 +254,7 @@ decision := "allow" if {
 	input.action.eval_passed == true
 	input.action.guardian_passed == true
 	has_auto_deploy_grant
-	input.agent.autonomy in {"L3", "L4"}
+	effective_autonomy_rank >= 3
 }
 
 # 3d. R3 fallback to human approval (tainted run, L2 without grant, or non-preauthorized target)
@@ -210,13 +264,13 @@ decision := "require_approval" if {
 	input.action.risk_class == "R3"
 	input.action.tool_name != "evolution.auto_deploy"
 	input.action.tool_name != "agent.spawn"
-	input.agent.autonomy in {"L2", "L3", "L4"}
+	effective_autonomy_rank >= 2
 	not r3_auto_eligible
 }
 
 r3_auto_eligible if {
 	input.run.tainted == false
-	input.agent.autonomy in {"L3", "L4"}
+	effective_autonomy_rank >= 3
 	r3_authorized
 }
 
@@ -226,7 +280,7 @@ decision := "require_approval" if {
 	tool_allowed_for_agent
 	input.action.risk_class == "R3"
 	input.action.tool_name == "evolution.auto_deploy"
-	input.agent.autonomy in {"L3", "L4"}
+	effective_autonomy_rank >= 3
 	not r3_auto_deploy_eligible
 }
 
@@ -243,7 +297,7 @@ decision := "require_approval" if {
 	not hard_denied
 	tool_allowed_for_agent
 	input.action.risk_class == "R4"
-	input.agent.autonomy in {"L3", "L4"}
+	effective_autonomy_rank >= 3
 	input.channel != "voice_only"
 }
 
@@ -256,6 +310,8 @@ else := "lethal_trifecta_blocked" if { lethal_trifecta_blocked }
 else := "run_budget_exceeded" if { budget_blocked }
 else := "corporate_isolation_violation" if { corporate_blocked }
 else := "dynamic_spawn_invariant_violation" if { spawn_violation }
+else := "mcp_tool_rug_pull_hash_mismatch" if { mcp_rug_pull_blocked }
+else := "mcp_form_elicitation_secret_forbidden" if { mcp_form_secret_blocked }
 else := "tool_not_in_agent_allowlist" if { not tool_allowed_for_agent }
 else := "voice_only_r4_forbidden" if {
 	input.action.risk_class == "R4"

@@ -72,6 +72,21 @@ class PolicyDecisionKind(StrEnum):
     REQUIRE_APPROVAL = "require_approval"
 
 
+class McpElicitationMode(StrEnum):
+    FORM = "form"
+    URL = "url"
+
+
+class McpToolPin(BaseModel):
+    """Cryptographic SHA-256 baseline pin for an approved MCP tool descriptor (ADR-0020)."""
+
+    server_id: str
+    tool_name: str
+    descriptor_sha256: str
+    approved_by: str = "admin"
+    pinned_at: datetime = Field(default_factory=utc_now)
+
+
 class MissionStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
@@ -129,6 +144,10 @@ class ToolCallRequest(BaseModel):
     guardian_passed: bool = False
     spawn_depth: int | None = None
     child_exceeds_parent_privileges: bool = False
+    mcp_server_id: str | None = None
+    mcp_descriptor_sha256: str | None = None
+    elicitation_mode: McpElicitationMode | None = None
+    elicitation_requests_secret: bool = False
     payload_sha256: str = ""
 
 

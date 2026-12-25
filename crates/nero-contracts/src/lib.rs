@@ -63,6 +63,24 @@ pub enum InferenceEngine {
     Vllm,
 }
 
+/// MCP 2026-07-28 Elicitation modes (ADR-0012 & ADR-0020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum McpElicitationMode {
+    Form,
+    Url,
+}
+
+/// Cryptographic SHA-256 baseline pin for an approved MCP tool descriptor (ADR-0020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpToolPin {
+    pub server_id: String,
+    pub tool_name: String,
+    pub descriptor_sha256: String,
+    pub approved_by: String,
+    pub pinned_at: Timestamp,
+}
+
 /// Priority levels for GPU lease arbitration (lower numeric value = higher priority).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum GpuPriority {
@@ -160,6 +178,14 @@ pub struct ToolCallRequest {
     pub guardian_passed: bool,
     pub spawn_depth: Option<u8>,
     pub child_exceeds_parent_privileges: bool,
+    #[serde(default)]
+    pub mcp_server_id: Option<String>,
+    #[serde(default)]
+    pub mcp_descriptor_sha256: Option<String>,
+    #[serde(default)]
+    pub elicitation_mode: Option<McpElicitationMode>,
+    #[serde(default)]
+    pub elicitation_requests_secret: bool,
     pub payload_sha256: String,
 }
 

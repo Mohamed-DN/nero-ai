@@ -10,6 +10,8 @@ from typing import Any
 from nero_core.models import (
     AuditEntry,
     AutonomyLevel,
+    McpElicitationMode,
+    McpToolPin,
     PersistentGrant,
     PolicyDecisionKind,
     PolicyEvaluation,
@@ -17,6 +19,17 @@ from nero_core.models import (
     ToolCallRequest,
     utc_now,
 )
+
+
+def compute_mcp_descriptor_sha256(
+    server_id: str,
+    tool_name: str,
+    description: str,
+    canonical_schema_json: str,
+) -> str:
+    """Computes canonical SHA-256 digest of an MCP tool descriptor (matches Rust nero-tool-gateway)."""
+    raw = f"{server_id}|{tool_name}|{description}|{canonical_schema_json}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 @dataclass
@@ -43,8 +56,24 @@ class PolicyEngine:
         self.kill_switch: bool = False
         self.global_autonomy_ceiling: AutonomyLevel = global_autonomy_ceiling
         self._grants: dict[str, PersistentGrant] = {}
+        self._mcp_pins: dict[str, McpToolPin] = {}
         self._idempotency: dict[str, dict[str, Any]] = {}
         self._audit: list[AuditEntry] = []
+
+    def pin_mcp_tool(self, pin: McpToolPin) -> None:
+        with self._lock:
+            self._mcp_pins[f"{pin.server_id}::{pin.tool_name}"] = pin
+
+    def list_mcp_pins(self) -> list[McpToolPin]:
+        with self._lock:
+            return list(self._mcp_pins.values())
+
+    def verify_mcp_pin(self, server_id: str, tool_name: str, actual_sha256: str | None) -> bool:
+        if not actual_sha256:
+            return False
+        with self._lock:
+            pin = self._mcp_pins.get(f"{server_id}::{tool_name}")
+            return pin is not None and pin.descriptor_sha256 == actual_sha256
 
     def set_kill_switch(self, enabled: bool) -> None:
         with self._lock:
@@ -113,6 +142,12 @@ class PolicyEngine:
             (req.spawn_depth or 1) > 2 or req.child_exceeds_parent_privileges
         ):
             return PolicyDecisionKind.DENY, "dynamic_spawn_invariant_violation", None
+        if req.mcp_server_id is not None and not self.verify_mcp_pin(
+            req.mcp_server_id, req.tool_name, req.mcp_descriptor_sha256
+        ):
+            return PolicyDecisionKind.DENY, "mcp_tool_rug_pull_hash_mismatch", None
+        if req.elicitation_mode == McpElicitationMode.FORM and req.elicitation_requests_secret:
+            return PolicyDecisionKind.DENY, "mcp_form_elicitation_secret_forbidden", None
 
         if not _matches_pattern(req.tool_name, req.allowed_tools):
             return PolicyDecisionKind.DENY, "tool_not_in_agent_allowlist", None
