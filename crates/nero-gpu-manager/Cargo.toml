@@ -7,7 +7,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-chrono = { workspace = true }
+jiff = { workspace = true }
 nero-contracts = { path = "../nero-contracts" }
 serde = { workspace = true }
 thiserror = { workspace = true }

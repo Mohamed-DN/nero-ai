@@ -31,6 +31,6 @@ Instead of harassing you with repetitive approval prompts, NERO uses **Persisten
 | **T5** | Governance Self-Modification | Separate `nero-governance` repo with zero agent write tokens + signed OPA bundles + `R5` hard-deny |
 | **T6** | Privilege Escalation via Spawning | Hard monotonicity invariant (`child_privileges ⊆ parent_privileges`) + `max_spawn_depth <= 2` enforced in both OPA and Rust/Python runtimes |
 | **T7** | Credential Theft | Zero static credentials in prompts/sandboxes; OpenBao dynamic short-TTL (5m) leases issued exclusively to `nero-tool-gateway` |
-| **T8** | MCP Two-Hop / DNS Rebinding | Streamable HTTP + OAuth 2.1 (RFC 8707 Resource Indicators + RFC 9728 Metadata) + strict `Origin` validation |
+| **T8** | MCP Two-Hop / Elicitation Phishing / DNS Rebinding | **MCP 2026-07-28** stateless Streamable HTTP + OAuth 2.1 (RFC 8707 Resource Indicators + RFC 9728 Metadata) + strict `Origin` validation + mandatory **URL Mode Elicitation** for secrets/auth (Form Mode banned for credentials) |
 | **T9** | Audit Chain Race / Tampering | Serialized `audit_chain_head (FOR UPDATE)` trigger + append-only trigger + periodic `verify_audit_chain()` |
 | **T10** | Runaway Loops / Infinite Debate | Hard wall-time/token/tool budgets + stagnation detector + `max_debate_rounds = 2` + Global Kill Switch |

@@ -2,7 +2,7 @@
 
 ## 1. 11-Stage Recursive Self-Improvement (RSI) Engine
 
-Grounded in **Darwin Gödel Machine (arXiv:2505.22954)**, **GEPA (ICLR 2026)**, **DSPy**, and **AlphaEvolve**, NERO AI v3 implements a closed, versioned, reversible 11-stage RSI loop (`packages/nero_evolution/rsi.py`):
+Grounded in **Darwin Gödel Machine (arXiv:2505.22954)**, **GEPA (ICLR 2026)**, **Absolute Zero Reasoner (AZR)**, **SEAL (MIT CSAIL, Phase 6+ Reflex LoRA)**, **DSPy**, and **AlphaEvolve**, NERO AI v3 implements a closed, versioned, reversible 11-stage RSI loop (`packages/nero_evolution/rsi.py`):
 
 ```mermaid
 flowchart LR
@@ -53,4 +53,4 @@ Every skill tracks live `usage_count`, `success_rate`, and `avg_latency_ms`; deg
 After every Rust mission, NERO persists structured reflective & procedural records:
 `initial_problem`, `strategy`, `compiler_errors (E0xxx)`, `logic_errors`, `attempted_fixes`, `final_solution`, `test_results`, `criterion_benchmarks`, `reusable_patterns`, `guardian_feedback`, and `lessons_learned`.
 
-Future Rust tasks query this knowledge base by `rustc` error code and semantic topic, and true learning is measured strictly on **unseen held-out Rust tasks** (never memorizing benchmarks).
+Future Rust tasks query this knowledge base by `rustc` error code and semantic topic, and true learning is measured strictly on **unseen held-out Rust tasks** (never memorizing benchmarks). During idle/nocturnal Dreaming, `SelfPlayChallengeGenerator` (**AZR pattern**) synthesizes fresh compiler-verifiable ownership/lifetime/Tokio drills directly from recurring `E0xxx` failures so `nero-rust-engineer` sharpens its procedural skill library with zero human labeling.

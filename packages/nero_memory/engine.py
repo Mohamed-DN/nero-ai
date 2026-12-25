@@ -418,6 +418,91 @@ class PermanentMemoryEngine:
         results.sort(key=lambda r: r.rrf_score, reverse=True)
         return results[:limit]
 
+    def add_link(self, src_item_id: str, dst_item_id: str, relation: str = "related_to") -> MemoryLink:
+        """Creates an explicit Zettelkasten / HippoRAG graph edge between two memories."""
+        if src_item_id == dst_item_id:
+            raise ValueError("Self-links are disallowed")
+        if src_item_id not in self._items or dst_item_id not in self._items:
+            raise KeyError("Both source and destination memories must exist")
+        link = MemoryLink(src_item_id=src_item_id, dst_item_id=dst_item_id, relation=relation)
+        self._links.append(link)
+        return link
+
+    def multi_hop_ppr_search(
+        self,
+        query: str,
+        *,
+        allowed_scopes: list[str] | None = None,
+        allow_private: bool = False,
+        limit: int = 10,
+        damping: float = 0.85,
+        iterations: int = 12,
+    ) -> list[MemorySearchResult]:
+        """HippoRAG 2-inspired Personalized PageRank (PPR) multi-hop retrieval over `memory.links`.
+
+        Combines seed Hybrid RRF scores with graph diffusion so indirect multi-hop facts
+        linked to seed hits surface accurately without hallucination.
+        """
+        scopes = set(allowed_scopes or ["global"])
+        seeds = self.hybrid_search(
+            query,
+            allowed_scopes=list(scopes),
+            allow_private=allow_private,
+            limit=limit,
+        )
+        if not seeds:
+            return []
+
+        eligible_ids = {
+            it.id
+            for it in self._items.values()
+            if it.deleted_at is None
+            and it.status == MemoryStatus.ACTIVE
+            and it.valid_to is None
+            and it.scope in scopes
+            and (it.sensitivity == "normal" or allow_private)
+        }
+        if not eligible_ids:
+            return []
+
+        # Build undirected adjacency over active links within eligible RLS scopes
+        adj: dict[str, list[str]] = {nid: [] for nid in eligible_ids}
+        for lnk in self._links:
+            if lnk.relation == "contradicts":
+                continue
+            if lnk.src_item_id in eligible_ids and lnk.dst_item_id in eligible_ids:
+                adj[lnk.src_item_id].append(lnk.dst_item_id)
+                adj[lnk.dst_item_id].append(lnk.src_item_id)
+
+        # Normalize seed teleportation vector
+        seed_total = sum(r.rrf_score for r in seeds) or 1.0
+        teleport: dict[str, float] = {r.item.id: r.rrf_score / seed_total for r in seeds}
+        scores: dict[str, float] = {nid: teleport.get(nid, 0.0) for nid in eligible_ids}
+
+        for _ in range(iterations):
+            next_scores = {nid: (1.0 - damping) * teleport.get(nid, 0.0) for nid in eligible_ids}
+            for nid, neighbors in adj.items():
+                if not neighbors:
+                    next_scores[nid] += damping * scores[nid]
+                else:
+                    share = damping * scores[nid] / len(neighbors)
+                    for nb in neighbors:
+                        next_scores[nb] += share
+            scores = next_scores
+
+        ranked = sorted(
+            ((nid, sc) for nid, sc in scores.items() if sc > 0.0),
+            key=lambda x: x[1],
+            reverse=True,
+        )[:limit]
+
+        results: list[MemorySearchResult] = []
+        for nid, sc in ranked:
+            it = self._items[nid]
+            citation = f"[mem:{it.id[:8]}|trust:{it.trust.value}|src:{it.source_ref}]"
+            results.append(MemorySearchResult(item=it, rrf_score=round(sc, 6), citation=citation))
+        return results
+
     def lookup_rustc_error(self, error_code: str) -> list[MemorySearchResult]:
         return self.hybrid_search(
             f"rustc:{error_code} {error_code}",

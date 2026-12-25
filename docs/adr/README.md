@@ -22,3 +22,4 @@ Every major architectural decision in **NERO AI v3** is documented below with co
 | [ADR-0016](0016-multi-agent-a2a-blackboard-and-bounded-spawning.md) | East-West A2A, Blackboard & Bounded Dynamic Specialist Spawning | Accepted (v3) |
 | [ADR-0017](0017-hybrid-rust-python-architecture-and-interop.md) | Pragmatic Hybrid Rust + Python Architecture & HTTP/UDS-First Interoperability | **New in v3** |
 | [ADR-0018](0018-rust-toolchain-anti-cheat-loop-and-rust-arena.md) | Autonomous Rust Development Loop, Anti-Cheat Enforcement & NERO Rust Arena | **New in v3** |
+| [ADR-0019](0019-valkey-9-and-glide-over-redis.md) | Standardize on Valkey 9 & Valkey GLIDE (Rust Core) Over Redis | **New in v3** |

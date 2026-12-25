@@ -28,6 +28,7 @@
 | Pattern | Verdict for NERO v3 | When to Use |
 |---|---|---|
 | **Local HTTP / Unix Domain Socket (JSON over Axum ↔ FastAPI)** | **Primary (Default)** | Between Python Control Plane (`apps/api`, Temporal workers) and Rust daemons (`nero-gpu-manager`, `nero-tool-gateway`). Zero ABI coupling, independent restarts/upgrades, trivial observability via OTel trace headers. |
+| **Valkey 9 + Valkey GLIDE (Shared Rust Core)** | **Primary Hot-State & Streams Bus (Phase 2+)** | Both Rust daemons and Python async workers connect to **Valkey 9** (BSD-3-Clause; zero Redis — [ADR-0019](../adr/0019-valkey-9-and-glide-over-redis.md)) via `valkey-glide`'s shared Rust core (`glide-core`) for sub-millisecond `HEXPIRE` grant/idempotency caching, kill-switch fan-out, and Valkey Streams. |
 | **PyO3 + Maturin native extension** | **Measured Hot-Path Trigger Only** | Introduce a `crates/nero-python-bindings` crate ONLY when profiling proves a tight in-process CPU loop (e.g., Context Compiler token packing or high-frequency AST/diff checks) exceeds 10 ms p95. Avoid frequent small FFI boundary crossings. |
 | **gRPC (`tonic` + `prost`)** | **Tier-2 Cross-Host Trigger** | Promote when streaming high-rate binary audio or dense cross-VLAN GPU telemetry between Proxmox and the workstation. |
 | **Subprocess JSON-RPC** | **Sandbox Tooling Only** | Invoking `cargo`, `rust-analyzer`, `opa`, and `nero-cli` inside isolated sandboxes. |

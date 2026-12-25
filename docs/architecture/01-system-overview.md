@@ -11,8 +11,8 @@ NERO AI v3 is architected across **7 decoupled planes** running on a **24/7 Prox
 | **3. Durable Execution & Multi-Agent** | Always-On 24/7 | Python (`Temporal`, `LangGraph`, `OpenHands`) | FastAPI Control Plane, Temporal Server, LangGraph-in-Temporal workers, A2A collaboration, Blackboard, Dynamic Spawner, `NERO Engineer` & `NERO Rust Engineer` | Proxmox (`vm-control` + `VLAN sandbox`) |
 | **4. Evolution, Dreaming & Arena** | Event-driven / Idle / Batch | Python + Rust (`evaluations/rust`) | 11-step RSI Engine (DGM archive + GEPA), Event-driven + Idle Dreaming, Skill Factory, Model Arena (IT/EN/AR), **NERO Rust Arena**, Tamper-Proof Evaluator | Proxmox + GPU Batch |
 | **5. Zero-Trust Action & Governance** | Always-On 24/7 | **Rust** (`nero-tool-gateway`) + OPA Rego | Tool/MCP Gateway (PEP), Persistent Granular Grants, Idempotency (`DashMap`/SQL), Taint & Lethal Trifecta enforcement, Kill Switch, OpenBao dynamic secrets, Isolated Sandboxes | Proxmox (`vm-control` + `vm-sec` + `VLAN sandbox`) |
-| **6. Intelligence & Hardware** | On-demand / Batch / WoL | **Rust** (`nero-gpu-manager`) + C++/CUDA engines | 16 GB VRAM Lease FSM (P0–P4), Preemption, Prefix-Cache Affinity, Thermal/Power/OOM supervision, Basalt (STQ/DFlash), ExLlamaV3 (EXL3), llama.cpp | GPU Workstation (`VLAN gpu`) |
-| **7. Data, Audit & Observability** | Always-On 24/7 | SQL (PG18) + OTel/Prom/Grafana | PostgreSQL 18 (`nero`, `temporal`, `temporal_visibility`, `forgejo`), `FORCE RLS`, Serialized SHA-256 Audit Chain, Forgejo + separate `nero-governance`, `pgBackRest` + `Restic` | Proxmox (`vm-data` + `vm-sec` + `vm-obs`) |
+| **6. Intelligence & Hardware** | On-demand / Batch / WoL | **Rust** (`nero-gpu-manager`) + C++/CUDA engines | 16 GB VRAM Lease FSM (P0–P4), Preemption, Prefix-Cache Affinity, Thermal/Power/OOM supervision, Basalt (STQ/NVFP4/DFlash 2), ExLlamaV3 (EXL3/FP8 KV), `ik_llama.cpp` / `llama.cpp` | GPU Workstation (`VLAN gpu`) |
+| **7. Data, Hot State, Audit & Observability** | Always-On 24/7 | SQL (PG18) + Valkey 9 + OTel/Prom/Grafana | PostgreSQL 18 (`nero`, `temporal`, `temporal_visibility`, `forgejo`), **Valkey 9 + Valkey GLIDE** (BSD-3-Clause; zero Redis — [ADR-0019](../adr/0019-valkey-9-and-glide-over-redis.md)), `FORCE RLS`, Serialized SHA-256 Audit Chain, Forgejo + separate `nero-governance`, `pgBackRest` + `Restic` | Proxmox (`vm-data` + `vm-sec` + `vm-obs`) |
 
 ---
 
@@ -72,6 +72,7 @@ flowchart TB
 | Browser / Mobile → `nero-api` | HTTPS / SSE / WebRTC over WireGuard | Personal OIDC/JWT + admin token for governance |
 | Workers ↔ Temporal | gRPC (mTLS) | Internal PKI |
 | Agent ↔ Agent (**East-West**) | **A2A (Agent2Agent, AAIF)** | Agent Cards + scoped budget/privilege slices |
-| Agent → `nero-tool-gateway` → MCP (**North-South**) | **MCP Streamable HTTP** | **OAuth 2.1 + RFC 8707 Resource Indicators + RFC 9728 Metadata** + `Origin` check |
+| Agent → `nero-tool-gateway` → MCP (**North-South**) | **MCP 2026-07-28 Stateless Streamable HTTP** | **OAuth 2.1 + RFC 8707 Resource Indicators + RFC 9728 Metadata** + `Origin` check + URL-mode Elicitation for auth/secrets + `subscriptions/listen` |
+| Rust & Python Services → Hot Cache / Streams | **Valkey 9 via Valkey GLIDE (Rust Core)** | Internal mTLS/ACL over `VLAN core`/`data` (`HEXPIRE`, Path Hash, Streams — zero Redis) |
 | `nero-tool-gateway` → OpenBao | HTTPS | AppRole/JWT → 5-minute dynamic DB/Git leases |
 | Workers → `nero-gpu-manager` | Local HTTP / UDS (OpenAI-compatible + Lease API) | Internal service bearer token |

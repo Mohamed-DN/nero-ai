@@ -33,9 +33,9 @@ This report evaluates the **best locally runnable LLMs for Rust engineering** on
 
 | Format / Engine | Best Matched Models on RTX 5070 Ti | Key Features | Operational Risk |
 |---|---|---|---|
-| **Basalt + STQ-Trellis / NVFP4 + DFlash** | `Qwen4-35B-A3B Uncensored STQ`, `Muse Glimmer 1.5 STQ` | Native `sm_120` kernels, mixed-bitrate STQ-Trellis (3.00 bpw 16 GB tier), INT8 KV, DFlash block-diffusion speculative decoding (up to 6× lossless speedup, arXiv:2602.06036), resident MoE experts | Young project, single primary maintainer → requires automatic fallback |
-| **ExLlamaV3 (EXL3)** | `Muse Glimmer 1.5 30B Unbound`, `Qwen3.8-27B`, `Devstral Small 2` | Best-in-class 2.5–3.5 bpw perplexity preservation for dense 24B–30B models on 16 GB, MTP/DFlash, MoE CPU offload | Requires CUDA 12.8+/13.x `sm_120` native build |
-| **llama.cpp (GGUF)** | Universal fallback + **Qwen3-Coder-Next** (`--cpu-moe`) + **NERO Reflex CPU** | Rock-solid stability, `--cpu-moe`, `--ple` NVMe Engram streaming, pure CPU runner for 2B–4B Reflex | Slower than custom Blackwell STQ/EXL3 kernels on GPU |
+| **Basalt + STQ-Trellis / NVFP4 + DFlash / DFlash 2** | `Qwen4-35B-A3B Uncensored STQ`, `Muse Glimmer 1.5 STQ` | Native `sm_120` kernels, mixed-bitrate STQ-Trellis (3.00 bpw 16 GB tier), **FP8 / NVFP4 / INT8 KV cache**, **DFlash / DFlash 2** block-diffusion speculative decoding (up to 6× lossless speedup, arXiv:2602.06036), resident MoE experts | Young project, single primary maintainer → requires automatic fallback |
+| **ExLlamaV3 (EXL3)** | `Muse Glimmer 1.5 30B Unbound`, `Qwen3.8-27B`, `Devstral Small 2` | Best-in-class 2.5–3.5 bpw perplexity preservation for dense 24B–30B models on 16 GB, **Blackwell `sm_120` FP8/NVFP4/Q8 KV cache**, MTP/DFlash, MoE CPU offload | Requires CUDA 12.8+/13.x `sm_120` native build |
+| **llama.cpp / `ik_llama.cpp` (GGUF / IQK)** | Universal fallback + **Qwen3-Coder-Next** (`--cpu-moe` / IQK CPU offload) + **NERO Reflex CPU** | Rock-solid stability, `--cpu-moe`, `--ple` NVMe Engram streaming, `ik_llama.cpp` specialized **IQK non-linear MoE quantization** boosting hybrid CPU+GPU offload throughput on 64 GB DDR5, pure CPU runner for 2B–4B Reflex | Slower than custom Blackwell STQ/EXL3 kernels on pure-GPU dense models |
 | **SGLang / vLLM** | Multi-request batching / Unsloth GRPO standby | RadixAttention prefix caching, DFlash (SGLang), continuous batching | Higher VRAM/container overhead on single 16 GB workstation |
 | **TensorRT-LLM** | Static single-model enterprise deployment | Peak static FP4 throughput | Slow per-model engine compilation incompatible with agile Model Arena swapping |
 
@@ -48,7 +48,9 @@ This report evaluates the **best locally runnable LLMs for Rust engineering** on
 | **Tokio** (`1.x`) | Production standard · MIT | **Adopt (Core)** | Async runtime for `nero-gpu-manager` and `nero-tool-gateway` |
 | **Axum (`0.8`) + Tower + Hyper** | Production standard · MIT | **Adopt (Core)** | Ergonomic, type-safe HTTP/UDS gateway and health/metrics endpoints |
 | **Serde + serde_json** | Production standard · MIT/Apache-2.0 | **Adopt (Core)** | Zero-boilerplate typed contract serialization |
+| **Jiff (`0.2`)** | Modern Rust datetime standard · Unlicense/MIT | **Adopt (Core)** | Replaces unmaintained `chrono` (`RUSTSEC-2026-0543`) for zero-advisory RFC 3339 timestamps & audit ordering |
 | **DashMap** | Mature · MIT | **Adopt (Core)** | Lock-sharded concurrent idempotency cache & active lease maps |
+| **Valkey GLIDE (`valkey-glide` Rust core)** | Linux Foundation · Apache-2.0 | **Adopt (Phase 2+)** | Native Rust core (`glide-core`) serving both Rust daemons & Python async workers over Valkey 9 (`HEXPIRE`, Path Hash, Streams — [ADR-0019](adr/0019-valkey-9-and-glide-over-redis.md)) |
 | **Clap (`4.x`)** | Production standard · MIT/Apache-2.0 | **Adopt (Core)** | Operator CLI (`nero-cli`) |
 | **Tracing + OpenTelemetry** | Production standard · MIT/Apache-2.0 | **Adopt (Core)** | Structured telemetry correlated across Rust & Python via W3C TraceContext |
 | **Rustls (`0.23`)** | Production standard · Apache-2.0/MIT | **Adopt (Core)** | Memory-safe TLS without OpenSSL C supply-chain risk |

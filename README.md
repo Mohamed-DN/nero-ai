@@ -37,12 +37,13 @@ We never claim unimplemented components as finished. Here is the exact status of
 | Layer | Status in this Repository | Verification Method |
 |---|---|---|
 | **v2 Deep Audit & Dec 2026 Research** | Complete ([Audit](docs/audit-v2.md), [SOTA](docs/research-sota-2026.md), [Rust LLMs](docs/rust-llm-and-hybrid-research.md)) | Verified against Dec 2026 primary sources |
-| **13 Architecture Blueprints & 18 ADRs** | Complete ([Architecture](docs/architecture/01-system-overview.md), [ADRs](docs/adr/README.md)) | Cross-linked & reviewed |
-| **Rust Workspace (`crates/`)** | **Implemented** (`nero-contracts`, `nero-gpu-manager`, `nero-tool-gateway`, `nero-cli`) | `cargo fmt`, `clippy -D warnings`, `cargo test`, `proptest`, `audit`, `deny`, `bench --no-run` in CI |
+| **13 Architecture Blueprints & 19 ADRs** | Complete ([Architecture](docs/architecture/01-system-overview.md), [ADRs](docs/adr/README.md)) | Cross-linked & reviewed |
+| **Rust Workspace (`crates/`)** | **Implemented** (`nero-contracts`, `nero-gpu-manager`, `nero-tool-gateway`, `nero-cli`; zero advisories via `jiff`) | `cargo fmt`, `clippy -D warnings`, `cargo test`, `proptest`, `audit`, `deny`, `bench --no-run` in CI |
 | **NERO Rust Arena (`evaluations/rust/`)** | **Implemented** (executable benchmark crate + 4 non-trivial Rust tasks + scoring rubric) | Compiled & tested with `cargo test` in CI |
-| **Python 3.13 Packages (`packages/`)** | **Implemented** (`nero_core`, `nero_policy`, `nero_memory`, `nero_context`, `nero_world`, `nero_agents`, `nero_evolution`) | `pytest` + `ruff` locally & in CI |
+| **Python 3.13 Packages (`packages/`)** | **Implemented** (`nero_core`, `nero_policy`, `nero_memory` + HippoRAG 2 PPR, `nero_context`, `nero_world`, `nero_agents`, `nero_evolution` + AZR self-play) | `pytest` + `ruff` locally & in CI |
 | **FastAPI Control Plane & Mission Control UI** | **Implemented** (`apps/api/`) with live REST/SSE controls & interactive dashboard | End-to-end API & HTML tests via `httpx` + `pytest` |
 | **PostgreSQL 18 Migrations (`000`–`005`)** | **Implemented** (non-superuser `nero_runtime`, `FORCE RLS`, concurrency-safe hash chain, partitioned `halfvec`) | Executed & tested against real **PostgreSQL 18 + `pgvector`** container in CI |
+| **Valkey 9 + Valkey GLIDE Hot State** | **Standardized 100% over Redis** ([ADR-0019](docs/adr/0019-valkey-9-and-glide-over-redis.md), Phase 2 Compose) | Executed & tested against real **`valkey/valkey:9-alpine`** (`HEXPIRE` + Streams) in CI |
 | **OPA Governance Policies (`policies/`)** | **Implemented** (`tools.rego` + 12 unit tests — uncensored-capable, persistent grants, sandbox autonomy) | Executed on real **OPA v1.23.3** (`opa test -v`) in CI |
 | **Hardware Live Benchmarks & Proxmox Deploy** | Blueprint & configs ready ([Roadmap](docs/roadmap.md)) | Pending execution on physical Proxmox + RTX 5070 Ti 16 GB |
 
@@ -90,11 +91,12 @@ flowchart TB
 
     subgraph P6["6. Intelligence & Hardware Plane (RTX 5070 Ti 16 GB)"]
         GPU["nero-gpu-manager (Rust / Tokio)<br/>16 GB Lease FSM + P0-P4 + Preemption + Prefix Affinity"]
-        INF["Basalt (STQ/NVFP4/DFlash) · ExLlamaV3 (EXL3) · llama.cpp (GGUF/CPU)"]
+        INF["Basalt (STQ/NVFP4/DFlash 2) · ExLlamaV3 (EXL3/FP8 KV) · ik_llama.cpp / llama.cpp"]
     end
 
-    subgraph P7["7. Data, Audit & Observability Plane"]
+    subgraph P7["7. Data, Hot State, Audit & Observability Plane"]
         PG[("PostgreSQL 18 + pgvector + pg_trgm<br/>FORCE RLS + Partitioned halfvec + Serialized Audit Chain")]
+        VK[("Valkey 9 + Valkey GLIDE (Rust Core)<br/>HEXPIRE Grants + Path Hash + Streams (Zero Redis)")]
         GIT["Forgejo (nero-ai) + Separate nero-governance"]
         OBS["OpenTelemetry -> Prometheus + Grafana (+ Langfuse Tier 2)"]
     end
@@ -119,6 +121,8 @@ flowchart TB
     P2 --> PG
     TMP --> PG
     TGW --> PG
+    TGW --> VK
+    API --> VK
     P3 -.-> OBS
     P5 -.-> OBS
     P6 -.-> OBS
@@ -150,8 +154,9 @@ flowchart TB
 
 ### 4. 15-Component Cognitive OS, 10-Dimension Memory & 11-Step Recursive Self-Improvement
 - **Cognitive Architecture:** 15 capabilities cleanly mapped to deterministic modules, CPU Reflex, Temporal workflows, and GPU agents ([02-cognitive-architecture.md](docs/architecture/02-cognitive-architecture.md)).
-- **10-Dimension Memory:** Working, Episodic, Semantic, Procedural, Personal, Prospective, Reflective (with decision rationale & outcome scores), Autobiographical, Project, and Shared Agent — backed by bitemporal PostgreSQL 18, `FORCE RLS`, contradiction detection, quarantine anti-poisoning, decay/compression, and `halfvec` hybrid RRF ([04-permanent-memory-and-context.md](docs/architecture/04-permanent-memory-and-context.md)).
-- **11-Step RSI Cycle:** `Observe → Reflect → Diagnose → Research → Hypothesize → Experiment → Evaluate → Improve → Deploy → Monitor → Repeat` with a **Darwin Gödel Machine (DGM)** evolutionary archive and **GEPA**-inspired reflective optimization ([07-recursive-self-improvement.md](docs/architecture/07-recursive-self-improvement.md)).
+- **10-Dimension Memory:** Working, Episodic, Semantic, Procedural, Personal, Prospective, Reflective (with decision rationale & outcome scores), Autobiographical, Project, and Shared Agent — backed by bitemporal PostgreSQL 18, `FORCE RLS`, contradiction detection, quarantine anti-poisoning, decay/compression, `halfvec` hybrid RRF, and **HippoRAG 2 Personalized PageRank (PPR)** multi-hop graph recall ([04-permanent-memory-and-context.md](docs/architecture/04-permanent-memory-and-context.md)).
+- **11-Step RSI Cycle:** `Observe → Reflect → Diagnose → Research → Hypothesize → Experiment → Evaluate → Improve → Deploy → Monitor → Repeat` with a **Darwin Gödel Machine (DGM)** evolutionary archive, **GEPA**-inspired reflective optimization, and **Absolute Zero (AZR)** compiler-verified self-play ([07-recursive-self-improvement.md](docs/architecture/07-recursive-self-improvement.md)).
+- **100% Valkey 9 + Valkey GLIDE (Zero Redis):** Standardized exclusively on BSD-3-Clause **Valkey 9** (`HEXPIRE`, Path Hash, forkless snapshots, Streams) with its native Rust **Valkey GLIDE** client across both Rust and Python ([ADR-0019](docs/adr/0019-valkey-9-and-glide-over-redis.md)).
 
 ---
 
@@ -190,7 +195,7 @@ opa test policies/ -v
 ```bash
 cp configs/.env.example configs/.env
 docker compose --env-file configs/.env -f infrastructure/compose/docker-compose.phase1.yml up -d
-# Phase 2 overlay (Temporal + OPA v1.23.3 + OpenBao dev):
+# Phase 2 overlay (Valkey 9 + Temporal + OPA v1.23.3 + OpenBao dev):
 docker compose --env-file configs/.env \
   -f infrastructure/compose/docker-compose.phase1.yml \
   -f infrastructure/compose/docker-compose.phase2.yml up -d
@@ -227,7 +232,7 @@ nero-ai/
 ├── configs/                           # Basalt v2 + STQ/DFlash, model profiles, .env template
 ├── infrastructure/                    # Fixed Docker Compose Phase 1/2 + Proxmox VLAN topology
 ├── tests/                             # Full Python pytest suite (unit + integration + API + anti-cheat)
-└── docs/                              # Audit v2, Dec 2026 Research, 13 Architecture Docs, 18 ADRs, Runbooks, Roadmap
+└── docs/                              # Audit v2, Dec 2026 Research, 13 Architecture Docs, 19 ADRs, Runbooks, Roadmap
 ```
 
 ---
@@ -249,4 +254,4 @@ nero-ai/
   - [11 — Mission Control API & Dashboard](docs/architecture/11-mission-control.md)
   - [12 — Operations & PostgreSQL 18 DBA Playbook](docs/architecture/12-operations-and-dba-playbook.md)
   - [13 — Rust + Python Hybrid Architecture & Interoperability](docs/architecture/13-rust-python-hybrid-architecture.md)
-- **Decisions & Operations:** [ADR Index (0001–0018)](docs/adr/README.md) · [Emergency Kill Switch Runbook](docs/runbooks/emergency-kill-switch.md) · [Disaster Recovery Drill Runbook](docs/runbooks/disaster-recovery-drill.md)
+- **Decisions & Operations:** [ADR Index (0001–0019)](docs/adr/README.md) · [Emergency Kill Switch Runbook](docs/runbooks/emergency-kill-switch.md) · [Disaster Recovery Drill Runbook](docs/runbooks/disaster-recovery-drill.md)

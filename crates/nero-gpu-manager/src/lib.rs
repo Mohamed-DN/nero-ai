@@ -7,7 +7,7 @@
 //! - Prefix-cache affinity (avoids unnecessary model swaps when matching model is resident).
 //! - Graceful checkpointed preemption, automatic engine failover, OOM recovery, and optional WoL.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use nero_contracts::{GpuLeaseState, GpuPriority, GpuTelemetry, InferenceEngine, ModelSpec};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -56,7 +56,7 @@ pub struct LeaseGrant {
     pub priority: GpuPriority,
     pub prefix_cache_hit: bool,
     pub preempted_lease_id: Option<Uuid>,
-    pub granted_at: DateTime<Utc>,
+    pub granted_at: Timestamp,
 }
 
 #[derive(Debug, Clone)]
@@ -270,7 +270,7 @@ impl GpuResourceManager {
             priority: req.priority,
             prefix_cache_hit,
             preempted_lease_id,
-            granted_at: Utc::now(),
+            granted_at: Timestamp::now(),
         })
     }
 

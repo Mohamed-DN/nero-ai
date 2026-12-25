@@ -12,9 +12,9 @@ Target GPU: **NVIDIA RTX 5070 Ti (16 GB GDDR7, 896 GB/s, Blackwell `sm_120`)** p
 
 | NERO Role | Primary Candidate | Quantization / Engine (16 GB) | Hardware Tier | Benchmarks & Notes ([Full Research](../rust-llm-and-hybrid-research.md)) |
 |---|---|---|---|---|
-| **NERO Core** | **Qwen4-35B-A3B Uncensored STQ** | **Basalt** (`sm_120`, STQ-Trellis 3.00 bpw 16 GB tier + INT8 KV + DFlash) · Fallback: `llama.cpp` (`--cpu-moe`, `--ple`) | GPU Resident | Sparse MoE (3B active) + 1M native ctx; fast interactive dialogue & planning with large effective context. |
-| **NERO Engineer / Rust Engineer** | **Muse Glimmer 1.5 30B Unbound** | **ExLlamaV3 (EXL3 2.5–3.5 bpw)** or **Basalt STQ-Trellis** + Q8/Q4 KV cache · Fallback: `Qwen4-35B-A3B` | GPU On-Demand / Batch | Leads Qwen4 on **DeepSWE v1.1 (74.1% vs 63.0%)** & **Terminal-Bench 4.1 (34.9% vs 21.2%)**. Must verify EXL3/STQ quality on 16 GB in **NERO Rust Arena**. |
-| **Rust Arena Challengers** | **Qwen3.8-27B** (dense) · **Qwen3-Coder-Next** (80B-A3B MoE) · **Devstral Small 2** (24B) · **`gpt-oss-20b`** | EXL3 3.25–3.75 bpw (`Qwen3.8-27B`), RAM MoE offload (`Qwen3-Coder-Next`), EXL3/MXFP4 | Arena / Batch | `Qwen3.8-27B` offers higher bpw + KV headroom on 16 GB; `Qwen3-Coder-Next` (88.23% MultiPL-E, 70.6% SWE-bench Verified) tested with 64 GB RAM offload. |
+| **NERO Core** | **Qwen4-35B-A3B Uncensored STQ** | **Basalt** (`sm_120`, STQ-Trellis 3.00 bpw 16 GB tier + **FP8/INT8 KV** + **DFlash 2**) · Fallback: `llama.cpp` (`--cpu-moe`, `--ple`) | GPU Resident | Sparse MoE (3B active) + 1M native ctx; fast interactive dialogue & planning with large effective context. |
+| **NERO Engineer / Rust Engineer** | **Muse Glimmer 1.5 30B Unbound** | **ExLlamaV3 (EXL3 2.5–3.5 bpw + FP8/NVFP4/Q8 KV)** or **Basalt STQ-Trellis** · Fallback: `Qwen4-35B-A3B` | GPU On-Demand / Batch | Leads Qwen4 on **DeepSWE v1.1 (74.1% vs 63.0%)** & **Terminal-Bench 4.1 (34.9% vs 21.2%)**. Must verify EXL3/STQ quality on 16 GB in **NERO Rust Arena**. |
+| **Rust Arena Challengers** | **Qwen3.8-27B** (dense) · **Qwen3-Coder-Next** (80B-A3B MoE) · **Devstral Small 2** (24B) · **`gpt-oss-20b`** | EXL3 3.25–3.75 bpw (`Qwen3.8-27B`), **`ik_llama.cpp` IQK** / `llama.cpp` RAM MoE offload (`Qwen3-Coder-Next`), EXL3/MXFP4 | Arena / Batch | `Qwen3.8-27B` offers higher bpw + KV headroom on 16 GB; `Qwen3-Coder-Next` (88.23% MultiPL-E, 70.6% SWE-bench Verified) tested with 64 GB RAM offload. |
 | **NERO Reflex** | **Qwen3.5-4B** vs **Gemma 4 E4B** vs **Qwen3.5-2B** | **`llama.cpp` on Proxmox CPU** (`Q4_K_M`, ~2–3.5 GB RAM) | **CPU Always-On 24/7** | Zero VRAM contention; 15–30+ tok/s CPU routing, JSON classification, and event triage even when GPU is powered off. |
 | **NERO Voice** | **Faster-Whisper** (`int8`) + **Qwen3-TTS 0.6B** (+ `Piper` CPU fallback) | CPU default; Qwen3-TTS GPU only if free VRAM ≥2 GB | CPU / Shared | Multilingual IT/EN/AR transcription + ~97 ms streaming TTS. |
 
@@ -54,5 +54,5 @@ stateDiagram-v2
 
 ## 5. Honest 16 GB Weight-Adaptation Boundaries (Unsloth 2026)
 
-- **Feasible locally on RTX 5070 Ti 16 GB:** GEPA / DSPy / TextGrad prompt & code evolution, experience replay, synthetic data generation, **4-bit QLoRA SFT/DPO up to 14B–15B** (ideal for specializing `NERO Reflex` 4B!), and **Unsloth Efficient GRPO up to 7B–8B** (~2K ctx).
+- **Feasible locally on RTX 5070 Ti 16 GB:** GEPA / DSPy / TextGrad prompt & code evolution, **Absolute Zero (AZR)** compiler-verifiable self-play, experience replay, synthetic data generation, **4-bit QLoRA SFT/DPO up to 14B–15B** (ideal for specializing `NERO Reflex` 4B, including experimental **SEAL** self-edits in Phase 6+), and **Unsloth Efficient GRPO up to 7B–8B** (~2K ctx).
 - **Requires additional hardware (48–80 GB+ VRAM):** QLoRA/GRPO on 30B–35B models (`Qwen4-35B`, `Muse Glimmer 30B`), large-scale distillation, or full fine-tuning.

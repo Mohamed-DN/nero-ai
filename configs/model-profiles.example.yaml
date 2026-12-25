@@ -25,8 +25,8 @@ profiles:
       base_url: http://127.0.0.1:8080/v1
       model_id: qwen4-35b-a3b-uncensored-stq-16gb
       alignment_variant: uncensored
-      quantization: STQ-Trellis-3.00bpw
-      speculative: dflash
+      quantization: STQ-Trellis-3.00bpw-kv-fp8
+      speculative: dflash2
       estimated_vram_mb: 13200
       context_length: 32768
     fallback:
@@ -48,7 +48,7 @@ profiles:
       base_url: http://127.0.0.1:8082/v1
       model_id: muse-glimmer-1.5-30b-unbound-exl3-3.0bpw
       alignment_variant: unbound
-      quantization: EXL3-3.0bpw-kv-q8
+      quantization: EXL3-3.0bpw-kv-fp8-nvfp4
       speculative: mtp
       estimated_vram_mb: 13800
       context_length: 32768
@@ -68,8 +68,8 @@ profiles:
         engine: exllamav3
         quantization: EXL3-3.5bpw
       - model_id: qwen3-coder-next-80b-a3b-cpu-moe
-        engine: llama_cpp
-        quantization: Q3_K_XL-ram-offload-64gb
+        engine: ik_llama_cpp
+        quantization: IQK-ram-offload-64gb
       - model_id: devstral-small-2-24b-exl3-3.5bpw
         engine: exllamav3
         quantization: EXL3-3.5bpw

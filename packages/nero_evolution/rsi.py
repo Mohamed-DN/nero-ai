@@ -172,3 +172,36 @@ class RecursiveSelfImprovementEngine:
 
     def list_archive(self) -> list[ArchiveNode]:
         return list(self._archive.values())
+
+
+class SelfPlayChallenge(BaseModel):
+    """Absolute Zero (AZR)-inspired compiler-verifiable synthetic task (zero external human labels)."""
+
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    domain: str  # rust_ownership | rust_tokio | sql_query | policy_rego
+    difficulty: int = Field(ge=1, le=5)
+    prompt: str
+    verifier_command: str
+    target_error_code: str | None = None
+
+
+class SelfPlayChallengeGenerator:
+    """Generates verifiable self-play tasks grounded in deterministic compiler/test oracles (AZR pattern)."""
+
+    @staticmethod
+    def from_compiler_errors(error_codes: list[str], difficulty: int = 3) -> list[SelfPlayChallenge]:
+        challenges: list[SelfPlayChallenge] = []
+        for code in sorted(set(error_codes)):
+            challenges.append(
+                SelfPlayChallenge(
+                    domain="rust_ownership",
+                    difficulty=difficulty,
+                    target_error_code=code,
+                    prompt=(
+                        f"Construct a minimal multi-function Rust crate that reproduces and cleanly "
+                        f"resolves compiler diagnostic {code} without cloning large buffers or using unsafe."
+                    ),
+                    verifier_command="cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
+                )
+            )
+        return challenges

@@ -21,6 +21,7 @@ from nero_evolution import (
     RecursiveSelfImprovementEngine,
     RsiStage,
     RustArenaEntry,
+    SelfPlayChallengeGenerator,
     SkillFactory,
     SkillRecord,
     SkillStatus,
@@ -222,3 +223,11 @@ def test_event_driven_dreaming_skill_factory_and_arenas() -> None:
         )
     )
     assert arena.rust_leaderboard()[0].model_id == "muse-glimmer-1.5-30b-unbound-exl3-3.0bpw"
+
+
+def test_azr_self_play_challenge_generator_creates_compiler_verifiable_tasks() -> None:
+    challenges = SelfPlayChallengeGenerator.from_compiler_errors(["E0597", "E0382", "E0382"], difficulty=4)
+    assert len(challenges) == 2
+    assert [c.target_error_code for c in challenges] == ["E0382", "E0597"]
+    assert all(c.difficulty == 4 for c in challenges)
+    assert all("cargo test --workspace" in c.verifier_command for c in challenges)

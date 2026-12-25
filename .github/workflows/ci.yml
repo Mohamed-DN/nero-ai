@@ -1,4 +1,4 @@
-name: NERO AI v3 — Full Hybrid CI (Rust + Python + OPA + PostgreSQL 18)
+name: NERO AI v3 — Full Hybrid CI (Rust + Python + OPA + PostgreSQL 18 + Valkey 9)
 
 on:
   push:
@@ -194,3 +194,50 @@ jobs:
             exit 1
           fi
           echo "PostgreSQL 18 + FORCE RLS + Partitioned halfvec Hybrid RRF + 20-way Concurrent Audit Hash Chain: ALL PASSED!"
+
+  valkey9:
+    name: Valkey 9 (HEXPIRE Grants, Path/Hash TTL & Streams — Zero Redis)
+    runs-on: ubuntu-latest
+    services:
+      valkey:
+        image: valkey/valkey:9-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="valkey-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+    steps:
+      - name: Verify Valkey 9 version, HEXPIRE per-field TTL & Streams
+        run: |
+          vcli() {
+            docker run --rm --network host valkey/valkey:9-alpine valkey-cli --raw -h 127.0.0.1 -p 6379 "$@"
+          }
+
+          # 1. Confirm live Valkey 9 server (BSD-3-Clause, zero Redis)
+          PONG=$(vcli PING)
+          echo "PING -> $PONG"
+          [ "$PONG" = "PONG" ]
+          vcli INFO server | tr -d '\r' | grep -E "^valkey_version:9\."
+
+          # 2. Verify Valkey 9 per-field hash TTL (HEXPIRE / HTTL) for granular grant caching
+          vcli HSET nero:grants grant-sandbox-dev '{"max_risk":"R3","active":true}'
+          HEX_RES=$(vcli HEXPIRE nero:grants 120 FIELDS 1 grant-sandbox-dev)
+          echo "HEXPIRE result -> $HEX_RES"
+          [ "$HEX_RES" = "1" ]
+          TTL_VAL=$(vcli HTTL nero:grants FIELDS 1 grant-sandbox-dev)
+          echo "HTTL remaining -> $TTL_VAL"
+          [ "$TTL_VAL" -gt 0 ]
+
+          # 3. Verify immediate grant revocation via HDEL
+          DEL_RES=$(vcli HDEL nero:grants grant-sandbox-dev)
+          [ "$DEL_RES" = "1" ]
+
+          # 4. Verify Valkey Streams for event-driven Dreaming & Mission Control SSE fan-out
+          STREAM_ID=$(vcli XADD nero:events '*' type dreaming.trigger reason repeated_failure)
+          echo "Stream event ID -> $STREAM_ID"
+          SLEN=$(vcli XLEN nero:events)
+          [ "$SLEN" = "1" ]
+
+          echo "Valkey 9 (PING, Version 9.x, HEXPIRE/HTTL, Immediate Revocation, Streams): ALL PASSED!"

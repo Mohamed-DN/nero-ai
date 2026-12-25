@@ -1,10 +1,33 @@
 # =============================================================================
-# NERO AI v3 — Phase 2 (Temporal Durable Execution + OPA v1 + OpenBao Dev)
+# NERO AI v3 — Phase 2 (Temporal + Valkey 9 + OPA v1 + OpenBao Dev)
 # Usage: docker compose -f docker-compose.phase1.yml -f docker-compose.phase2.yml up -d
 # Databases `temporal` & `temporal_visibility` are pre-created by migration 000.
+# Standardizes 100% on Valkey 9 (BSD-3-Clause) over Redis (ADR-0019).
 # =============================================================================
 
 services:
+  valkey:
+    image: valkey/valkey:9-alpine
+    container_name: nero-valkey
+    restart: unless-stopped
+    command:
+      - "valkey-server"
+      - "--appendonly"
+      - "yes"
+      - "--maxmemory"
+      - "256mb"
+      - "--maxmemory-policy"
+      - "volatile-lru"
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - nero_valkey_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   temporal:
     image: temporalio/auto-setup:latest
     container_name: nero-temporal
@@ -67,3 +90,6 @@ services:
       - "127.0.0.1:8200:8200"
     cap_add:
       - IPC_LOCK
+
+volumes:
+  nero_valkey_data:

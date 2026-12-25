@@ -162,3 +162,68 @@ def test_compression_and_context_compiler_budget_stability() -> None:
     assert compiled_1.report.used_tokens <= compiled_1.report.total_budget_tokens
     assert compiled_1.report.prefix_cache_hash == compiled_2.report.prefix_cache_hash
     assert "[mem:1234|trust:verified]" in compiled_1.citations
+
+
+def test_hipporag2_multi_hop_ppr_search_respects_rls_and_skips_contradictions() -> None:
+    mem = PermanentMemoryEngine(seed_rust_kb=False)
+    hop0 = mem.ingest(
+        MemoryItem(
+            kind=MemoryKind.FACT,
+            subject="storage:valkey9",
+            content="NERO uses Valkey 9 with Valkey GLIDE Rust client for hot caching",
+            trust=MemoryTrust.VERIFIED,
+            scope="global",
+        )
+    )
+    hop1 = mem.ingest(
+        MemoryItem(
+            kind=MemoryKind.FACT,
+            subject="cache:hexpire",
+            content="Per-field hash expiration enables stateless grant TTL eviction",
+            trust=MemoryTrust.VERIFIED,
+            scope="global",
+        )
+    )
+    hop2 = mem.ingest(
+        MemoryItem(
+            kind=MemoryKind.FACT,
+            subject="gateway:revocation",
+            content="Immediate grant revocation invalidates cached field entries in sub-millisecond time",
+            trust=MemoryTrust.VERIFIED,
+            scope="global",
+        )
+    )
+    private_node = mem.ingest(
+        MemoryItem(
+            kind=MemoryKind.FACT,
+            subject="secret:core-only",
+            content="Internal private note linked to Valkey",
+            trust=MemoryTrust.USER,
+            scope="agent:nero-core",
+            sensitivity="private",
+        )
+    )
+    contradicted_node = mem.ingest(
+        MemoryItem(
+            kind=MemoryKind.FACT,
+            subject="obsolete:redis",
+            content="Legacy AGPL broker note",
+            trust=MemoryTrust.INTERNAL,
+            scope="global",
+        )
+    )
+
+    mem.add_link(hop0.id, hop1.id, relation="supports")
+    mem.add_link(hop1.id, hop2.id, relation="derived_from")
+    mem.add_link(hop0.id, private_node.id, relation="related_to")
+    mem.add_link(hop0.id, contradicted_node.id, relation="contradicts")
+
+    # Query mentions only Valkey 9 — 2-hop PPR must surface hop1 and hop2 without lexical overlap
+    hits = mem.multi_hop_ppr_search("Valkey GLIDE", allowed_scopes=["global"], limit=10)
+    hit_ids = [h.item.id for h in hits]
+    assert hop0.id in hit_ids
+    assert hop1.id in hit_ids
+    assert hop2.id in hit_ids
+    # Must NOT leak agent:nero-core private node or follow contradicts edge
+    assert private_node.id not in hit_ids
+    assert contradicted_node.id not in hit_ids

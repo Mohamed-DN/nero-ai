@@ -27,6 +27,8 @@ This research dossier compiles **verified papers, open-source repositories, stan
 | **TextGrad** | Stanford (`zou-group/textgrad`) | **Experimental (Adoptable)** | Backpropagating natural-language critiques ("textual gradients") through multi-step agent graphs. |
 | **ADAS** (*Automated Design of Agentic Systems*, Hu et al.) | ICLR 2025 | **Experimental** | Meta-agent searching over archived agentic code topologies. |
 | **AlphaEvolve** (Google DeepMind) | DeepMind (2025) | **Experimental / Research** | Evolutionary coding agent guided by deterministic automated evaluators for algorithmic and systems optimization. |
+| **Absolute Zero Reasoner (AZR)** | `LeapLabTHU/Absolute-Zero-Reasoner` (2025) | **Experimental (Adoptable)** | Self-play RLVR with zero external human data, using a deterministic code executor/compiler as verifiable reward oracle. Implemented in `packages/nero_evolution/rsi.py` (`SelfPlayChallengeGenerator`) targeting `rustc` / `cargo test` diagnostics for `nero-rust-engineer`. |
+| **SEAL** (*Self-Adapting LLMs*, MIT CSAIL) | NeurIPS 2025 (`Continual-Intelligence/SEAL`) | **Experimental / Phase 6+** | Models generate their own synthetic "self-edits" (fine-tuning payloads + update hyperparameters) scored via RL. Mapped in NERO as an experimental nocturnal Phase 6+ path strictly for small local models (`NERO Reflex` 4B via Unsloth QLoRA on 16 GB). |
 | **Formal Gödel Machine** (Schmidhuber) | Theoretical (2003) | **Purely Theoretical** | Mathematical proof of arbitrary software self-improvement is undecidable in practice; NERO uses empirical verification instead. |
 
 > **Honest Engineering Boundary:** Recursive self-improvement is **provably effective today** on code, skills, prompts, workflows, routing configs, and memory **when gated by tamper-proof deterministic evaluators**. Reflection or memory consolidation alone does **not** improve base LLM weights.
@@ -39,6 +41,7 @@ This research dossier compiles **verified papers, open-source repositories, stan
 |---|---|---|---|
 | **Zep / Graphiti** (*A Temporal Knowledge Graph Architecture for Agent Memory*) | arXiv:2501.13956 (2025) | **Mature** | **Bi-temporal modeling** (`valid_from`/`valid_to` vs `recorded_at`), episodic → semantic entity/relation hierarchy, hybrid retrieval (+18.5% accuracy on *LongMemEval*). |
 | **A-MEM** (*Agentic Memory for LLM Agents*, Xu et al.) | NeurIPS 2025 | **Experimental (Adoptable)** | Zettelkasten-inspired dynamic note linking and **memory evolution** (automatically updating/linking historical notes when new evidence arrives or contradicts them). |
+| **HippoRAG 2** (Personalized PageRank over KG) | OSU-NLP (2025–2026) | **Experimental (Adoptable)** | Combines dense/lexical seed retrieval with **Personalized PageRank (PPR)** diffusion over memory/entity graphs for multi-hop associative recall (benchmarked on **LoCoMo** and **LongMemEval-V2**). Implemented in `packages/nero_memory/engine.py` (`multi_hop_ppr_search()`) while strictly obeying RLS scopes and skipping `contradicts` edges. |
 | **PostgreSQL 18 + `pgvector` (`halfvec` + iterative HNSW) + `pgvectorscale`** | `pgvector/pgvector`, Timescale | **Mature** | Single ACID cluster with `FORCE RLS`, `halfvec(1024)` (-50% HNSW RAM), iterative filtered scans, FTS + `pg_trgm` hybrid RRF; `pgvectorscale` (StreamingDiskANN) deferred until >5–10M vectors. |
 | **Apache AGE 1.8.0** | `apache/age` | **Mature (Optional Tier 2)** | Confirmed PostgreSQL 18 + RLS support; deferred in NERO until recursive SQL CTEs over `world.edges`/`knowledge.relations` hit measured latency (>50 ms p95 at ≥4 hops). |
 
@@ -49,8 +52,9 @@ This research dossier compiles **verified papers, open-source repositories, stan
 | Technology | Verified Source | Maturity | Role in NERO AI v3 |
 |---|---|---|---|
 | **Temporal + `temporalio-langgraph`** | GA **October 30, 2026** (`temporalio/samples-python`) | **Mature** | Durable execution of LangGraph (`StateGraph` & Functional API), retries, zero-compute HITL signals, schedules, CPU/GPU task-queue routing. |
-| **MCP (Streamable HTTP + OAuth 2.1)** | Linux Foundation AAIF (`modelcontextprotocol.io`) | **Mature** | **North-South** agent-to-tool/data transport with RFC 9728 Protected Resource Metadata and RFC 8707 Resource Indicators (prevents token passthrough). |
+| **MCP (2026-07-28 Spec — Stateless Streamable HTTP + OAuth 2.1)** | Linux Foundation AAIF (`modelcontextprotocol.io`) | **Mature** | **North-South** agent-to-tool/data transport: strictly stateless `POST` Streamable HTTP (legacy `Mcp-Session-Id` & GET stream removed; long-lived updates via `subscriptions/listen`), RFC 9728/8707 OAuth 2.1, Elicitation Form Mode vs mandatory URL Mode for auth/secrets, Sampling deprecated (SEP-2577), Tasks as official extension. |
 | **A2A (Agent2Agent Protocol)** | Linux Foundation AAIF (`a2a-protocol.org`, Google + IBM ACP) | **Mature / Fast-Adopting** | **East-West** agent-to-agent discovery (**Agent Cards**), opaque task delegation, lifecycle tracking, and streaming. |
+| **Valkey 9 + Valkey GLIDE (Rust Core)** | Linux Foundation (`valkey-io/valkey`, **BSD-3-Clause**) | **Mature** | Replaces Redis 100% ([ADR-0019](adr/0019-valkey-9-and-glide-over-redis.md)): atomic slot migration, forkless snapshots/replication (no CoW spikes), Path Hash, `HEXPIRE` per-field hash TTLs, Streams, and native Rust core (`glide-core`) serving both Rust and Python clients. |
 
 ---
 

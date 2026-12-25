@@ -19,6 +19,7 @@ allow = [
     "ISC",
     "Zlib",
     "CC0-1.0",
+    "Unlicense",
     "Unicode-3.0",
     "Unicode-DFS-2016",
     "MPL-2.0",

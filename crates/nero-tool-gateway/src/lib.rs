@@ -8,8 +8,8 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use chrono::Utc;
 use dashmap::DashMap;
+use jiff::Timestamp;
 use nero_contracts::{
     AuditEvent, AutonomyLevel, PersistentGrant, PolicyDecisionKind, PolicyEvaluation, RiskClass,
     ToolCallRequest,
@@ -71,7 +71,7 @@ impl AuditChain {
         let prev_hash = guard
             .last()
             .map_or_else(|| "0".repeat(64), |e| e.event_hash.clone());
-        let occurred_at = Utc::now();
+        let occurred_at = Timestamp::now();
         let actor = actor.into();
         let run_id = run_id.into();
         let tool_name = tool_name.into();
@@ -81,7 +81,7 @@ impl AuditChain {
         let event_hash = compute_hash(
             &prev_hash,
             seq_id,
-            &occurred_at.to_rfc3339(),
+            &occurred_at.to_string(),
             &actor,
             &run_id,
             &tool_name,
@@ -128,7 +128,7 @@ impl AuditChain {
             let recomputed = compute_hash(
                 &event.prev_hash,
                 event.seq_id,
-                &event.occurred_at.to_rfc3339(),
+                &event.occurred_at.to_string(),
                 &event.actor,
                 &event.run_id,
                 &event.tool_name,
@@ -347,7 +347,7 @@ impl ToolGateway {
         }
 
         // 3. Matching Persistent Granular Grants
-        let now = Utc::now();
+        let now = Timestamp::now();
         let matched_grants: Vec<PersistentGrant> = self
             .grants
             .iter()

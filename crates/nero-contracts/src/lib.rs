@@ -1,6 +1,6 @@
 //! Shared strongly-typed wire contracts for the NERO AI v3 Rust infrastructure.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -132,7 +132,7 @@ pub struct PersistentGrant {
     pub max_risk_class: RiskClass,
     pub allow_auto_deploy_low_risk: bool,
     pub allow_dynamic_spawn: bool,
-    pub expires_at: Option<DateTime<Utc>>,
+    pub expires_at: Option<Timestamp>,
 }
 
 /// Tool invocation request submitted to the Zero-Trust Tool Gateway.
@@ -186,7 +186,7 @@ pub struct PolicyEvaluation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditEvent {
     pub seq_id: u64,
-    pub occurred_at: DateTime<Utc>,
+    pub occurred_at: Timestamp,
     pub actor: String,
     pub run_id: String,
     pub tool_name: String,
