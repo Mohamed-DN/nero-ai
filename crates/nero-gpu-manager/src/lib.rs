@@ -127,7 +127,7 @@ impl InnerState {
             .filter(|lease| Instant::now() >= lease.expires_at)
             .map(|lease| lease.lease_id);
 
-        if let Some(id) = expired_id {
+        if expired_id.is_some() {
             self.active_lease = None;
             self.expired_leases_reaped += 1;
             self.power_watts = 45.0;
