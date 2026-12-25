@@ -186,7 +186,7 @@ jobs:
             SELECT valid || ':' || checked_rows FROM security.verify_audit_chain();
           ")
           echo "Audit chain check: $CHAIN_RES"
-          [ "$CHAIN_RES" = "t:20" ]
+          [ "$CHAIN_RES" = "true:20" ]
 
           # 5. Verify UPDATE on security.audit_events is rejected
           if psql -h 127.0.0.1 -U postgres -d nero -c "UPDATE security.audit_events SET reason='tampered' WHERE seq_id=1;" 2>/dev/null; then

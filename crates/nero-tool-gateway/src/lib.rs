@@ -391,13 +391,9 @@ impl ToolGateway {
                 }
             }
             RiskClass::R2 => {
-                if is_isolated_workspace && req.autonomy >= AutonomyLevel::L2 {
-                    (
-                        PolicyDecisionKind::Allow,
-                        "allowed_by_policy".to_string(),
-                        first_grant_id,
-                    )
-                } else if has_active_grant && req.autonomy >= AutonomyLevel::L3 {
+                if (is_isolated_workspace && req.autonomy >= AutonomyLevel::L2)
+                    || (has_active_grant && req.autonomy >= AutonomyLevel::L3)
+                {
                     (
                         PolicyDecisionKind::Allow,
                         "allowed_by_policy".to_string(),

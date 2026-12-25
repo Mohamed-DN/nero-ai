@@ -4,10 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 dashmap = { workspace = true }
-nero-contracts = { path = "../../../crates/nero-contracts" }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 
