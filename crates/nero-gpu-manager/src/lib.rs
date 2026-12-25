@@ -99,7 +99,13 @@ impl GpuResourceManager {
     /// Creates a new manager calibrated for an NVIDIA RTX 5070 Ti (16,384 MiB total, 14,800 MiB safe budget).
     #[must_use]
     pub fn for_rtx_5070_ti(wol_enabled: bool) -> Self {
-        Self::new("NVIDIA RTX 5070 Ti 16GB (sm_120)", 16_384, 14_800, 86.0, wol_enabled)
+        Self::new(
+            "NVIDIA RTX 5070 Ti 16GB (sm_120)",
+            16_384,
+            14_800,
+            86.0,
+            wol_enabled,
+        )
     }
 
     /// Creates a custom GPU manager with explicit VRAM and thermal limits.
@@ -411,15 +417,22 @@ mod tests {
             context_length: 32_768,
             speculative_mode: None,
         };
-        let err = mgr.register_model(too_big).await.expect_err("must reject OOM model");
+        let err = mgr
+            .register_model(too_big)
+            .await
+            .expect_err("must reject OOM model");
         assert!(matches!(err, GpuError::VramBudgetExceeded { .. }));
     }
 
     #[tokio::test]
     async fn prefix_affinity_avoids_swap_and_p0_preempts_p3_dreaming() {
         let mgr = GpuResourceManager::for_rtx_5070_ti(false);
-        mgr.register_model(qwen4_stq()).await.expect("register qwen4");
-        mgr.register_model(muse_unbound_exl3()).await.expect("register muse");
+        mgr.register_model(qwen4_stq())
+            .await
+            .expect("register qwen4");
+        mgr.register_model(muse_unbound_exl3())
+            .await
+            .expect("register muse");
 
         // 1. Nightly Rust mission runs on Muse Glimmer 1.5 Unbound at P3 Dreaming.
         let batch = mgr
@@ -445,7 +458,9 @@ mod tests {
             .expect("voice preemption");
         assert_eq!(voice.preempted_lease_id, Some(batch.lease_id));
         assert_eq!(mgr.preempted_checkpoints().await, vec![batch.lease_id]);
-        mgr.release_lease(voice.lease_id).await.expect("release voice");
+        mgr.release_lease(voice.lease_id)
+            .await
+            .expect("release voice");
 
         // 3. Follow-up chat hits resident model + prefix cache with zero swap.
         let chat = mgr
@@ -495,7 +510,12 @@ mod tests {
             })
             .await
             .expect_err("offline must queue");
-        assert_eq!(err, GpuError::WorkstationOffline { wol_requested: true });
+        assert_eq!(
+            err,
+            GpuError::WorkstationOffline {
+                wol_requested: true
+            }
+        );
         assert!(mgr.release_lease(lease.lease_id).await.is_err());
     }
 

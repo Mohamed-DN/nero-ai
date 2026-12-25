@@ -229,7 +229,10 @@ impl ToolGateway {
     /// Lists all active grants.
     #[must_use]
     pub fn list_grants(&self) -> Vec<PersistentGrant> {
-        self.grants.iter().map(|entry| entry.value().clone()).collect()
+        self.grants
+            .iter()
+            .map(|entry| entry.value().clone())
+            .collect()
     }
 
     /// Checks or records an idempotent side-effect result.
@@ -380,7 +383,11 @@ impl ToolGateway {
                         first_grant_id,
                     )
                 } else {
-                    (PolicyDecisionKind::Deny, "denied_by_default".to_string(), None)
+                    (
+                        PolicyDecisionKind::Deny,
+                        "denied_by_default".to_string(),
+                        None,
+                    )
                 }
             }
             RiskClass::R2 => {
@@ -397,7 +404,11 @@ impl ToolGateway {
                         first_grant_id,
                     )
                 } else {
-                    (PolicyDecisionKind::Deny, "denied_by_default".to_string(), None)
+                    (
+                        PolicyDecisionKind::Deny,
+                        "denied_by_default".to_string(),
+                        None,
+                    )
                 }
             }
             RiskClass::R3 => {
@@ -409,7 +420,11 @@ impl ToolGateway {
                             first_grant_id,
                         );
                     }
-                    return (PolicyDecisionKind::Deny, "denied_by_default".to_string(), None);
+                    return (
+                        PolicyDecisionKind::Deny,
+                        "denied_by_default".to_string(),
+                        None,
+                    );
                 }
 
                 if req.tool_name == "evolution.auto_deploy" {
@@ -432,7 +447,11 @@ impl ToolGateway {
                             first_grant_id,
                         );
                     }
-                    return (PolicyDecisionKind::Deny, "denied_by_default".to_string(), None);
+                    return (
+                        PolicyDecisionKind::Deny,
+                        "denied_by_default".to_string(),
+                        None,
+                    );
                 }
 
                 let r3_authorized = req.target_preauthorized || has_active_grant;
@@ -454,7 +473,11 @@ impl ToolGateway {
                         first_grant_id,
                     )
                 } else {
-                    (PolicyDecisionKind::Deny, "denied_by_default".to_string(), None)
+                    (
+                        PolicyDecisionKind::Deny,
+                        "denied_by_default".to_string(),
+                        None,
+                    )
                 }
             }
             RiskClass::R4 => {
@@ -471,7 +494,11 @@ impl ToolGateway {
                         None,
                     )
                 } else {
-                    (PolicyDecisionKind::Deny, "denied_by_default".to_string(), None)
+                    (
+                        PolicyDecisionKind::Deny,
+                        "denied_by_default".to_string(),
+                        None,
+                    )
                 }
             }
             RiskClass::R5 => (
@@ -518,7 +545,10 @@ pub fn build_router(gateway: Arc<ToolGateway>) -> Router {
         .route("/health", get(health_handler))
         .route("/v1/evaluate", post(evaluate_handler))
         .route("/v1/kill-switch", post(kill_switch_handler))
-        .route("/v1/grants", get(list_grants_handler).post(upsert_grant_handler))
+        .route(
+            "/v1/grants",
+            get(list_grants_handler).post(upsert_grant_handler),
+        )
         .route("/v1/audit/verify", get(verify_audit_handler))
         .with_state(gateway)
 }
@@ -670,7 +700,10 @@ mod tests {
         }
 
         let check = gw.verify_audit().await;
-        assert!(check.valid, "audit chain must survive 40 concurrent inserts");
+        assert!(
+            check.valid,
+            "audit chain must survive 40 concurrent inserts"
+        );
         assert_eq!(check.checked_rows, 40);
         assert_eq!(check.broken_at_seq, None);
     }

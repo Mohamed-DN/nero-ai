@@ -50,10 +50,7 @@ pub fn extract_citations(input: &str) -> Vec<CitationRef<'_>> {
 
 /// Runs `jobs` through a bounded Tokio channel (`capacity`) ensuring backpressure
 /// and deterministic completion without spawning unbounded tasks.
-pub async fn run_bounded_dispatch(
-    jobs: Vec<u64>,
-    capacity: usize,
-) -> Result<u64, &'static str> {
+pub async fn run_bounded_dispatch(jobs: Vec<u64>, capacity: usize) -> Result<u64, &'static str> {
     if capacity == 0 {
         return Err("channel capacity must be >= 1");
     }
@@ -213,7 +210,9 @@ mod tests {
     fn task3_trait_and_retryable_errors() {
         let mut store = MemoryArtifactStore::default();
         assert!(store.put(String::new(), vec![1]).is_err());
-        store.put("patch.diff".to_string(), b"ok".to_vec()).expect("put");
+        store
+            .put("patch.diff".to_string(), b"ok".to_vec())
+            .expect("put");
         assert_eq!(store.get("patch.diff").expect("get"), b"ok");
         assert!(StoreError::Transient("timeout".into()).is_retryable());
         assert!(!StoreError::NotFound("x".into()).is_retryable());
@@ -227,7 +226,9 @@ mod tests {
         let mut handles = Vec::new();
         for _ in 0..30 {
             let t = Arc::clone(&tracker);
-            handles.push(tokio::spawn(async move { t.try_consume("nero-rust-engineer", 10) }));
+            handles.push(tokio::spawn(async move {
+                t.try_consume("nero-rust-engineer", 10)
+            }));
         }
 
         let mut succeeded = 0usize;

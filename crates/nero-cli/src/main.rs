@@ -180,8 +180,9 @@ fn run_verify_manifests(root: &std::path::Path) -> Result<(), Box<dyn std::error
 fn run_rust_arena_summary() -> Result<(), Box<dyn std::error::Error>> {
     let example = RustArenaScorecard {
         run_id: Uuid::new_v4(),
-        model_id: "muse-glimmer-1.5-30b-unbound-exl3-3.0bpw (template — run Phase 0 on RTX 5070 Ti)"
-            .to_string(),
+        model_id:
+            "muse-glimmer-1.5-30b-unbound-exl3-3.0bpw (template — run Phase 0 on RTX 5070 Ti)"
+                .to_string(),
         engine: InferenceEngine::ExLlamaV3,
         quantization: "EXL3-3.0bpw-kv-q8".to_string(),
         alignment_variant: AlignmentVariant::Unbound,

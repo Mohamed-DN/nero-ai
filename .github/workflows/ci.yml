@@ -133,36 +133,45 @@ jobs:
           " | grep -q "temporal_visibility"
 
           # 2. Verify FORCE RLS as non-superuser nero_runtime (cannot see other agent scopes!)
-          PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 -c "
-            BEGIN;
-            SET LOCAL app.allowed_scopes = 'global,agent:nero-core';
+          PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          SET LOCAL app.allowed_scopes = 'global,agent:nero-core';
+          WITH ins AS (
             INSERT INTO memory.items (kind, subject, content, source_type, source_ref, trust, status, scope)
             VALUES
               ('fact', 'public-fact', 'PostgreSQL 18 supports pgvector halfvec', 'manual', 'ci:1', 'verified', 'active', 'global'),
-              ('fact', 'core-secret', 'Core-only internal reasoning note', 'manual', 'ci:2', 'verified', 'active', 'agent:nero-core');
-            COMMIT;
+              ('fact', 'core-secret', 'Core-only internal reasoning note', 'manual', 'ci:2', 'verified', 'active', 'agent:nero-core')
+            RETURNING id, subject
+          )
+          INSERT INTO memory.embeddings (item_id, model_id, embedding)
+          SELECT id, 'bge-m3@1.0', array_fill(0.01::real, ARRAY[1024])::halfvec(1024)
+          FROM ins;
+          COMMIT;
 
-            BEGIN;
-            SET LOCAL app.allowed_scopes = 'global,agent:nero-ops';
-            DO \$\$
-            DECLARE cnt int;
-            BEGIN
-              SELECT count(*) INTO cnt FROM memory.items WHERE subject = 'core-secret';
-              IF cnt <> 0 THEN
-                RAISE EXCEPTION 'FORCE RLS FAILED: nero-ops read agent:nero-core scope!';
-              END IF;
-            END \$\$;
-            COMMIT;
-          "
+          BEGIN;
+          SET LOCAL app.allowed_scopes = 'global,agent:nero-ops';
+          DO $$
+          DECLARE cnt int;
+          BEGIN
+            SELECT count(*) INTO cnt FROM memory.items WHERE subject = 'core-secret';
+            IF cnt <> 0 THEN
+              RAISE EXCEPTION 'FORCE RLS FAILED: nero-ops read agent:nero-core scope!';
+            END IF;
+          END $$;
+          COMMIT;
+          SQL
 
-          # 3. Verify hybrid_search() RRF function executes cleanly with halfvec(1024)
-          PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 -c "
-            BEGIN;
-            SET LOCAL app.allowed_scopes = 'global';
-            SELECT item_id, subject, rrf_score
-            FROM memory.hybrid_search('PostgreSQL halfvec', array_fill(0.01::real, ARRAY[1024])::halfvec(1024));
-            COMMIT;
-          " | grep -q "public-fact"
+          # 3. Verify hybrid_search() RRF function executes cleanly with partitioned halfvec(1024) + FTS
+          HYBRID_OUT=$(PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          SET LOCAL app.allowed_scopes = 'global';
+          SELECT item_id, subject, rrf_score
+          FROM memory.hybrid_search('PostgreSQL halfvec', array_fill(0.01::real, ARRAY[1024])::halfvec(1024));
+          COMMIT;
+          SQL
+          )
+          echo "$HYBRID_OUT"
+          echo "$HYBRID_OUT" | grep -q "public-fact"
 
           # 4. Verify concurrency-safe audit hash chain across 20 parallel inserts + append-only guard
           for i in $(seq 1 20); do
@@ -173,7 +182,15 @@ jobs:
           done
           wait
 
-          psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -tAc "
+          CHAIN_RES=$(psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -tAc "
             SELECT valid || ':' || checked_rows FROM security.verify_audit_chain();
-          " | grep -qx "t:20"
-          echo "PostgreSQL 18 + FORCE RLS + Hybrid Search + 20-way Concurrent Audit Hash Chain: ALL PASSED!"
+          ")
+          echo "Audit chain check: $CHAIN_RES"
+          [ "$CHAIN_RES" = "t:20" ]
+
+          # 5. Verify UPDATE on security.audit_events is rejected
+          if psql -h 127.0.0.1 -U postgres -d nero -c "UPDATE security.audit_events SET reason='tampered' WHERE seq_id=1;" 2>/dev/null; then
+            echo "ERROR: append-only audit guard failed!"
+            exit 1
+          fi
+          echo "PostgreSQL 18 + FORCE RLS + Partitioned halfvec Hybrid RRF + 20-way Concurrent Audit Hash Chain: ALL PASSED!"
