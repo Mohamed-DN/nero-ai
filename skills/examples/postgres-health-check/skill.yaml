@@ -1,0 +1,39 @@
+apiVersion: nero.ai/v1
+kind: Skill
+metadata:
+  name: postgres-health-check
+  version: 1.0.0
+  author: nero-engineer
+  signed_by: null # compilato solo alla promozione in stato 'active' con firma admin
+spec:
+  description: >
+    Analizza lo stato di salute di un cluster PostgreSQL homelab (connessioni,
+    bloat, autovacuum, lag replica, cache hit ratio, stato pgBackRest) e produce
+    un report diagnostico strutturato in sola lettura.
+  agent: nero-ops
+  risk_class: R1
+  inputs_schema: schemas/input.json
+  outputs_schema: schemas/report.json
+  permissions:
+    database:
+      access: read-only
+      targets:
+        - pg-homelab-primary
+        - pg-homelab-replica
+    filesystem:
+      access: workspace-only
+    network:
+      egress: none
+  execution:
+    runtime: sandbox
+    timeout_seconds: 120
+    max_retries: 2
+    idempotent: true
+  validation:
+    unit_tests: tests/unit/
+    integration_tests: tests/integration/
+    eval_set: evals/golden.jsonl
+    security_review: required
+  lifecycle:
+    status: draft
+    require_admin_signature: true

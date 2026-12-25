@@ -1,0 +1,76 @@
+# NERO AI — Model Profiles & GPU Lease Policy (RTX 5070 Ti 16 GB)
+# Gli agenti richiedono solo il nome del profilo, mai pesi specifici.
+
+gpu:
+  device: rtx-5070-ti-16gb
+  vram_budget_mb: 14800
+  idle_unload_seconds: 1800
+  preemption_grace_seconds: 45
+  priority_order:
+    - interactive_voice
+    - interactive_chat
+    - mission_step
+    - nightly_dreaming
+    - benchmark
+
+profiles:
+  general:
+    policy: resident
+    primary:
+      engine: basalt
+      base_url: http://127.0.0.1:8080/v1
+      model_id: qwen4-35b-a3b-nvfp4
+      context_length: 32768
+      abliterated: false
+    fallback:
+      engine: llama_cpp
+      base_url: http://127.0.0.1:8081/v1
+      model_id: qwen4-35b-a3b-q3_k_xl
+      context_length: 32768
+      abliterated: false
+
+  coder:
+    # Di giorno usa il modello residente per evitare swap;
+    # in finestra batch può caricare un modello coder dedicato dopo eval Fase 0.
+    policy: batch_window
+    batch_windows_utc:
+      - "01:00-06:30"
+    primary:
+      engine: basalt
+      base_url: http://127.0.0.1:8080/v1
+      model_id: qwen4-35b-a3b-nvfp4
+      context_length: 65536
+      abliterated: false
+    fallback:
+      engine: llama_cpp
+      base_url: http://127.0.0.1:8081/v1
+      model_id: qwen4-35b-a3b-q3_k_xl
+      context_length: 32768
+      abliterated: false
+    cloud_escape_hatch:
+      enabled: false
+      require_human_approval: true
+      require_pii_redaction: true
+
+  reviewer:
+    policy: batch_window
+    prefer_distinct_family_from: coder
+    primary:
+      engine: llama_cpp
+      base_url: http://127.0.0.1:8081/v1
+      model_id: qwen4-35b-a3b-q3_k_xl
+      context_length: 32768
+      abliterated: false
+
+  embed:
+    policy: cpu_only
+    primary:
+      engine: cpu_onnx
+      model_id: bge-m3@1.0
+      dimensions: 1024
+
+  rerank:
+    policy: cpu_only
+    primary:
+      engine: cpu_onnx
+      model_id: bge-reranker-v2-m3@1.0

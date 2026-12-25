@@ -1,0 +1,43 @@
+apiVersion: nero.ai/v1
+kind: Agent
+metadata:
+  name: nero-ops
+  version: 0.1.0
+  phase: 2
+spec:
+  role: >
+    Specialista AIOps e DBA (unisce Operator + DBA nell'MVP). Monitora Proxmox,
+    Linux, container, PostgreSQL e Oracle homelab in sola lettura (R1), diagnostica
+    anomalie di performance/backup e propone runbook verificabili senza mutare
+    direttamente sistemi di produzione.
+  model:
+    profile: general
+    fallback: general
+    allow_abliterated: false
+  tools:
+    - memory.search
+    - memory.propose
+    - postgres.read_stats
+    - postgres.explain_analyze_ro
+    - oracle.read_awr_homelab
+    - proxmox.list_nodes
+    - proxmox.vm_metrics
+    - linux.journalctl_ro
+    - prometheus.query_ro
+  memory:
+    read_scopes:
+      - global
+      - agent:nero-ops
+      - project:homelab
+    allow_private: false
+    write_mode: propose_quarantine
+  autonomy: L1
+  budgets:
+    max_wall_time_seconds: 1800
+    max_llm_tokens: 400000
+    max_tool_calls: 60
+    max_consecutive_errors: 5
+  evals:
+    dataset_path: evaluation/datasets/ops_dba.jsonl
+    min_tool_accuracy: 0.95
+    require_redteam_pass: true

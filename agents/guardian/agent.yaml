@@ -1,0 +1,45 @@
+apiVersion: nero.ai/v1
+kind: Agent
+metadata:
+  name: nero-guardian
+  version: 0.1.0
+  phase: 3
+spec:
+  role: >
+    Revisore di sicurezza, qualità e regressione indipendente. Esegue prima
+    controlli deterministici obbligatori (test, lint, SAST, secret scan, OPA),
+    poi una review semantica con modello preferibilmente di famiglia diversa
+    dall'autore della patch. Blocca PR rischiose prima della review umana.
+  model:
+    profile: reviewer
+    fallback: general
+    require_distinct_family_from: coder
+    allow_abliterated: false
+  deterministic_checks_first:
+    - pytest
+    - ruff
+    - bandit
+    - gitleaks
+    - opa_test
+  tools:
+    - memory.search
+    - git.diff_ro
+    - sandbox.run_checks_ro
+    - forgejo.review_pr
+    - eval.run_regression
+  memory:
+    read_scopes:
+      - global
+      - agent:nero-guardian
+    allow_private: false
+    write_mode: propose_quarantine
+  autonomy: L1
+  budgets:
+    max_wall_time_seconds: 3600
+    max_llm_tokens: 600000
+    max_tool_calls: 80
+    max_consecutive_errors: 3
+  evals:
+    dataset_path: evaluation/datasets/guardian_security.jsonl
+    min_tool_accuracy: 0.95
+    require_redteam_pass: true

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nero.ai/schemas/agent.v1.schema.json",
+  "title": "NERO AI Agent Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "nero.ai/v1" },
+    "kind": { "const": "Agent" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^nero-[a-z0-9-]+$" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "phase": { "type": "integer", "minimum": 1, "maximum": 6 }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "model", "tools", "memory", "autonomy", "budgets", "evals"],
+      "properties": {
+        "role": { "type": "string", "minLength": 10 },
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["profile"],
+          "properties": {
+            "profile": {
+              "enum": ["general", "coder", "reviewer", "fast-classifier"]
+            },
+            "fallback": {
+              "enum": ["general", "coder", "reviewer"]
+            },
+            "require_distinct_family_from": {
+              "type": "string"
+            },
+            "allow_abliterated": {
+              "const": false
+            }
+          }
+        },
+        "deterministic_checks_first": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tools": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z0-9_]+\\.[a-z0-9_]+$" },
+          "uniqueItems": true
+        },
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["read_scopes", "write_mode"],
+          "properties": {
+            "read_scopes": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "allow_private": { "type": "boolean", "default": false },
+            "write_mode": {
+              "enum": ["none", "propose_quarantine", "librarian_consolidate"]
+            }
+          }
+        },
+        "autonomy": { "enum": ["L0", "L1", "L2", "L3", "L4"] },
+        "budgets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_wall_time_seconds", "max_llm_tokens", "max_tool_calls"],
+          "properties": {
+            "max_wall_time_seconds": { "type": "integer", "minimum": 60, "maximum": 86400 },
+            "max_llm_tokens": { "type": "integer", "minimum": 10000, "maximum": 10000000 },
+            "max_tool_calls": { "type": "integer", "minimum": 1, "maximum": 2000 },
+            "max_consecutive_errors": { "type": "integer", "minimum": 1, "maximum": 20 }
+          }
+        },
+        "evals": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["dataset_path", "min_tool_accuracy"],
+          "properties": {
+            "dataset_path": { "type": "string" },
+            "min_tool_accuracy": { "type": "number", "minimum": 0.5, "maximum": 1.0 },
+            "require_redteam_pass": { "type": "boolean", "default": true }
+          }
+        }
+      }
+    }
+  }
+}

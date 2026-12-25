@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nero.ai/schemas/skill.v1.schema.json",
+  "title": "NERO AI Skill Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "nero.ai/v1" },
+    "kind": { "const": "Skill" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "author"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "author": { "type": "string" },
+        "signed_by": { "type": ["string", "null"] }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "description",
+        "agent",
+        "risk_class",
+        "inputs_schema",
+        "outputs_schema",
+        "permissions",
+        "execution",
+        "validation",
+        "lifecycle"
+      ],
+      "properties": {
+        "description": { "type": "string", "minLength": 10 },
+        "agent": { "type": "string", "pattern": "^nero-[a-z0-9-]+$" },
+        "risk_class": { "enum": ["R0", "R1", "R2", "R3", "R4"] },
+        "inputs_schema": { "type": "string" },
+        "outputs_schema": { "type": "string" },
+        "permissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["database", "filesystem", "network"],
+          "properties": {
+            "database": {
+              "type": "object",
+              "required": ["access"],
+              "properties": {
+                "access": { "enum": ["none", "read-only", "sandbox-rw"] },
+                "targets": { "type": "array", "items": { "type": "string" } }
+              }
+            },
+            "filesystem": {
+              "type": "object",
+              "required": ["access"],
+              "properties": {
+                "access": { "enum": ["none", "workspace-ro", "workspace-only"] }
+              }
+            },
+            "network": {
+              "type": "object",
+              "required": ["egress"],
+              "properties": {
+                "egress": { "enum": ["none", "allowlist"] },
+                "allowlist": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "execution": {
+          "type": "object",
+          "required": ["runtime", "timeout_seconds", "max_retries", "idempotent"],
+          "properties": {
+            "runtime": { "enum": ["sandbox", "mcp-readonly"] },
+            "timeout_seconds": { "type": "integer", "minimum": 5, "maximum": 3600 },
+            "max_retries": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "idempotent": { "type": "boolean" }
+          }
+        },
+        "validation": {
+          "type": "object",
+          "required": ["unit_tests", "eval_set", "security_review"],
+          "properties": {
+            "unit_tests": { "type": "string" },
+            "integration_tests": { "type": "string" },
+            "eval_set": { "type": "string" },
+            "security_review": { "enum": ["required"] }
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "required": ["status", "require_admin_signature"],
+          "properties": {
+            "status": { "enum": ["draft", "candidate", "reviewed", "active", "deprecated", "revoked"] },
+            "require_admin_signature": { "const": true }
+          }
+        }
+      }
+    }
+  }
+}

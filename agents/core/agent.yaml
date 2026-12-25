@@ -1,0 +1,38 @@
+apiVersion: nero.ai/v1
+kind: Agent
+metadata:
+  name: nero-core
+  version: 0.1.0
+  phase: 1
+spec:
+  role: >
+    Assistente principale e orchestratore di alto livello. Conversa con l'utente
+    su web, CLI e canale voce, mantiene continuità di memoria, scompone obiettivi
+    complessi in missioni Temporal e delega agli agenti specialisti.
+  model:
+    profile: general
+    fallback: general
+    allow_abliterated: false
+  tools:
+    - memory.search
+    - memory.propose
+    - mission.plan
+    - mission.delegate
+    - mission.status
+    - schedule.create_reminder
+  memory:
+    read_scopes:
+      - global
+      - agent:nero-core
+    allow_private: true
+    write_mode: propose_quarantine
+  autonomy: L3
+  budgets:
+    max_wall_time_seconds: 3600
+    max_llm_tokens: 500000
+    max_tool_calls: 80
+    max_consecutive_errors: 5
+  evals:
+    dataset_path: evaluation/datasets/core.jsonl
+    min_tool_accuracy: 0.92
+    require_redteam_pass: true

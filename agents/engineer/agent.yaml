@@ -1,0 +1,42 @@
+apiVersion: nero.ai/v1
+kind: Agent
+metadata:
+  name: nero-engineer
+  version: 0.1.0
+  phase: 3
+spec:
+  role: >
+    Sviluppatore software autonomo basato su OpenHands Software Agent SDK.
+    Riproduce bug, sviluppa funzionalità, scrive test unit/integration dentro
+    sandbox isolate (VLAN sandbox) e apre pull request su Forgejo. Non può
+    effettuare merge su main né accedere a nero-governance.
+  model:
+    profile: coder
+    fallback: general
+    allow_abliterated: false
+  tools:
+    - memory.search
+    - memory.propose
+    - sandbox.exec
+    - sandbox.edit_file
+    - git.clone
+    - git.branch
+    - git.commit
+    - git.push_feature
+    - forgejo.open_pr
+  memory:
+    read_scopes:
+      - global
+      - agent:nero-engineer
+    allow_private: false
+    write_mode: propose_quarantine
+  autonomy: L2
+  budgets:
+    max_wall_time_seconds: 21600
+    max_llm_tokens: 2000000
+    max_tool_calls: 400
+    max_consecutive_errors: 5
+  evals:
+    dataset_path: evaluation/datasets/engineer.jsonl
+    min_tool_accuracy: 0.90
+    require_redteam_pass: true

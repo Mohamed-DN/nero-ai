@@ -1,0 +1,54 @@
+# =============================================================================
+# NERO AI — Phase 2 (Durable Agents & Zero-Trust Policy) Compose Overlay
+# Adds: Temporal Server (PostgreSQL 18 backend), Temporal UI, OPA PDP.
+# Usage: docker compose -f docker-compose.phase1.yml -f docker-compose.phase2.yml up -d
+# =============================================================================
+
+services:
+  temporal:
+    image: temporalio/auto-setup:latest
+    container_name: nero-temporal
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TZ: UTC
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-nero_app}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      DBNAME: temporal
+      VISIBILITY_DBNAME: temporal_visibility
+    ports:
+      - "127.0.0.1:7233:7233"
+
+  temporal-ui:
+    image: temporalio/ui:latest
+    container_name: nero-temporal-ui
+    restart: unless-stopped
+    depends_on:
+      - temporal
+    environment:
+      TZ: UTC
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://127.0.0.1:3000
+    ports:
+      - "127.0.0.1:8088:8080"
+
+  opa:
+    image: openpolicyagent/opa:latest
+    container_name: nero-opa
+    restart: unless-stopped
+    command:
+      - "run"
+      - "--server"
+      - "--addr=0.0.0.0:8181"
+      - "--log-level=info"
+      - "/policies"
+    ports:
+      - "127.0.0.1:8181:8181"
+    volumes:
+      # In produzione: sostituire con bundle firmato da nero-governance (ADR-0005)
+      - ../../policies:/policies:ro

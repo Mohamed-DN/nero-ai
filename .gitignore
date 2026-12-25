@@ -1,0 +1,33 @@
+# Secrets & local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Local runtime data & models
+.data/
+models/
+*.gguf
+*.basalt
+*.safetensors
+*.onnx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Containers & OS
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
