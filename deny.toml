@@ -1,4 +1,4 @@
-# cargo-deny configuration for NERO AI v3 Rust workspace
+# cargo-deny configuration for NERO AI v4.0 Rust workspace
 
 [graph]
 all-features = false
@@ -28,7 +28,9 @@ allow = [
 [bans]
 multiple-versions = "allow"
 wildcards = "allow"
-deny = []
+deny = [
+    { crate = "redis", reason = "NERO AI v4.0 is 100% Valkey 9 via pure-Rust RESP client; Redis crates are prohibited." },
+]
 
 [sources]
 unknown-registry = "deny"
