@@ -26,3 +26,7 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
 ## [2026-12-29] handover | Added Universal AI & Operator Handover (`HANDOVER.md`)
 - Created `HANDOVER.md` with copy-paste AI bootstrap prompt, live `v0.8.0` topology (`*.darknero.com:8080`), 11 solved pitfalls, verified vs unproven split, and P0–P3 backlog.
 - Cross-linked from `README.md`, `AGENTS.md`, and `wiki/index.md`.
+
+## [2026-12-29] verification | Private memory tools
+
+- Added the [private dispatch matrix](audits/private-tool-dispatch.md) and a control-plane regression test. Persistent SQL and remote exporters need separate verification.

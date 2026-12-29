@@ -1798,6 +1798,47 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn private_tool_calls_keep_memory_hooks_and_telemetry_unchanged() {
+        let cp = Arc::new(NeroControlPlane::new(
+            Arc::new(ToolGateway::new()),
+            Arc::new(GpuResourceManager::for_rtx_5070_ti(false)),
+            Arc::new(ModelRouter::with_default_nero_profiles()),
+        ));
+        let counts = || {
+            (
+                cp.memory.list_items().len(),
+                cp.harness.hooks.recent_history(256).len(),
+                cp.observability.list_timeseries(256).len(),
+            )
+        };
+        let baseline = counts();
+        for (mode, tool, allowed) in [
+            (MemoryMode::SecretReadOnly, "memory_search", true),
+            (MemoryMode::SecretReadOnly, "memory_write", false),
+            (MemoryMode::Detached, "memory_search", false),
+            (MemoryMode::Detached, "memory_write", false),
+        ] {
+            let arguments = if tool == "memory_search" {
+                serde_json::json!({"query":"E0382"})
+            } else {
+                serde_json::json!({"subject":"fixture","content":"synthetic"})
+            };
+            let result = harness_execute_tool(
+                State(Arc::clone(&cp)),
+                Json(ExecuteToolReq {
+                    tool_name: tool.to_string(),
+                    arguments,
+                    memory_mode: mode,
+                    agent_name: "nero-core".to_string(),
+                }),
+            )
+            .await;
+            assert_eq!(result.0.allowed, allowed, "{mode:?} {tool}");
+            assert_eq!(counts(), baseline, "{mode:?} {tool}");
+        }
+    }
+
+    #[tokio::test]
     async fn rust_control_plane_bootstraps_and_enforces_admin_auth() {
         let gw = Arc::new(ToolGateway::new().with_admin_token("rust-admin-secret"));
         let gpu = Arc::new(GpuResourceManager::for_rtx_5070_ti(false));
