@@ -1051,6 +1051,7 @@
 
     const el = id => document.getElementById(id);
     Object.assign(I18N.en, {
+      previewMode:'Preview · Separate history',noGpu:'GPU sensor unavailable',noSample:'No recent physical measurements',
       refs:'Memory references',refsHint:'Memory entries retrieved for context. Short IDs are labels only.',
       saveFailed:'Session save failed. Copy this turn before leaving.',ramOnly:'Session held in RAM only.',
       episodeFailed:'Session saved. Memory update failed.',stored:'Session saved',
@@ -1077,6 +1078,7 @@
       offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
     });
     Object.assign(I18N.it, {
+      previewMode:'Anteprima · Cronologia separata',noGpu:'Sensore GPU non disponibile',noSample:'Nessuna misura fisica recente',
       refs:'Riferimenti di memoria',refsHint:'Voci recuperate per il contesto. Gli ID brevi sono solo etichette.',
       saveFailed:'Sessione non salvata. Copia questo scambio prima di uscire.',ramOnly:'Sessione disponibile solo in RAM.',
       episodeFailed:'Sessione salvata. Aggiornamento memoria fallito.',stored:'Sessione salvata',
@@ -1424,12 +1426,48 @@
       }
     }
 
+    let sensorRequest=0;
+    function renderGpu(hw) {
+      const {memory_total_mb:total,memory_used_mb:used}=hw;
+      const valid=hw.nvidia_smi_available===true && hw.stale!==true &&
+        (hw.sample_age_secs==null || hw.sample_age_secs<=45) &&
+        Number.isFinite(total) && total>0 && Number.isFinite(used) && used>=0 && used<=total;
+      const bar=el('vramBar');
+      bar.parentElement.hidden=!valid;
+      if (!valid) {
+        bar.style.width='0%';
+        el('kpiGpu').textContent=el('gpuState').textContent='—';
+        el('kpiGpuSub').textContent=t('noGpu');
+        el('gpuPanel').textContent=t('noSample');
+        el('gpuDetails').textContent='';
+        return;
+      }
+      const pct=Math.round(100*used/total);
+      bar.style.width=pct+'%';
+      el('kpiGpu').textContent=el('gpuState').textContent=pct+'% VRAM';
+      el('kpiGpuSub').textContent=used+' / '+total+' MiB';
+      el('gpuPanel').textContent=hw.gpu_name||'GPU';
+      el('gpuDetails').textContent=[
+        [hw.temperature_c,' °C'],[hw.power_watts,' W'],[hw.utilization_pct,'% GPU']
+      ].filter(([n])=>Number.isFinite(n)).map(([n,unit])=>n+unit).join(' · ');
+    }
+
+    async function refreshGpu() {
+      const request=++sensorRequest;
+      let sample={};
+      try {
+        const res=await fetch('/api/v1/gpu/hardware',{signal:AbortSignal.timeout(6000)});
+        if (res.ok) sample=await res.json();
+      } catch { /* Missing readings clear the previous sample. */ }
+      if (request===sensorRequest) renderGpu(sample||{});
+    }
+
     async function refreshAll() {
+      if (el('view-dashboard').classList.contains('active')) refreshGpu();
       loadSessions();
       try {
-        const [ovRes, hwRes, capRes, domRes, pgRes] = await Promise.all([
+        const [ovRes, capRes, domRes, pgRes] = await Promise.all([
           fetch('/api/v1/overview'),
-          fetch('/api/v1/gpu/hardware'),
           fetch('/api/v1/harness/capabilities'),
           fetch('/api/v1/domains'),
           fetch('/api/v1/persistence/status')
@@ -1437,8 +1475,12 @@
         if (!ovRes.ok) throw Error();
         const data = await ovRes.json();
         showProfiles(data.models);
-        if (![hwRes,capRes,domRes,pgRes].every(r=>r.ok)) throw Error();
-        const hw = await hwRes.json();
+        if (ovRes.headers.get('X-Nero-Workspace')==='preview') {
+          const label=document.querySelector('.footnote [data-i18n]');
+          label.dataset.i18n='previewMode';
+          label.textContent=t('previewMode');
+        }
+        if (![capRes,domRes,pgRes].every(r=>r.ok)) throw Error();
         const cap = await capRes.json();
         const dom = await domRes.json();
         const pg = await pgRes.json();
@@ -1469,18 +1511,6 @@
         document.getElementById('kpiAudit').textContent = data.governance.audit_valid ? `OK (${data.governance.audit_events})` : 'BROKEN';
         document.getElementById('auditBadge').textContent = data.governance.audit_valid ? `Audit OK (${data.governance.audit_events})` : 'AUDIT BROKEN';
 
-        // GPU — prefers live physical nvidia-smi / WSL2 /dev/dxg readings when available
-        const g = data.gpu;
-        const budget = hw.nvidia_smi_available ? hw.memory_total_mb : (g.vram_budget_mb || 14800);
-        const used = hw.nvidia_smi_available ? hw.memory_used_mb : (g.vram_used_mb || 0);
-        const pct = Math.min(100, Math.round((used / Math.max(1, budget)) * 100));
-        const activeModel = g.active_model_id || (hw.nvidia_smi_available ? `${hw.temperature_c}°C · ${hw.power_watts}W` : t('idle'));
-        document.getElementById('vramBar').style.width = pct + '%';
-        document.getElementById('gpuState').textContent = hw.nvidia_smi_available ? `${pct}% VRAM` : activeModel;
-        document.getElementById('kpiGpu').textContent = activeModel;
-        document.getElementById('kpiGpuSub').textContent = `${used} / ${budget} MiB · Driver ${hw.driver_version}`;
-        document.getElementById('gpuPanel').textContent = `${hw.gpu_name || g.device_name} — ${used} / ${budget} MiB (${pct}%)`;
-        document.getElementById('gpuDetails').textContent = `sensor: ${hw.nvidia_smi_available ? 'nvidia-smi (live)' : hw.driver_version} · ${hw.temperature_c}°C · ${hw.power_watts}W · ${hw.utilization_pct}% util · swaps: ${g.swap_count} · prefix hits: ${g.prefix_cache_hits}`;
 
         // Harness Capabilities + Skill chips
         const sxOk = cap.web_access && cap.web_access.searxng_reachable;
@@ -1534,7 +1564,7 @@
       } catch (e) {
         disconnected=true;
         if (!syncTime) {
-          for (const id of ['modelsList','gpuPanel','trend']) el(id).textContent='—';
+          for (const id of ['modelsList','trend']) el(id).textContent='—';
         }
         syncLabels();
       }
@@ -1567,7 +1597,7 @@
 
         const s = ts.summary || {};
         el('kpiTps').textContent = s.total_ai_requests ? `${s.last_tps ?? '—'} tok/s` : '—';
-        document.getElementById('kpiLatency').textContent = `${t('lat_prefix')}: ${s.last_latency_ms || 0} ms · ${t('turns_prefix')}: ${s.total_ai_requests || 0}`;
+        el('kpiLatency').textContent=s.total_ai_requests ? `${t('lat_prefix')} ${s.last_latency_ms ?? '—'} ms · ${t('turns_prefix')} ${s.total_ai_requests}` : t('noData');
         document.getElementById('kpiVecSub').textContent = `Qdrant: ${s.vector_points_synced || 0} ${t('qdrant_synced')}`;
         document.getElementById('kpiHooksSub').textContent = `${s.hooks_blocked || 0} ${t('blocked_lbl')} / ${s.hooks_fired || 0} ${t('fired_lbl')}`;
         document.getElementById('navSpansCount').textContent = s.otlp_spans_exported || 0;
@@ -2208,6 +2238,7 @@
     refreshAll();
     switchView('console');
     setInterval(() => {
+      if (!document.hidden && el('view-dashboard').classList.contains('active')) refreshGpu();
       if (!document.hidden && document.querySelector('#view-dashboard.active, #view-observability.active')) refreshObservability();
     }, 8000);
   </script>

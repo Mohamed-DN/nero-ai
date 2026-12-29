@@ -21,6 +21,12 @@ Run `python tests/test_console_ui.py` with Playwright and its Chromium binary in
 
 ### Standard chat durability
 
+#### Local preview with separate history
+
+Build `localhost/nero-os:console-live-qa` using the command below. With Podman running, use `python scripts/console_preview.py start` from the repository root. Open [the standalone preview](http://127.0.0.1:8792/). Use `status` to check the packaged UI, database, cache, policy service and administrative guard. Use `stop` to stop only this preview. Start reuses existing containers. A new image tag does not replace a previously created pod. Keep this checkout available for the read-only policy and Caddy mounts.
+
+The [launcher](scripts/console_preview.py) expects locally cached images and the Windows model bridges on 8081 and 11435. It shares local inference capacity with the primary stack. PostgreSQL, Valkey and OPA are private to the preview pod. Standard history is retained on stop/start in the preview's own database volume. Do not remove the pod or prune volumes containing wanted history. The preview has its own scheduler. Administrative routes are locked by an ephemeral token. No production credentials, GPU sensor, search service, vector store, tracing service or infrastructure connectors are configured. The [proxy](infrastructure/podman/preview.Caddyfile) exposes only the console, site and application API on host loopback. Use only on a trusted single-user workstation.
+
 The model selectors use the primary model name from the router overview. The actual engine can differ on fallback. A separate disclosure under the answer shows retrieved memory references. Only short hexadecimal labels survive in the optional `memory_refs` field of standard session events. Older events load with an empty list. Labels are informational, unsuitable for unique lookups and excluded from the copied reply and ShareGPT export.
 
 The optional [live browser test](tests/test_console_live.py) requires a preinstalled Ollama model reachable through Podman's host gateway. It creates a separate network and disposable PostgreSQL 19 cluster, publishes a temporary API on host loopback, and sends two synthetic prompts with tools disabled. The model may remain loaded according to the Ollama keep-alive configuration. Use the local bridge port if it differs from the Ollama default.

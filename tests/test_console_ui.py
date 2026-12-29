@@ -201,6 +201,19 @@ class ConsoleTests(unittest.TestCase):
             page.keyboard.press("Enter")
             page.wait_for_selector("#view-dashboard.active")
             self.assertIn("Offline", page.inner_text("#syncState"))
+            page.evaluate("""() => renderGpu({nvidia_smi_available:true,stale:false,
+                temperature_c:36,memory_used_mb:400,memory_total_mb:1000})""")
+            self.assertEqual(page.inner_text("#gpuState"), "40% VRAM")
+            self.assertIn("36 °C", page.inner_text("#gpuDetails"))
+            for flags in [{"stale": True}, {"sample_age_secs": 46}, {"nvidia_smi_available": False}]:
+                page.evaluate(
+                    """flags=>renderGpu({nvidia_smi_available:true, temperature_c:42,
+                    memory_used_mb:400,memory_total_mb:1000,...flags})""",
+                    flags,
+                )
+                self.assertEqual(page.inner_text("#gpuState"), "—")
+                self.assertEqual(page.inner_text("#gpuDetails"), "")
+                self.assertFalse(page.locator("#vramBar").is_visible())
             for width in (320, 390, 768, 1360):
                 page.set_viewport_size({"width": width, "height": 820})
                 for view in ("console", "dashboard", "vault", "harness", "observability", "governance"):

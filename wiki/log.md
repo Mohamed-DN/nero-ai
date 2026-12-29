@@ -87,3 +87,7 @@ The [stream handler](../crates/nero-control-plane/src/lib.rs) reports session an
 ## [2026-12-29] console | Local model and memory references
 
 The [live browser test](../tests/test_console_live.py) uncovered memory labels included in copied answers. The [console](../crates/nero-control-plane/src/static/index.html) now separates references from reply text and reads profile labels from the router. Standard [session events](../crates/nero-harness/src/session_log.rs) retain short labels across API restarts. The live Ollama test and isolated failure test passed on the same local build.
+
+## [2026-12-29] console | Standalone preview
+
+The [preview launcher](../scripts/console_preview.py) separates preview history and scheduled work from the existing stack. The [dashboard](../crates/nero-control-plane/src/static/index.html) hides virtual, invalid and stale GPU readings. See [handover](../HANDOVER.md) for scope and lifecycle.

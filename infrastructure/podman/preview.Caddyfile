@@ -1,0 +1,27 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	route {
+		@wrongHost not host 127.0.0.1
+		respond @wrongHost 403
+		header Cache-Control "no-store"
+		header X-Nero-Workspace preview
+		header X-Frame-Options "DENY"
+		header Referrer-Policy "no-referrer"
+		@cross header Sec-Fetch-Site cross-site
+		respond @cross 403
+		@write {
+			not method GET HEAD
+			not header Origin http://127.0.0.1:8792
+		}
+		respond @write 403
+		@console path / /api/v1/* /site /site/*
+		reverse_proxy @console 127.0.0.1:8000 {
+			flush_interval -1
+		}
+		respond 404
+	}
+}
