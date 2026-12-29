@@ -439,9 +439,11 @@ jobs:
 
           curl -fsS "http://127.0.0.1:8000/api/v1/sentinel/fleet?letter=O" | grep -q "ora-rac-sandbox-01"
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/fleet/audit | grep -q "nero-pg19-core"
-          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan -H "Content-Type: application/json" -d '{"target":"nero-pg19-core","scenario":"cpu_load_spike","duration_secs":15}')" = "403" ]
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan -H "Content-Type: application/json" -d '{"target":"ora-rac-sandbox-01","scenario":"lock_contention","duration_secs":15}')" = "401" ]
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan -H "Content-Type: application/json" -H "X-Nero-Admin-Token: ci-e2e-admin-secret" -d '{"target":"nero-pg19-core","scenario":"cpu_load_spike","duration_secs":15}')" = "403" ]
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan \
             -H "Content-Type: application/json" \
+            -H "X-Nero-Admin-Token: ci-e2e-admin-secret" \
             -d '{"target":"ora-rac-sandbox-01","scenario":"lock_contention","duration_secs":15}' \
             | grep -q '"environment":"sandbox"'
 
@@ -575,10 +577,14 @@ jobs:
           [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/mcp -H "Content-Type: application/json" -H "Origin: https://evil.example" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = "403" ]
           [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/mcp -H "Content-Type: application/json" -H "Mcp-Session-Id: legacy" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = "400" ]
 
+          # Unpinned mcp_call MUST fail closed via mcp_pin_guard
+          grep -q '"blocked_by":"mcp_pin_guard"' <<< "$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute -H "Content-Type: application/json" -d '{"tool_name":"mcp_call","arguments":{"server_id":"untrusted","tool_name":"drop_db"},"memory_mode":"standard"}')"
+
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)
           grep -q "nero_sentinel_forensic_incidents 1" <<< "$APID_METRICS"
-          grep -q "nero_harness_hooks_blocked_total 2" <<< "$APID_METRICS"
+          grep -q "nero_pg_write_errors_total 0" <<< "$APID_METRICS"
+          grep -q "nero_harness_hooks_blocked_total 3" <<< "$APID_METRICS"
           grep -q "nero_api_requests_total" <<< "$APID_METRICS"
           grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1" <<< "$(curl -fsS http://127.0.0.1:8092/metrics)"
           grep -q "nero_gpu_vram_budget_mb 14800" <<< "$(curl -fsS http://127.0.0.1:8091/metrics)"
