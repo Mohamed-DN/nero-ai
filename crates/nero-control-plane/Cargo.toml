@@ -18,8 +18,10 @@ nero-memory = { path = "../nero-memory" }
 nero-model-router = { path = "../nero-model-router" }
 nero-sentinel = { path = "../nero-sentinel" }
 nero-tool-gateway = { path = "../nero-tool-gateway" }
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }
 

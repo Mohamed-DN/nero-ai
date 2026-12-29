@@ -7,6 +7,12 @@
 //! - 10D Bi-Temporal Memory + HippoRAG 2 PPR + JetBrains Observation Masking + Claim-Check
 //! - World Model + Persistent Goals + Bounded Spawner + MAST Guard + 11-Stage RSI + Dreaming + Arenas
 
+pub mod observability;
+
+use crate::observability::{
+    AiTelemetryPoint, ObservabilityEngine, OpenInferenceSpan, PortalEndpointStatus,
+    VectorSearchReq, VectorSyncReport,
+};
 use axum::{
     extract::{Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
@@ -28,8 +34,8 @@ use nero_evolution::{
 };
 use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
 use nero_harness::{
-    dispatch_tool_with_hooks, GoalRun, HookEvaluation, HookInvocation, HookSpec, NeroHarness,
-    StartGoalRequest, ToolDispatchRequest, ToolDispatchResult,
+    dispatch_tool_with_hooks, GoalRun, HookEvaluation, HookInvocation, HookSpec, HookVerdictKind,
+    NeroHarness, StartGoalRequest, ToolDispatchRequest, ToolDispatchResult,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -58,7 +64,7 @@ use std::sync::{
 use uuid::Uuid;
 
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
-pub const VERSION: &str = "0.6.0";
+pub const VERSION: &str = "0.6.1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -104,6 +110,7 @@ pub struct NeroControlPlane {
     pub arena: ModelArena,
     pub sentinel: NeroSentinelEngine,
     pub harness: NeroHarness,
+    pub observability: ObservabilityEngine,
     database_addr: Option<String>,
     missions: RwLock<HashMap<String, Mission>>,
     http_requests_total: AtomicU64,
@@ -137,6 +144,7 @@ impl NeroControlPlane {
             arena: ModelArena::new(14_800),
             sentinel: NeroSentinelEngine::new(),
             harness: NeroHarness::new(),
+            observability: ObservabilityEngine::from_env(),
             database_addr,
             missions: RwLock::new(HashMap::new()),
             http_requests_total: AtomicU64::new(0),
@@ -545,6 +553,19 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/harness/goals/{id}", get(harness_get_goal))
         .route("/api/v1/harness/goals/{id}/step", post(harness_step_goal))
         .route("/api/v1/harness/goals/{id}/stop", post(harness_stop_goal))
+        .route("/api/v1/observability/portals", get(observability_portals))
+        .route(
+            "/api/v1/observability/timeseries",
+            get(observability_timeseries),
+        )
+        .route(
+            "/api/v1/observability/vector/sync",
+            post(observability_vector_sync),
+        )
+        .route(
+            "/api/v1/observability/vector/search",
+            post(observability_vector_search),
+        )
         .route("/v1/models", get(openai_models))
         .route("/v1/chat/completions", post(openai_chat_completions))
         .route("/v1/embeddings", post(openai_embeddings))
@@ -587,6 +608,7 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
     let gw_metrics = st.gateway.prometheus_metrics().await;
     let gpu_metrics = st.gpu.prometheus_metrics().await;
     let rtr_metrics = st.router.prometheus_metrics();
+    let tps_last = st.observability.chat_tps_x100_last.load(Ordering::Relaxed) as f64 / 100.0;
     format!(
         "# HELP nero_api_requests_total Total HTTP requests handled by Rust nero-apid.\n\
          # TYPE nero_api_requests_total counter\n\
@@ -600,11 +622,47 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
          # HELP nero_sentinel_forensic_incidents Total forensic incidents detected by The Watcher.\n\
          # TYPE nero_sentinel_forensic_incidents gauge\n\
          nero_sentinel_forensic_incidents {}\n\
+         # HELP nero_ai_chat_requests_total Total AI inference turns routed via nero-apid.\n\
+         # TYPE nero_ai_chat_requests_total counter\n\
+         nero_ai_chat_requests_total {}\n\
+         # HELP nero_ai_chat_tokens_total Total AI completion tokens generated.\n\
+         # TYPE nero_ai_chat_tokens_total counter\n\
+         nero_ai_chat_tokens_total {}\n\
+         # HELP nero_ai_chat_latency_ms_last Latest AI chat turn latency in milliseconds.\n\
+         # TYPE nero_ai_chat_latency_ms_last gauge\n\
+         nero_ai_chat_latency_ms_last {}\n\
+         # HELP nero_ai_chat_tps_last Latest AI decode speed in tokens per second.\n\
+         # TYPE nero_ai_chat_tps_last gauge\n\
+         nero_ai_chat_tps_last {:.2}\n\
+         # HELP nero_harness_hooks_fired_total Total lifecycle hook evaluations.\n\
+         # TYPE nero_harness_hooks_fired_total counter\n\
+         nero_harness_hooks_fired_total {}\n\
+         # HELP nero_harness_hooks_blocked_total Total tool/stop events blocked by lifecycle hooks.\n\
+         # TYPE nero_harness_hooks_blocked_total counter\n\
+         nero_harness_hooks_blocked_total {}\n\
+         # HELP nero_vector_points_synced_total Total 1024-dim memory vectors synced into Qdrant.\n\
+         # TYPE nero_vector_points_synced_total gauge\n\
+         nero_vector_points_synced_total {}\n\
+         # HELP nero_otlp_spans_exported_total Total OpenInference OTLP spans exported to Arize Phoenix.\n\
+         # TYPE nero_otlp_spans_exported_total counter\n\
+         nero_otlp_spans_exported_total {}\n\
          {gw_metrics}{gpu_metrics}{rtr_metrics}",
         st.http_requests_total.load(Ordering::Relaxed),
         st.list_missions().len(),
         st.artifacts.count(),
         st.sentinel.watcher.list_incidents().len(),
+        st.observability.chat_requests_total.load(Ordering::Relaxed),
+        st.observability.chat_tokens_total.load(Ordering::Relaxed),
+        st.observability.chat_latency_ms_last.load(Ordering::Relaxed),
+        tps_last,
+        st.observability.hooks_fired_total.load(Ordering::Relaxed),
+        st.observability.hooks_blocked_total.load(Ordering::Relaxed),
+        st.observability
+            .vector_points_synced_total
+            .load(Ordering::Relaxed),
+        st.observability
+            .otlp_spans_exported_total
+            .load(Ordering::Relaxed),
     )
 }
 
@@ -964,8 +1022,9 @@ async fn autonomous_chat(
     let reply = if !raw_content.trim().is_empty() {
         raw_content.to_string()
     } else {
-        raw["choices"][0]["message"]["reasoning"]
+        raw["choices"][0]["message"]["reasoning_content"]
             .as_str()
+            .or_else(|| raw["choices"][0]["message"]["reasoning"].as_str())
             .unwrap_or_default()
             .to_string()
     };
@@ -984,12 +1043,50 @@ async fn autonomous_chat(
     episode.source_ref = format!("agent:{}", reflex.target_agent);
     let _ = st.memory.ingest(episode);
 
+    let latency_ms = started.elapsed().as_millis() as u64;
+    let prompt_tokens = raw["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
+    let completion_tokens = raw["usage"]["completion_tokens"].as_u64().unwrap_or(0);
+    let fallback_tps = if latency_ms > 0 {
+        (completion_tokens as f64) / (latency_ms as f64 / 1000.0)
+    } else {
+        0.0
+    };
+    let tps = raw["timings"]["predicted_per_second"]
+        .as_f64()
+        .unwrap_or(fallback_tps);
+    st.observability.record_ai_sample(AiTelemetryPoint {
+        recorded_at: Timestamp::now(),
+        event_kind: "chat".to_string(),
+        profile: profile.clone(),
+        routed_agent: reflex.target_agent.clone(),
+        latency_ms,
+        prompt_tokens,
+        completion_tokens,
+        tokens_per_sec: (tps * 100.0).round() / 100.0,
+        memory_citations: citations.len(),
+        success: true,
+    });
+    let span_name = format!("nero.chat.{profile}");
+    st.observability
+        .emit_openinference_span(OpenInferenceSpan {
+            span_name: &span_name,
+            openinference_kind: "LLM",
+            model_name: &profile,
+            input_preview: &req.message,
+            output_preview: &reply,
+            latency_ms,
+            prompt_tokens,
+            completion_tokens,
+        })
+        .await;
+
     Ok(Json(serde_json::json!({
         "reply": reply,
         "profile": profile,
         "routed_agent": reflex.target_agent,
         "memory_citations": citations,
-        "latency_ms": started.elapsed().as_millis() as u64,
+        "latency_ms": latency_ms,
+        "tokens_per_sec": (tps * 100.0).round() / 100.0,
         "usage": raw.get("usage").cloned().unwrap_or_else(|| serde_json::json!({})),
     })))
 }
@@ -1201,14 +1298,33 @@ async fn harness_fire_hook(
     State(st): State<Arc<NeroControlPlane>>,
     Json(inv): Json<HookInvocation>,
 ) -> Json<HookEvaluation> {
-    Json(st.harness.hooks.fire(&inv).await)
+    let eval = st.harness.hooks.fire(&inv).await;
+    st.observability
+        .record_hook_eval(eval.verdict != HookVerdictKind::Allow);
+    Json(eval)
 }
 
 async fn harness_dispatch_tool(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<ToolDispatchRequest>,
 ) -> Json<ToolDispatchResult> {
-    Json(dispatch_tool_with_hooks(&st.harness.hooks, &st.gateway, &req).await)
+    let res = dispatch_tool_with_hooks(&st.harness.hooks, &st.gateway, &req).await;
+    st.observability.record_hook_eval(!res.allowed);
+    let tool_span = format!("nero.tool.{}", req.tool_name);
+    let args_str = req.arguments.to_string();
+    st.observability
+        .emit_openinference_span(OpenInferenceSpan {
+            span_name: &tool_span,
+            openinference_kind: "TOOL",
+            model_name: &req.agent_name,
+            input_preview: &args_str,
+            output_preview: &res.reason,
+            latency_ms: 5,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+        })
+        .await;
+    Json(res)
 }
 
 async fn harness_list_goals(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<GoalRun>> {
@@ -1261,6 +1377,59 @@ async fn harness_stop_goal(
         .stop_run(&id)
         .map(Json)
         .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn observability_portals(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<Vec<PortalEndpointStatus>> {
+    Json(st.observability.portal_statuses().await)
+}
+
+#[derive(Debug, Deserialize)]
+struct TimeseriesQuery {
+    #[serde(default = "default_ts_limit")]
+    limit: usize,
+}
+
+const fn default_ts_limit() -> usize {
+    60
+}
+
+async fn observability_timeseries(
+    State(st): State<Arc<NeroControlPlane>>,
+    Query(q): Query<TimeseriesQuery>,
+) -> Json<serde_json::Value> {
+    let points = st.observability.list_timeseries(q.limit);
+    Json(serde_json::json!({
+        "points": points,
+        "summary": {
+            "total_ai_requests": st.observability.chat_requests_total.load(Ordering::Relaxed),
+            "total_tokens": st.observability.chat_tokens_total.load(Ordering::Relaxed),
+            "last_latency_ms": st.observability.chat_latency_ms_last.load(Ordering::Relaxed),
+            "last_tps": st.observability.chat_tps_x100_last.load(Ordering::Relaxed) as f64 / 100.0,
+            "hooks_fired": st.observability.hooks_fired_total.load(Ordering::Relaxed),
+            "hooks_blocked": st.observability.hooks_blocked_total.load(Ordering::Relaxed),
+            "vector_points_synced": st.observability.vector_points_synced_total.load(Ordering::Relaxed),
+            "otlp_spans_exported": st.observability.otlp_spans_exported_total.load(Ordering::Relaxed),
+        }
+    }))
+}
+
+async fn observability_vector_sync(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<VectorSyncReport> {
+    Json(
+        st.observability
+            .sync_memory_to_qdrant(&st.memory, &st.router)
+            .await,
+    )
+}
+
+async fn observability_vector_search(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<VectorSearchReq>,
+) -> Json<serde_json::Value> {
+    Json(st.observability.search_qdrant(&st.router, &req).await)
 }
 
 async fn openai_models(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {

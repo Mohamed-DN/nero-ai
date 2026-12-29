@@ -1,0 +1,117 @@
+{
+  "uid": "nero-ai-v6-obs",
+  "title": "NERO AI v6.1 — Autonomous AI, Blackwell GPU, Time-Series & Vector DB Portal",
+  "tags": ["nero-ai", "llm", "blackwell", "victoriametrics", "qdrant", "rust"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Latest AI Decode Throughput (tok/s)",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [{ "expr": "nero_ai_chat_tps_last", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "thresholds" }, "thresholds": { "steps": [{ "color": "orange", "value": null }, { "color": "green", "value": 40 }] } } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Latest AI Chat Latency (ms)",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [{ "expr": "nero_ai_chat_latency_ms_last", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "ms", "color": { "mode": "thresholds" }, "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 5000 }, { "color": "red", "value": 15000 }] } } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Qdrant Vector Points Synced (1024-dim)",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [{ "expr": "nero_vector_points_synced_total", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "fixed", "fixedColor": "purple" } } }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "OpenInference OTLP Spans -> Phoenix",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [{ "expr": "nero_otlp_spans_exported_total", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "color": { "mode": "fixed", "fixedColor": "blue" } } }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "AI Generation Throughput (tok/s) & Latency Trend (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [
+        { "expr": "nero_ai_chat_tps_last", "legendFormat": "Decode Speed (tok/s)", "refId": "A" },
+        { "expr": "nero_ai_chat_latency_ms_last", "legendFormat": "Chat Latency (ms)", "refId": "B" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Total AI Tokens & Control-Plane Requests",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [
+        { "expr": "nero_ai_chat_tokens_total", "legendFormat": "AI Completion Tokens", "refId": "A" },
+        { "expr": "nero_api_requests_total", "legendFormat": "API Requests Total", "refId": "B" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Zero-Trust Harness Hooks, MCP Rug-Pulls & Sentinel Incidents",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [
+        { "expr": "nero_harness_hooks_fired_total", "legendFormat": "Lifecycle Hooks Fired", "refId": "A" },
+        { "expr": "nero_harness_hooks_blocked_total", "legendFormat": "Hooks Blocked / Denied", "refId": "B" },
+        { "expr": "nero_gateway_mcp_rug_pulls_blocked_total", "legendFormat": "MCP Rug-Pulls Blocked", "refId": "C" },
+        { "expr": "nero_sentinel_forensic_incidents", "legendFormat": "Sentinel Forensic Incidents", "refId": "D" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "RTX 5070 Ti GPU Manager & Model Router Circuit Breakers",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [
+        { "expr": "nero_gpu_vram_budget_mb", "legendFormat": "GPU Safe VRAM Budget (MB)", "refId": "A" },
+        { "expr": "nero_router_open_circuits", "legendFormat": "Router Open Circuits", "refId": "B" },
+        { "expr": "nero_router_failovers_total", "legendFormat": "Basalt -> Ollama Failovers", "refId": "C" }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Qdrant Rust Vector DB — Collections & Vector Memory Operations",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 21 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [
+        { "expr": "collections_total", "legendFormat": "Qdrant Collections", "refId": "A" },
+        { "expr": "sum(rest_responses_total)", "legendFormat": "Qdrant REST Requests", "refId": "B" }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "VictoriaMetrics TSDB Ingestion & Active Series Health",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 21 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [
+        { "expr": "vm_rows{type=\"storage\"}", "legendFormat": "Stored Time-Series Rows", "refId": "A" },
+        { "expr": "vm_cache_entries{type=\"storage/metricName_tsid\"}", "legendFormat": "Active Metric Series", "refId": "B" }
+      ]
+    }
+  ]
+}

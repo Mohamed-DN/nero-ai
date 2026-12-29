@@ -1,8 +1,8 @@
 <div align="center">
 
-# NERO AI v6.0 — Rust-First Autonomous Intelligence, Harness & Sentinel OS
+# NERO AI v6.1 — Rust-First Autonomous Intelligence, Harness, Observability & Sentinel OS
 
-**100% Pure-Rust Core OS (12-Crate Cargo Workspace) + Basalt Blackwell STQ + Local Voice + Rootless Podman**
+**100% Pure-Rust Core OS (12-Crate Cargo Workspace) + Basalt Blackwell STQ + VictoriaMetrics + Grafana 13 + Arize Phoenix + Qdrant Rust + Local Voice**
 
 *Proactive, model-agnostic, durable, uncensored-capable, self-improving 24/7 personal AI operating system engineered in Rust for NVIDIA RTX 5070 Ti (16 GB Blackwell `sm_120`), Rootless Podman 6+, and Proxmox VE — empirically benchmarked on physical hardware and verified end-to-end across 6 live CI pipelines.*
 
@@ -31,7 +31,12 @@
   - `nero-gpu-manager` (**`nero-gpu-managerd`**): RTX 5070 Ti 16 GB TTL Lease FSM, priority waiter queue with prefix-cache affinity, live `nvidia-smi` telemetry (`/v1/hardware`), OOM recovery, and WoL.
   - `nero-memory`, `nero-cognitive`, `nero-evolution`, `nero-contracts`, `nero-cli` (**`nero`**), and `evaluations/rust/nero-rust-arena` (**`nero-rust-arena`**).
 - **NERO Voice (`services/nero-voice/`, v0.6.0):** Local OpenAI-compatible speech sidecar combining **`Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice`** + **`faster-whisper`** (`small`, CPU `int8` + Silero VAD) wired directly to `nero-apid /api/v1/chat`, with zero GPU VRAM contention.
-- **Rootless Podman 6+ & Proxmox VE IaC (`Containerfile`, `infrastructure/podman/`, `infrastructure/proxmox/`):** 7-container rootless Podman stack, systemd Quadlets, Proxmox Cloud-Init VM provisioning, and Ansible playbooks.
+- **AI, Time-Series & Vector Observability Portal (NEW in v6.1 — [ADR-0027](docs/adr/0027-v6-observability-victoriametrics-phoenix-qdrant-grafana.md)):**
+  - **VictoriaMetrics (`:8428`)**: Ultra-lean single-node PromQL/MetricsQL TSDB + `vmui` scraping all 4 Rust daemons + Qdrant every 5s (zero separate Prometheus server, 90-day retention).
+  - **Grafana 13 OSS (`:3000`)**: Auto-provisioned VictoriaMetrics + PostgreSQL 18 datasources and a 10-panel NERO AI dashboard (`nero-ai-v6-obs`).
+  - **Arize Phoenix (`:6006`)**: Single-container OpenTelemetry / OpenInference LLM trace waterfall & RAG embedding-drift portal receiving real OTLP spans directly from `nero-apid` (zero Redis, zero ClickHouse).
+  - **Qdrant (`:6333/dashboard`)**: 100% Rust vector DB mirroring NERO's 1024-dim `bge-m3` memory (`nero_memory_v6`) for interactive 2D UMAP/PCA cluster graph inspection alongside PG18 `FORCE RLS`.
+- **Rootless Podman 6+ & Proxmox VE IaC (`Containerfile`, `infrastructure/podman/`, `infrastructure/proxmox/`):** 11-container rootless Podman core + observability stack, systemd Quadlets, Proxmox Cloud-Init VM provisioning, and Ansible playbooks.
 - **Thin Optional Python AI-SDK Adapter (`adapters/python-ai-sdk/`):** Minimal HTTP client for Python-only AI/ML frameworks (`temporalio-langgraph`, `openhands.sdk`, `unsloth`, `livekit-agents`).
 
 > **Core Invariant:** *Models reason freely (stock, uncensored, abliterated, unbound, fine-tuned, MoE, dense, LoRA). The Rust platform deterministically governs external consequences.*
@@ -76,11 +81,16 @@ Full empirical data and raw JSON artifacts: [RTX 5070 Ti Phase 0 Benchmark Repor
 # Build minimal 134 MB non-root Rust OCI image
 podman build --network=host -t localhost/nero-os:0.6.0 -f Containerfile .
 
-# Start all 7 containers (PostgreSQL 18 + pgvector, Valkey 9, OPA v1.23.3, and 4 Rust daemons)
-podman compose -f infrastructure/podman/podman-compose.yml up -d
+# Start core 7 containers + 4-container Top-Tier Observability Portal (VictoriaMetrics, Grafana 13, Arize Phoenix, Qdrant Rust)
+podman compose -f infrastructure/podman/podman-compose.yml -f infrastructure/podman/podman-compose.observability.yml up -d
 # Or on Windows PowerShell 5.1:
 .\infrastructure\podman\nero-podman.ps1 -Action up
-# Open Mission Control v6.0 at http://127.0.0.1:8000
+# Open Portals:
+#   Mission Control v6.1 : http://127.0.0.1:8000
+#   Grafana 13 OSS       : http://127.0.0.1:3000/d/nero-ai-v6-obs/nero-ai-v6-observability
+#   VictoriaMetrics vmui : http://127.0.0.1:8428/vmui
+#   Arize Phoenix Traces : http://127.0.0.1:6006
+#   Qdrant 2D Vector UI  : http://127.0.0.1:6333/dashboard
 ```
 
 ### 2. Run Basalt v0.12.0 (RTX 5070 Ti 16 GB Blackwell — Muse 30B Unbound + Qwen4 35B STQ)
@@ -172,4 +182,4 @@ nero-ai/
   - [13 — Rust-First Architecture & Thin Python SDK Adapter](docs/architecture/13-rust-python-hybrid-architecture.md)
   - [14 — NERO AI v4.0 Production Wiring, Zero-Secret Egress & Live E2E](docs/architecture/14-v4-production-wiring.md)
   - [15 — NERO AI v5.0 Sentinel Engine, WASI Sandbox & Autonomous Fleet OS](docs/architecture/15-v5-sentinel-wasm-and-autonomous-fleet-os.md)
-- **Decisions & Operations:** [ADR Index (0001–0026)](docs/adr/README.md) · [Emergency Kill Switch Runbook](docs/runbooks/emergency-kill-switch.md) · [Disaster Recovery Drill Runbook](docs/runbooks/disaster-recovery-drill.md)
+- **Decisions & Operations:** [ADR Index (0001–0027)](docs/adr/README.md) · [Emergency Kill Switch Runbook](docs/runbooks/emergency-kill-switch.md) · [Disaster Recovery Drill Runbook](docs/runbooks/disaster-recovery-drill.md)

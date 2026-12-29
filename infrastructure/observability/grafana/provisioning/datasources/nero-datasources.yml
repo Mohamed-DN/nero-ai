@@ -1,0 +1,28 @@
+apiVersion: 1
+
+datasources:
+  - name: VictoriaMetrics
+    type: prometheus
+    uid: nero-vm
+    access: proxy
+    url: http://nero-victoriametrics:8428
+    isDefault: true
+    editable: true
+    jsonData:
+      httpMethod: POST
+      timeInterval: "5s"
+
+  - name: PostgreSQL-18-NERO
+    type: postgres
+    uid: nero-pg18
+    access: proxy
+    url: nero-postgres:5432
+    user: nero_runtime
+    editable: true
+    secureJsonData:
+      password: ${POSTGRES_RUNTIME_PASSWORD:-nero_runtime_dev_only}
+    jsonData:
+      database: nero
+      sslmode: disable
+      postgresVersion: 1800
+      timescaledb: false

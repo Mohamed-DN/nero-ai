@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NERO AI v6.0 — Rust Mission Control, Harness &amp; Sentinel OS</title>
+  <title>NERO AI v6.1 — Rust Mission Control, Harness, Observability &amp; Sentinel OS</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -56,8 +56,8 @@
 <body>
   <header>
     <div>
-      <h1>NERO AI v6.0 — RUST MISSION CONTROL</h1>
-      <div class="subtitle">12-Crate Pure-Rust OS (Basalt STQ + Harness Hooks + /goal Loop + Sentinel + Voice) · Valkey 9 · PG18 · OPA v1 · RTX 5070 Ti 16 GB</div>
+      <h1>NERO AI v6.1 — RUST MISSION CONTROL</h1>
+      <div class="subtitle">12-Crate Pure-Rust OS (Basalt STQ + Harness Hooks + /goal Loop + VictoriaMetrics + Grafana + Phoenix + Qdrant) · Valkey 9 · PG18 · OPA v1 · RTX 5070 Ti 16 GB</div>
     </div>
     <div class="controls">
       <button onclick="openPalette()">Cmd+K Palette</button>
@@ -79,7 +79,26 @@
     <span class="pill rust">Loading Rust OS telemetry...</span>
   </div>
 
+  <div class="status-bar" id="portalBar" style="margin-top: -10px;">
+    <span class="pill">Portals loading...</span>
+  </div>
+
   <div class="grid">
+    <section class="card">
+      <h2>AI Telemetry, Time-Series &amp; Vector Portal <span id="obsMeta" class="pill ok">0 spans</span></h2>
+      <div id="obsSummary" class="muted" style="margin-bottom: 8px;">Waiting for live AI telemetry samples...</div>
+      <svg id="aiSparkline" viewBox="0 0 360 72" style="width:100%;height:72px;background:#0b1220;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;">
+        <text x="12" y="40" fill="#94a3b8" font-size="11">Send a chat or /goal step to plot live tok/s &amp; latency...</text>
+      </svg>
+      <div class="form-inline" style="margin-bottom:0;">
+        <button class="primary" onclick="syncQdrantVectors()">Sync Brain &rarr; Qdrant 2D Vector Space</button>
+        <a href="http://127.0.0.1:3000/d/nero-ai-v6-obs/nero-ai-v6-observability" target="_blank" style="text-decoration:none;"><button type="button">Open Grafana</button></a>
+        <a href="http://127.0.0.1:6333/dashboard" target="_blank" style="text-decoration:none;"><button type="button">Qdrant 2D Graph</button></a>
+        <a href="http://127.0.0.1:6006" target="_blank" style="text-decoration:none;"><button type="button">Phoenix Traces</button></a>
+      </div>
+      <div id="vectorSyncOut" class="muted" style="margin-top:6px;"></div>
+    </section>
+
     <section class="card">
       <h2>Live AI Chat (RTX 5070 Ti + Memory RAG) <span id="chatMeta" class="pill ok">ready</span></h2>
       <div class="form-inline">
@@ -297,6 +316,7 @@
 
       document.getElementById('memCount').textContent = data.counts.memories;
       await loadFleet();
+      await refreshObservability();
     }
 
     async function loadFleet() {
@@ -470,7 +490,50 @@
       }
     }
 
+    async function refreshObservability() {
+      try {
+        const [pRes, tRes] = await Promise.all([
+          fetch('/api/v1/observability/portals'),
+          fetch('/api/v1/observability/timeseries?limit=30')
+        ]);
+        const portals = await pRes.json();
+        const ts = await tRes.json();
+        document.getElementById('portalBar').innerHTML = portals.map(p =>
+          `<a href="${p.public_url}" target="_blank" style="text-decoration:none;"><span class="pill ${p.reachable ? 'ok' : (p.configured ? 'warn' : '')}">${p.reachable ? '●' : '○'} ${p.name}</span></a>`
+        ).join('');
+        const s = ts.summary || {};
+        document.getElementById('obsMeta').textContent = `${s.otlp_spans_exported || 0} OTLP spans · ${s.vector_points_synced || 0} vecs`;
+        document.getElementById('obsSummary').textContent =
+          `AI turns: ${s.total_ai_requests || 0} · Tokens: ${s.total_tokens || 0} · Last speed: ${s.last_tps || 0} tok/s · Last latency: ${s.last_latency_ms || 0} ms · Hooks blocked: ${s.hooks_blocked || 0}/${s.hooks_fired || 0}`;
+        const pts = ts.points || [];
+        if (pts.length > 0) {
+          const maxTps = Math.max(10, ...pts.map(x => x.tokens_per_sec || 0));
+          const maxLat = Math.max(500, ...pts.map(x => x.latency_ms || 0));
+          const stepX = pts.length > 1 ? 336 / (pts.length - 1) : 0;
+          const tpsLine = pts.map((p, i) => `${(12 + i * stepX).toFixed(1)},${(62 - ((p.tokens_per_sec || 0) / maxTps) * 48).toFixed(1)}`).join(' ');
+          const latLine = pts.map((p, i) => `${(12 + i * stepX).toFixed(1)},${(62 - ((p.latency_ms || 0) / maxLat) * 48).toFixed(1)}`).join(' ');
+          document.getElementById('aiSparkline').innerHTML =
+            `<polyline fill="none" stroke="#10b981" stroke-width="2" points="${tpsLine}" />` +
+            `<polyline fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 2" points="${latLine}" />` +
+            `<text x="12" y="13" fill="#10b981" font-size="10">tok/s (max ${maxTps.toFixed(0)})</text>` +
+            `<text x="190" y="13" fill="#38bdf8" font-size="10">latency ms (max ${maxLat})</text>`;
+        }
+      } catch (_) {}
+    }
+
+    async function syncQdrantVectors() {
+      const out = document.getElementById('vectorSyncOut');
+      out.textContent = 'Embedding NERO Memory (1024-dim) & syncing into Qdrant...';
+      const res = await fetch('/api/v1/observability/vector/sync', { method: 'POST' });
+      const data = await res.json();
+      out.textContent = data.error
+        ? `Sync error: ${data.error}`
+        : `Synced ${data.points_synced}/${data.total_memory_items} vectors into Qdrant [${data.collection}] via ${data.embedding_source}`;
+      await refreshAll();
+    }
+
     refreshAll();
+    setInterval(refreshObservability, 8000);
   </script>
 </body>
 </html>

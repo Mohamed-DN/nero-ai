@@ -1,4 +1,4 @@
-name: NERO AI v6.0 — Rust-First Full CI (12 Rust Crates + Harness + Sentinel + OPA + PG18 + Valkey 9 + Live E2E)
+name: NERO AI v6.1 — Rust-First Full CI (12 Rust Crates + Harness + Observability + Sentinel + OPA + PG18 + Valkey 9 + Live E2E)
 
 on:
   push:
@@ -321,12 +321,13 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v6.0 + Live Chat + /goal Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
+          # 1. Verify Rust Control Plane UI (v6.1 + Observability Portal + Live Chat + /goal Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
           curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v6.0 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v6.1 — RUST MISSION CONTROL"
           curl -fsS http://127.0.0.1:8000/ | grep -q "Non-Stop /goal Harness"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "AI Telemetry, Time-Series"
           curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
-          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.6.0"'
+          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.6.1"'
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
           echo "$TGW_HEALTH" | grep -q '"opa_connected":true'
@@ -439,12 +440,16 @@ jobs:
             | jq -r '.id')
           [ -n "$GOAL_ID" ] && [ "$GOAL_ID" != "null" ]
           curl -fsS -X POST "http://127.0.0.1:8000/api/v1/harness/goals/${GOAL_ID}/stop" \
-            -H "Content-Type: application/json" -d '{}' | grep -q '"status":"stopped_by_user"'
+            -H "Content-Type: application/json" -d '{}' | grep -q '"status":"stopped_by_operator"'
           curl -fsS http://127.0.0.1:8000/api/v1/gpu/hardware | grep -q "gpu_name"
           curl -fsS http://127.0.0.1:8000/api/v1/sentinel/proxmox/status | grep -q '"configured":false'
+          curl -fsS http://127.0.0.1:8000/api/v1/observability/portals | grep -q '"id":"victoriametrics"'
+          curl -fsS http://127.0.0.1:8000/api/v1/observability/timeseries | grep -q '"hooks_fired":4'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/observability/vector/sync | grep -q '"collection":"nero_memory_v6"'
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_sentinel_forensic_incidents 1"
+          curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_harness_hooks_blocked_total 2"
           curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_api_requests_total"
           curl -fsS http://127.0.0.1:8092/metrics | grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1"
           curl -fsS http://127.0.0.1:8091/metrics | grep -q "nero_gpu_vram_budget_mb 14800"

@@ -1,0 +1,75 @@
+# =============================================================================
+# NERO AI v6.1 — Top-Tier AI, Time-Series & Vector Observability Portal Stack
+# Runs alongside infrastructure/podman/podman-compose.yml on `nero-net` (Zero Redis!)
+#
+# Services:
+#   1. nero-victoriametrics (:8428) — Ultra-lean TSDB + vmui (PromQL / MetricsQL)
+#   2. nero-grafana         (:3000) — Auto-provisioned Grafana 12 OSS Dashboards
+#   3. nero-phoenix         (:6006) — Arize Phoenix OTel LLM Traces & Embedding Drift
+#   4. nero-qdrant          (:6333) — 100% Rust Vector DB + 2D Cluster Graph Dashboard
+# =============================================================================
+
+services:
+  nero-victoriametrics:
+    image: docker.io/victoriametrics/victoria-metrics:latest
+    container_name: nero-victoriametrics
+    restart: unless-stopped
+    command:
+      - "-storageDataPath=/victoria-metrics-data"
+      - "-retentionPeriod=90d"
+      - "-promscrape.config=/etc/vm/scrape.yml"
+      - "-selfScrapeInterval=5s"
+    ports:
+      - "127.0.0.1:8428:8428"
+    volumes:
+      - nero_vm_data:/victoria-metrics-data
+      - ../observability/victoriametrics/scrape.yml:/etc/vm/scrape.yml:ro,Z
+
+  nero-qdrant:
+    image: docker.io/qdrant/qdrant:latest
+    container_name: nero-qdrant
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+    volumes:
+      - nero_qdrant_data:/qdrant/storage
+
+  nero-phoenix:
+    image: docker.io/arizephoenix/phoenix:latest
+    container_name: nero-phoenix
+    restart: unless-stopped
+    environment:
+      PHOENIX_WORKING_DIR: /phoenix-data
+      PHOENIX_ENABLE_PROMETHEUS: "true"
+      PHOENIX_ENABLE_AUTH: ${PHOENIX_ENABLE_AUTH:-false}
+    ports:
+      - "127.0.0.1:6006:6006"
+      - "127.0.0.1:4317:4317"
+    volumes:
+      - nero_phoenix_data:/phoenix-data
+
+  nero-grafana:
+    image: docker.io/grafana/grafana-oss:latest
+    container_name: nero-grafana
+    restart: unless-stopped
+    depends_on:
+      - nero-victoriametrics
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-nero_grafana_admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/json/nero-ai-observability.json
+      GF_USERS_DEFAULT_THEME: dark
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - nero_grafana_data:/var/lib/grafana
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro,Z
+
+volumes:
+  nero_vm_data:
+  nero_qdrant_data:
+  nero_phoenix_data:
+  nero_grafana_data:

@@ -52,7 +52,7 @@ services:
       - ../../policies:/policies:ro,Z
 
   nero-gpu-managerd:
-    image: localhost/nero-os:0.6.0
+    image: localhost/nero-os:0.6.1
     container_name: nero-gpu-managerd
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/nero-gpu-managerd"]
@@ -63,7 +63,7 @@ services:
       - "127.0.0.1:8091:8091"
 
   nero-model-routerd:
-    image: localhost/nero-os:0.6.0
+    image: localhost/nero-os:0.6.1
     container_name: nero-model-routerd
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/nero-model-routerd"]
@@ -82,7 +82,7 @@ services:
       - "127.0.0.1:8090:8090"
 
   nero-tool-gatewayd:
-    image: localhost/nero-os:0.6.0
+    image: localhost/nero-os:0.6.1
     container_name: nero-tool-gatewayd
     restart: unless-stopped
     depends_on:
@@ -98,7 +98,7 @@ services:
       - "127.0.0.1:8092:8092"
 
   nero-apid:
-    image: localhost/nero-os:0.6.0
+    image: localhost/nero-os:0.6.1
     container_name: nero-apid
     restart: unless-stopped
     depends_on:
@@ -124,6 +124,10 @@ services:
       NERO_LLM_TIMEOUT_SECS: "240"
       NERO_PVE_URL: ${NERO_PVE_URL:-}
       NERO_PVE_TOKEN: ${NERO_PVE_TOKEN:-}
+      NERO_OTLP_TRACES_URL: ${NERO_OTLP_TRACES_URL:-http://nero-phoenix:6006/v1/traces}
+      NERO_QDRANT_URL: ${NERO_QDRANT_URL:-http://nero-qdrant:6333}
+      NERO_VICTORIAMETRICS_URL: ${NERO_VICTORIAMETRICS_URL:-http://nero-victoriametrics:8428}
+      NERO_GRAFANA_URL: ${NERO_GRAFANA_URL:-http://nero-grafana:3000}
     ports:
       - "127.0.0.1:8000:8000"
 

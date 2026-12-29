@@ -1,0 +1,51 @@
+# =============================================================================
+# NERO AI v6.1 — VictoriaMetrics Single-Node Scrape Config (Zero Prometheus!)
+# Scrapes all 4 Pure-Rust NERO daemons + Qdrant Rust Vector DB every 5 seconds.
+# =============================================================================
+
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+
+scrape_configs:
+  - job_name: "nero-apid"
+    static_configs:
+      - targets: ["nero-apid:8000"]
+        labels:
+          service: "nero-apid"
+          tier: "control-plane"
+
+  - job_name: "nero-model-routerd"
+    static_configs:
+      - targets: ["nero-model-routerd:8090"]
+        labels:
+          service: "nero-model-routerd"
+          tier: "inference-router"
+
+  - job_name: "nero-gpu-managerd"
+    static_configs:
+      - targets: ["nero-gpu-managerd:8091"]
+        labels:
+          service: "nero-gpu-managerd"
+          tier: "gpu-blackwell"
+
+  - job_name: "nero-tool-gatewayd"
+    static_configs:
+      - targets: ["nero-tool-gatewayd:8092"]
+        labels:
+          service: "nero-tool-gatewayd"
+          tier: "zero-trust-pep"
+
+  - job_name: "nero-qdrant"
+    static_configs:
+      - targets: ["nero-qdrant:6333"]
+        labels:
+          service: "nero-qdrant"
+          tier: "vector-db"
+
+  - job_name: "victoriametrics-self"
+    static_configs:
+      - targets: ["127.0.0.1:8428"]
+        labels:
+          service: "victoriametrics"
+          tier: "tsdb"

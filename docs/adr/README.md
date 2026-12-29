@@ -29,4 +29,5 @@ Every major architectural decision in **NERO AI v3** is documented below with co
 | [ADR-0023](0023-zero-credentials-egress-proxy-and-admin-auth.md) | Zero-Credentials-in-Sandbox, Anti-SSRF Egress Proxy & Admin Control-Plane Auth | **New in v4.0** |
 | [ADR-0024](0024-rust-model-router-observation-masking-and-live-e2e.md) | Rust OpenAI Model Router, Observation Masking Context Compiler & Live E2E Wiring | **New in v4.0** |
 | [ADR-0025](0025-v5-sentinel-engine-wasm-sandbox-and-ast-sql-guard.md) | NERO AI v5.0 — Pure-Rust Sentinel Engine, WASI-Hardened Code-as-Data & Lexical/AST SQL Guard | **Accepted (v5.0)** |
-| [ADR-0026](0026-v6-basalt-blackwell-harness-hooks-and-voice.md) | NERO AI v6.0 — Blackwell Basalt STQ Primary + Ollama Failover, Pure-Rust Autonomous Harness, Lifecycle Hooks & Local Voice | **New in v6.0** |
+| [ADR-0026](0026-v6-basalt-blackwell-harness-hooks-and-voice.md) | NERO AI v6.0 — Blackwell Basalt STQ Primary + Ollama Failover, Pure-Rust Autonomous Harness, Lifecycle Hooks & Local Voice | **Accepted (v6.0)** |
+| [ADR-0027](0027-v6-observability-victoriametrics-phoenix-qdrant-grafana.md) | NERO AI v6.1 — Top-Tier AI, Time-Series & Vector Intelligence Observability Portal (VictoriaMetrics + Grafana 13 + Arize Phoenix + Qdrant Rust) | **New in v6.1** |
