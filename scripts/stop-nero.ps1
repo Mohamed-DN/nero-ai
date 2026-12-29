@@ -17,8 +17,8 @@ if (Test-Path $PidFile) {
     $items = Get-Content $PidFile -Raw | ConvertFrom-Json
     foreach ($it in @($items)) {
         if ($it.pid) {
-            Write-Host "Stopping $($it.name) (PID $($it.pid))..."
-            Stop-Process -Id $it.pid -Force -ErrorAction SilentlyContinue
+            Write-Host "Stopping $($it.name) process tree (PID $($it.pid))..."
+            & taskkill.exe /PID $it.pid /T /F 2>$null | Out-Null
         }
     }
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
@@ -27,6 +27,7 @@ if (Test-Path $PidFile) {
 if (-not $KeepContainers) {
     Push-Location $RepoRoot
     try {
+        podman rm -f nero-basalt-bridge nero-ollama-bridge 2>$null | Out-Null
         podman compose `
             -f infrastructure/podman/podman-compose.yml `
             -f infrastructure/podman/podman-compose.observability.yml `

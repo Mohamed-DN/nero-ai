@@ -111,6 +111,8 @@ struct InnerState {
     expired_leases_reaped: u64,
     temperature_c: f32,
     power_watts: f32,
+    physical_vram_used_mb: u32,
+    utilization_pct: u32,
     swap_count: u64,
     prefix_cache_hits: u64,
     failover_count: u64,
@@ -183,6 +185,8 @@ impl GpuResourceManager {
                 expired_leases_reaped: 0,
                 temperature_c: 42.0,
                 power_watts: 22.0,
+                physical_vram_used_mb: 0,
+                utilization_pct: 0,
                 swap_count: 0,
                 prefix_cache_hits: 0,
                 failover_count: 0,
@@ -229,6 +233,17 @@ impl GpuResourceManager {
         let mut guard = self.inner.lock().await;
         guard.temperature_c = temperature_c;
         guard.power_watts = power_watts;
+    }
+
+    /// Updates live physical GPU telemetry (`nvidia-smi` / WSL2 `/dev/dxg`) without mutating lease FSM VRAM estimates.
+    pub async fn update_physical_sample(&self, sample: &HardwareGpuSample) {
+        let mut guard = self.inner.lock().await;
+        guard.device_name = sample.gpu_name.clone();
+        guard.total_vram_mb = sample.memory_total_mb;
+        guard.temperature_c = sample.temperature_c;
+        guard.power_watts = sample.power_watts;
+        guard.physical_vram_used_mb = sample.memory_used_mb;
+        guard.utilization_pct = sample.utilization_pct;
     }
 
     /// Acquires a GPU lease with VRAM bounds, automatic expired-lease reaping,
@@ -499,13 +514,29 @@ impl GpuResourceManager {
              nero_gpu_expired_leases_reaped_total {}\n\
              # HELP nero_gpu_waiter_queue_depth Current priority waiter queue depth.\n\
              # TYPE nero_gpu_waiter_queue_depth gauge\n\
-             nero_gpu_waiter_queue_depth {}\n",
+             nero_gpu_waiter_queue_depth {}\n\
+             # HELP nero_gpu_physical_vram_used_mb Physical GPU VRAM used measured via nvidia-smi in MiB.\n\
+             # TYPE nero_gpu_physical_vram_used_mb gauge\n\
+             nero_gpu_physical_vram_used_mb {}\n\
+             # HELP nero_gpu_temperature_celsius Physical GPU core temperature in Celsius.\n\
+             # TYPE nero_gpu_temperature_celsius gauge\n\
+             nero_gpu_temperature_celsius {:.1}\n\
+             # HELP nero_gpu_power_watts Physical GPU board power draw in Watts.\n\
+             # TYPE nero_gpu_power_watts gauge\n\
+             nero_gpu_power_watts {:.2}\n\
+             # HELP nero_gpu_utilization_pct Physical GPU compute utilization percent.\n\
+             # TYPE nero_gpu_utilization_pct gauge\n\
+             nero_gpu_utilization_pct {}\n",
             guard.active_vram_mb,
             guard.vram_budget_mb,
             guard.swap_count,
             guard.prefix_cache_hits,
             guard.expired_leases_reaped,
             guard.waiters.len(),
+            guard.physical_vram_used_mb,
+            guard.temperature_c,
+            guard.power_watts,
+            guard.utilization_pct,
         )
     }
 
@@ -579,22 +610,26 @@ pub fn parse_nvidia_smi_csv(line: &str) -> Option<HardwareGpuSample> {
     })
 }
 
-/// Probes the local host GPU via `nvidia-smi`; returns `None` cleanly inside headless containers.
+/// Probes the local host GPU via `nvidia-smi` (or WSL2 `/usr/lib/wsl/lib/nvidia-smi`);
+/// returns `None` cleanly inside headless containers without GPU passthrough.
 pub async fn probe_nvidia_smi() -> Option<HardwareGpuSample> {
-    let out = tokio::process::Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=name,memory.total,memory.used,memory.free,temperature.gpu,power.draw,utilization.gpu,driver_version",
-            "--format=csv,noheader,nounits",
-        ])
-        .output()
-        .await
-        .ok()?;
-    if !out.status.success() {
-        return None;
+    let args = [
+        "--query-gpu=name,memory.total,memory.used,memory.free,temperature.gpu,power.draw,utilization.gpu,driver_version",
+        "--format=csv,noheader,nounits",
+    ];
+    for bin in ["nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi"] {
+        if let Ok(out) = tokio::process::Command::new(bin).args(args).output().await {
+            if out.status.success() {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                if let Some(first_line) = stdout.lines().find(|l| !l.trim().is_empty()) {
+                    if let Some(sample) = parse_nvidia_smi_csv(first_line) {
+                        return Some(sample);
+                    }
+                }
+            }
+        }
     }
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let first_line = stdout.lines().find(|l| !l.trim().is_empty())?;
-    parse_nvidia_smi_csv(first_line)
+    None
 }
 
 /// Builds the Axum 0.8 HTTP/UDS control router for `nero-gpu-managerd`.
@@ -615,8 +650,7 @@ pub fn build_router(manager: Arc<GpuResourceManager>) -> Router {
 
 async fn hardware_handler(State(mgr): State<Arc<GpuResourceManager>>) -> Json<HardwareGpuSample> {
     if let Some(sample) = probe_nvidia_smi().await {
-        mgr.update_hardware_sensors(sample.temperature_c, sample.power_watts)
-            .await;
+        mgr.update_physical_sample(&sample).await;
         return Json(sample);
     }
     let tel = mgr.telemetry().await;

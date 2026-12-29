@@ -81,13 +81,10 @@ Hard non-negotiable rules:
   - `caddy:2-alpine` (`auto_https off`) bound strictly to `127.0.0.1:8080` ([Caddyfile](infrastructure/local-domains/Caddyfile)); all 9 routed backends returned `HTTP 200`. Windows `hosts` installer at [setup-darknero-hosts.ps1](infrastructure/local-domains/setup-darknero-hosts.ps1).
 
 ### Honest Gaps (NOT Proven / Still Open)
-1. **Session logs, `/goal` checkpoints & cron ticks stay in RAM:** Core `memory.items`, `tasks.missions`, `goals.items`, and `security.audit_events` now persist to PG 19.0 (`PgStore`) and survive `nero-apid` restarts; `SessionLogStore`, `/goal` step logs, and background cron tick persistence remain next in backlog.
-2. **No headless browser container (Playwright):** Harness web access currently covers `web_search` (SearXNG) and static/SSR `web_fetch`; JS-heavy interactive browsing requires an external Playwright MCP sidecar.
-3. **Proxmox VE API v2 untested on live host:** `crates/nero-sentinel/src/proxmox.rs` passes unit tests on fixtures, not yet connected to a live `NERO_PVE_URL` / `NERO_PVE_TOKEN`.
-4. **`wasmtime` WASI runbook runner is spec-only (ADR-0025):** SHA-256 verification exists, runtime embedding does not.
-5. **Single-file Rust Arena only:** Benchmarks 3 single-file tasks; multi-file repository PR evaluation is pending.
-6. **Windows Podman bridge friction:** Windows host Basalt (`:8088`) and Ollama (`:11434`) currently reach rootless Podman WSL2 via SSH loopback tunnels + `socat` (`nero-basalt-bridge`, `nero-ollama-bridge`).
-7. **Legacy ADRs (`0001–0020`):** Still reference earlier Python/Temporal/PG18 plans; need superseding notes pointing to the pure-Rust PG19 architecture.
+1. **Proxmox VE API v2 untested on live host:** `crates/nero-sentinel/src/proxmox.rs` passes unit tests on fixtures, not yet connected to a live `NERO_PVE_URL` / `NERO_PVE_TOKEN`.
+2. **24-hour unattended overnight soak log pending:** Single-cycle live autonomous cron execution is verified (`nero soak-verify --live-cron-tick`), while a full 24h unattended overnight run log is still pending.
+3. **Windows Podman loopback bridges:** On Windows workstations where the RTX 5070 Ti stays local, host Basalt (`:8088`) and Ollama (`:11434`) reach rootless Podman WSL2 via detached SSH loopback tunnels + `socat` bridges (`nero-basalt-bridge`, `nero-ollama-bridge`), automated as independent Windows OS background processes by `scripts/start-nero.ps1` (with logs in `%USERPROFILE%\.nero\logs\`). Physical GPU `nvidia-smi` telemetry now passes straight into rootless Podman containers via `infrastructure/podman/podman-compose.windows-gpu.yml` (`/dev/dxg` + `/usr/lib/wsl:ro`).
+4. **Windows `hosts` mapping:** Local `*.darknero.com:8080` hostnames require running `infrastructure/local-domains/setup-darknero-hosts.ps1` once in an elevated PowerShell (`127.0.0.1:8000` works immediately with zero Admin setup).
 
 ---
 
@@ -159,22 +156,16 @@ powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-dark
 
 ---
 
-## 6. Prioritized Next-Work Backlog (P0 → P3)
+## 6. Prioritized Next-Work Backlog (P0 → P2)
 
 Close existing gaps before adding speculative features (`PStack` discipline):
 
-1. **`P0` — Persist Session Logs, `/goal` Checkpoints & Background Cron Tick Loop in PG 19.0:**
-   - Extend `PgStore` (`crates/nero-control-plane/src/pg_store.rs`) beyond `memory.items`, `tasks.missions`, `goals.items`, and `security.audit_events` to persist `SessionLogStore` entries, `/goal` checkpoints, and an active Tokio cron worker tick loop (strictly skipping Ghost & Blackbox).
-2. **`P1` — Live Proxmox VE Integration:**
+1. **`P0` — Live Proxmox VE Integration:**
    - Configure read-only `NERO_PVE_URL` + `NERO_PVE_TOKEN` (never committed to Git!) and verify real node/VM telemetry in `nero-sentinel`.
-3. **`P1` — Optional Playwright MCP Sidecar:**
-   - Expose headless browser navigation/click/extract as an external MCP JSON-RPC 2.0 server registered in `NERO_MCP_SERVERS` and SHA-256 pinned in `ToolGateway` so `nero-apid` stays lean.
-4. **`P2` — Multi-File Rust Arena Benchmark:**
-   - Expand `evaluations/rust/nero-rust-arena/` from 3 single-file tasks to 5 multi-file workspace PR tasks and publish new live RTX 5070 Ti JSON scorecards.
-5. **`P2` — Prune/Supersede Legacy ADRs (`0001–0020`):**
-   - Mark superseded Python/PG18 decisions clearly with links to ADRs `0021–0027` and `wiki/`.
-6. **`P3` — One-Click Windows Launcher & WASI Runner:**
-   - Single PowerShell entrypoint bringing up Basalt, SSH bridges, Podman stack, and NERO Voice with clean shutdown; embed `wasmtime` WASI Preview 2 runbook executor (ADR-0025).
+2. **`P1` — 24-Hour Unattended Overnight Soak Log:**
+   - Run and archive a full 24h unattended cron + `/goal` + Dreaming soak report confirming zero OOM, zero lease deadlock, and intact hash-chained PG 19.0 audit log.
+3. **`P2` — Optional Dedicated Linux/Proxmox GPU Host Migration:**
+   - When a Linux/Proxmox server with GPU passthrough is available, drop the Windows WSL2 SSH bridges and run Basalt + rootless Podman natively on the same host loopback.
 
 ---
 

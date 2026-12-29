@@ -276,6 +276,20 @@ impl NeroControlPlane {
         });
     }
 
+    /// Spawns a lightweight 15s hardware GPU sensor poller (`nvidia-smi` / WSL2 `/dev/dxg`)
+    /// so VictoriaMetrics and Grafana continuously record real physical RTX 5070 Ti metrics.
+    pub fn spawn_gpu_sensor_poller(cp: Arc<Self>) {
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(15));
+            loop {
+                ticker.tick().await;
+                if let Some(sample) = probe_nvidia_smi().await {
+                    cp.gpu.update_physical_sample(&sample).await;
+                }
+            }
+        });
+    }
+
     /// Checks live reachability of the configured PostgreSQL 19.0 datastore.
     pub async fn check_postgres_reachable(&self) -> bool {
         if self.pg.ping().await {
@@ -1231,9 +1245,7 @@ async fn gpu_status(State(st): State<Arc<NeroControlPlane>>) -> Json<nero_contra
 
 async fn gpu_hardware(State(st): State<Arc<NeroControlPlane>>) -> Json<HardwareGpuSample> {
     if let Some(sample) = probe_nvidia_smi().await {
-        st.gpu
-            .update_hardware_sensors(sample.temperature_c, sample.power_watts)
-            .await;
+        st.gpu.update_physical_sample(&sample).await;
         return Json(sample);
     }
     let tel = st.gpu.telemetry().await;

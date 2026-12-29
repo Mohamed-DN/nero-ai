@@ -82,13 +82,26 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "RTX 5070 Ti GPU Manager & Model Router Circuit Breakers",
+      "title": "RTX 5070 Ti GPU VRAM & Model Router Circuit Breakers",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
       "datasource": { "type": "prometheus", "uid": "nero-vm" },
       "targets": [
-        { "expr": "nero_gpu_vram_budget_mb", "legendFormat": "GPU Safe VRAM Budget (MB)", "refId": "A" },
-        { "expr": "nero_router_open_circuits", "legendFormat": "Router Open Circuits", "refId": "B" },
-        { "expr": "nero_router_failovers_total", "legendFormat": "Basalt -> Ollama Failovers", "refId": "C" }
+        { "expr": "max(nero_gpu_physical_vram_used_mb)", "legendFormat": "Physical VRAM Used (MiB)", "refId": "A" },
+        { "expr": "max(nero_gpu_vram_budget_mb)", "legendFormat": "GPU Safe VRAM Budget (MiB)", "refId": "B" },
+        { "expr": "nero_router_open_circuits", "legendFormat": "Router Open Circuits", "refId": "C" },
+        { "expr": "nero_router_failovers_total", "legendFormat": "Basalt -> Ollama Failovers", "refId": "D" }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "RTX 5070 Ti Physical Sensors (WSL2 /dev/dxg): Temp (°C), Power (W) & Util (%)",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 28 },
+      "datasource": { "type": "prometheus", "uid": "nero-vm" },
+      "targets": [
+        { "expr": "max(nero_gpu_temperature_celsius)", "legendFormat": "GPU Temp (°C)", "refId": "A" },
+        { "expr": "max(nero_gpu_power_watts)", "legendFormat": "Board Power (W)", "refId": "B" },
+        { "expr": "max(nero_gpu_utilization_pct)", "legendFormat": "Compute Util (%)", "refId": "C" }
       ]
     },
     {

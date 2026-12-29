@@ -1,0 +1,32 @@
+# =============================================================================
+# NERO AI v1.0.0 — Windows WSL2 Physical NVIDIA GPU Telemetry Overlay
+# Exposes `/dev/dxg` and read-only `/usr/lib/wsl` into `nero-apid` &
+# `nero-gpu-managerd` so Rust `probe_nvidia_smi()` reads live physical
+# RTX 5070 Ti VRAM, temperature, power draw, utilization & driver version
+# directly into Mission Control, VictoriaMetrics, and Grafana 13!
+#
+# Usage (automated by scripts/start-nero.ps1 on Windows WSL2):
+#   podman compose \
+#     -f infrastructure/podman/podman-compose.yml \
+#     -f infrastructure/podman/podman-compose.observability.yml \
+#     -f infrastructure/podman/podman-compose.windows-gpu.yml up -d
+# =============================================================================
+
+services:
+  nero-gpu-managerd:
+    devices:
+      - "/dev/dxg:/dev/dxg"
+    volumes:
+      - "/usr/lib/wsl:/usr/lib/wsl:ro"
+    environment:
+      LD_LIBRARY_PATH: "/usr/lib/wsl/lib"
+      PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/wsl/lib"
+
+  nero-apid:
+    devices:
+      - "/dev/dxg:/dev/dxg"
+    volumes:
+      - "/usr/lib/wsl:/usr/lib/wsl:ro"
+    environment:
+      LD_LIBRARY_PATH: "/usr/lib/wsl/lib"
+      PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/wsl/lib"

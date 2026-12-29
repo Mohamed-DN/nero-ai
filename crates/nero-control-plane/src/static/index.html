@@ -1004,18 +1004,18 @@
         document.getElementById('kpiAudit').textContent = data.governance.audit_valid ? `OK (${data.governance.audit_events})` : 'BROKEN';
         document.getElementById('auditBadge').textContent = data.governance.audit_valid ? `Audit OK (${data.governance.audit_events})` : 'AUDIT BROKEN';
 
-        // GPU — exact fields from GpuTelemetry (vram_budget_mb, active_model_id, swap_count, prefix_cache_hits)
+        // GPU — prefers live physical nvidia-smi / WSL2 /dev/dxg readings when available
         const g = data.gpu;
-        const budget = g.vram_budget_mb || hw.memory_total_mb || 14800;
-        const used = g.vram_used_mb || hw.memory_used_mb || 0;
-        const pct = Math.min(100, Math.round((used / budget) * 100));
-        const activeModel = g.active_model_id || t('idle');
+        const budget = hw.nvidia_smi_available ? hw.memory_total_mb : (g.vram_budget_mb || 14800);
+        const used = hw.nvidia_smi_available ? hw.memory_used_mb : (g.vram_used_mb || 0);
+        const pct = Math.min(100, Math.round((used / Math.max(1, budget)) * 100));
+        const activeModel = g.active_model_id || (hw.nvidia_smi_available ? `${hw.temperature_c}°C · ${hw.power_watts}W` : t('idle'));
         document.getElementById('vramBar').style.width = pct + '%';
-        document.getElementById('gpuState').textContent = activeModel;
+        document.getElementById('gpuState').textContent = hw.nvidia_smi_available ? `${pct}% VRAM` : activeModel;
         document.getElementById('kpiGpu').textContent = activeModel;
-        document.getElementById('kpiGpuSub').textContent = `${used} / ${budget} MiB · ${hw.driver_version}`;
-        document.getElementById('gpuPanel').textContent = `${g.device_name} — ${used} / ${budget} MiB leased`;
-        document.getElementById('gpuDetails').textContent = `sensor: ${hw.nvidia_smi_available ? 'nvidia-smi' : hw.driver_version} · ${hw.temperature_c}°C · ${hw.power_watts}W · swaps: ${g.swap_count} · prefix hits: ${g.prefix_cache_hits}`;
+        document.getElementById('kpiGpuSub').textContent = `${used} / ${budget} MiB · Driver ${hw.driver_version}`;
+        document.getElementById('gpuPanel').textContent = `${hw.gpu_name || g.device_name} — ${used} / ${budget} MiB (${pct}%)`;
+        document.getElementById('gpuDetails').textContent = `sensor: ${hw.nvidia_smi_available ? 'nvidia-smi (live)' : hw.driver_version} · ${hw.temperature_c}°C · ${hw.power_watts}W · ${hw.utilization_pct}% util · swaps: ${g.swap_count} · prefix hits: ${g.prefix_cache_hits}`;
 
         // Harness Capabilities + Skill chips
         const sxOk = cap.web_access && cap.web_access.searxng_reachable;
