@@ -38,13 +38,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let gpu = Arc::new(GpuResourceManager::for_rtx_5070_ti(true));
-    let router = Arc::new(ModelRouter::with_default_nero_profiles());
+    let router = Arc::new(ModelRouter::from_env());
     let control_plane = Arc::new(NeroControlPlane::new(Arc::new(gw), gpu, router));
 
     let app = build_router(control_plane);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     println!(
-        "nero-apid v0.5.0 (100% Rust Control Plane + Sentinel) listening on http://{bind_addr}"
+        "nero-apid v0.6.0 (100% Rust Control Plane + Harness + Sentinel + Basalt/Ollama Router) listening on http://{bind_addr}"
     );
 
     axum::serve(listener, app)

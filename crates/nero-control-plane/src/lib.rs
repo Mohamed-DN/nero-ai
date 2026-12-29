@@ -26,17 +26,22 @@ use nero_evolution::{
     DreamingEngine, DreamingSession, DreamingTrigger, IndependentEvaluator, ModelArena,
     RecursiveSelfImprovementEngine, SkillFactory,
 };
-use nero_gpu_manager::GpuResourceManager;
+use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
+use nero_harness::{
+    dispatch_tool_with_hooks, GoalRun, HookEvaluation, HookInvocation, HookSpec, NeroHarness,
+    StartGoalRequest, ToolDispatchRequest, ToolDispatchResult,
+};
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
     context::{MaskedHistoryResult, ObservationEntry, ObservationMasker},
     MemoryItem, MemoryKind, MemorySearchResult, MemoryTrust, PermanentMemoryEngine,
 };
-use nero_model_router::ModelRouter;
+use nero_model_router::{ChatCompletionRequest, EmbeddingsRequest, ModelRouter};
 use nero_sentinel::{
     fleet::{ChaosScenario, DatabaseComplianceReport, FleetIndexBy, FleetQueryResult},
     forecaster::{ForecastRequest, ForecastResult},
     hypopg::{HypoPgEvaluationInput, HypoPgRecommendation},
+    proxmox::ProxmoxClusterSnapshot,
     ralph::{RalphDecisionRequest, RalphVerdict},
     sql_guard::{SqlGuardMode, SqlGuardVerdict},
     sql_packs::DiagnosticSqlPack,
@@ -53,7 +58,7 @@ use std::sync::{
 use uuid::Uuid;
 
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
-pub const VERSION: &str = "0.5.0";
+pub const VERSION: &str = "0.6.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -98,18 +103,23 @@ pub struct NeroControlPlane {
     pub skills: SkillFactory,
     pub arena: ModelArena,
     pub sentinel: NeroSentinelEngine,
+    pub harness: NeroHarness,
+    database_addr: Option<String>,
     missions: RwLock<HashMap<String, Mission>>,
     http_requests_total: AtomicU64,
 }
 
 impl NeroControlPlane {
-    /// Creates a fully seeded Rust NERO AI v4.0 control plane wired to the provided Rust daemons.
+    /// Creates a fully seeded Rust NERO AI control plane wired to the provided Rust daemons.
     #[must_use]
     pub fn new(
         gateway: Arc<ToolGateway>,
         gpu: Arc<GpuResourceManager>,
         router: Arc<ModelRouter>,
     ) -> Self {
+        let database_addr = std::env::var("NERO_DATABASE_URL")
+            .ok()
+            .and_then(|u| parse_postgres_host_port(&u));
         let state = Self {
             gateway,
             gpu,
@@ -126,11 +136,26 @@ impl NeroControlPlane {
             skills: SkillFactory::new(true),
             arena: ModelArena::new(14_800),
             sentinel: NeroSentinelEngine::new(),
+            harness: NeroHarness::new(),
+            database_addr,
             missions: RwLock::new(HashMap::new()),
             http_requests_total: AtomicU64::new(0),
         };
         state.seed_bootstrap_state();
         state
+    }
+
+    /// Checks live TCP reachability of the configured PostgreSQL 18 datastore.
+    pub async fn check_postgres_reachable(&self) -> bool {
+        let Some(ref addr) = self.database_addr else {
+            return false;
+        };
+        tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            tokio::net::TcpStream::connect(addr),
+        )
+        .await
+        .is_ok_and(|res| res.is_ok())
     }
 
     fn seed_bootstrap_state(&self) {
@@ -403,6 +428,45 @@ const fn default_chaos_secs() -> u32 {
     30
 }
 
+#[derive(Debug, Deserialize)]
+struct GoalStepReq {
+    #[serde(default)]
+    satisfied_criterion_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct NeroChatReq {
+    message: String,
+    /// `"auto"` uses ReflexRouter; or explicit `"general"`, `"coder"`, `"reflex"`.
+    #[serde(default = "default_chat_profile")]
+    profile: String,
+    #[serde(default)]
+    temperature: Option<f64>,
+    #[serde(default)]
+    max_tokens: Option<u32>,
+}
+
+fn default_chat_profile() -> String {
+    "auto".to_string()
+}
+
+fn parse_postgres_host_port(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("postgresql://")
+        .or_else(|| url.strip_prefix("postgres://"))
+        .unwrap_or(url);
+    let after_auth = rest.rsplit_once('@').map_or(rest, |(_, h)| h);
+    let host_port = after_auth.split('/').next()?.trim();
+    if host_port.is_empty() {
+        return None;
+    }
+    if host_port.contains(':') {
+        Some(host_port.to_string())
+    } else {
+        Some(format!("{host_port}:5432"))
+    }
+}
+
 // =============================================================================
 // Axum 0.8 Router & W3C TraceContext Middleware
 // =============================================================================
@@ -435,7 +499,9 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/artifacts/claim-check", post(pack_claim_check))
         .route("/api/v1/agents/reflex", post(classify_reflex))
         .route("/api/v1/agents/spawn", post(spawn_specialist))
+        .route("/api/v1/chat", post(autonomous_chat))
         .route("/api/v1/gpu/status", get(gpu_status))
+        .route("/api/v1/gpu/hardware", get(gpu_hardware))
         .route("/api/v1/skills", get(list_skills))
         .route("/api/v1/evolution/archive", get(list_archive))
         .route("/api/v1/dreaming/trigger", post(trigger_dreaming))
@@ -462,7 +528,26 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/sentinel/ralph/decide", post(sentinel_ralph))
         .route("/api/v1/sentinel/sql-packs", get(sentinel_sql_packs))
         .route("/api/v1/sentinel/chaos/plan", post(sentinel_chaos_plan))
+        .route("/api/v1/sentinel/proxmox/status", get(sentinel_proxmox))
+        .route(
+            "/api/v1/harness/hooks",
+            get(harness_list_hooks).post(harness_register_hook),
+        )
+        .route("/api/v1/harness/hooks/fire", post(harness_fire_hook))
+        .route(
+            "/api/v1/harness/tools/dispatch",
+            post(harness_dispatch_tool),
+        )
+        .route(
+            "/api/v1/harness/goals",
+            get(harness_list_goals).post(harness_start_goal),
+        )
+        .route("/api/v1/harness/goals/{id}", get(harness_get_goal))
+        .route("/api/v1/harness/goals/{id}/step", post(harness_step_goal))
+        .route("/api/v1/harness/goals/{id}/stop", post(harness_stop_goal))
         .route("/v1/models", get(openai_models))
+        .route("/v1/chat/completions", post(openai_chat_completions))
+        .route("/v1/embeddings", post(openai_embeddings))
         .layer(middleware::from_fn_with_state(
             Arc::clone(&state),
             trace_and_metrics_mw,
@@ -524,10 +609,14 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
 }
 
 async fn health_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    let pg_ok = st.check_postgres_reachable().await;
     Json(serde_json::json!({
         "status": "ok",
         "runtime": "rust",
         "version": VERSION,
+        "postgres_connected": pg_ok,
+        "valkey_connected": st.gateway.has_valkey(),
+        "opa_connected": st.gateway.has_opa(),
         "kill_switch": st.gateway.kill_switch_enabled(),
         "autonomy_ceiling": st.gateway.global_autonomy_ceiling(),
         "active_grants": st.gateway.list_grants().len(),
@@ -536,6 +625,7 @@ async fn health_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_j
 }
 
 async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    let pg_ok = st.check_postgres_reachable().await;
     let audit = st.gateway.verify_audit().await;
     let gpu = st.gpu.telemetry().await;
     let missions = st.list_missions();
@@ -555,6 +645,7 @@ async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde
             "pinned_mcp_tools": mcp_pins.len(),
             "audit_valid": audit.valid,
             "audit_events": audit.checked_rows,
+            "postgres_connected": pg_ok,
             "valkey_connected": st.gateway.has_valkey(),
             "opa_connected": st.gateway.has_opa(),
             "admin_auth_enabled": !st.gateway.verify_admin_headers(&HeaderMap::new()),
@@ -577,6 +668,10 @@ async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde
         "mcp_pins": mcp_pins,
         "models": models,
         "sentinel": st.sentinel.summary_json(),
+        "harness": {
+            "hooks_registered": st.harness.hooks.list().len(),
+            "goal_runs": st.harness.goals.list_runs().len(),
+        },
     }))
 }
 
@@ -788,6 +883,117 @@ async fn gpu_status(State(st): State<Arc<NeroControlPlane>>) -> Json<nero_contra
     Json(st.gpu.telemetry().await)
 }
 
+async fn gpu_hardware(State(st): State<Arc<NeroControlPlane>>) -> Json<HardwareGpuSample> {
+    if let Some(sample) = probe_nvidia_smi().await {
+        st.gpu
+            .update_hardware_sensors(sample.temperature_c, sample.power_watts)
+            .await;
+        return Json(sample);
+    }
+    let tel = st.gpu.telemetry().await;
+    Json(HardwareGpuSample {
+        nvidia_smi_available: false,
+        gpu_name: tel.device_name,
+        memory_total_mb: tel.total_vram_mb,
+        memory_used_mb: tel.vram_used_mb,
+        memory_free_mb: tel.total_vram_mb.saturating_sub(tel.vram_used_mb),
+        temperature_c: tel.temperature_c,
+        power_watts: tel.power_watts,
+        utilization_pct: 0,
+        driver_version: "container-virtual".to_string(),
+    })
+}
+
+async fn autonomous_chat(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<NeroChatReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let started = std::time::Instant::now();
+    let reflex = ReflexRouter::classify(&req.message);
+    let profile = if req.profile.trim().is_empty() || req.profile == "auto" {
+        if reflex.target_agent == "nero-rust-engineer" {
+            "coder".to_string()
+        } else if !reflex.requires_gpu {
+            "reflex".to_string()
+        } else {
+            "general".to_string()
+        }
+    } else {
+        req.profile.clone()
+    };
+
+    let scopes = vec!["global".to_string(), "shared:agents".to_string()];
+    let hits = st
+        .memory
+        .multi_hop_ppr_search(&req.message, &scopes, false, 3);
+    let citations: Vec<String> = hits.iter().map(|h| h.citation.clone()).collect();
+    let mem_context = if hits.is_empty() {
+        "No prior memory hits.".to_string()
+    } else {
+        hits.iter()
+            .map(|h| format!("- {} ({}): {}", h.item.subject, h.citation, h.item.content))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+
+    let system_prompt = format!(
+        "You are NERO AI v{VERSION}, a personal autonomous Rust OS assistant (active agent: {}). \
+         Ground answers concisely using retrieved memory when relevant:\n{mem_context}",
+        reflex.target_agent
+    );
+
+    let completion_req = ChatCompletionRequest {
+        model: profile.clone(),
+        messages: vec![
+            serde_json::json!({ "role": "system", "content": system_prompt }),
+            serde_json::json!({ "role": "user", "content": req.message }),
+        ],
+        temperature: req.temperature.or(Some(0.2)),
+        max_tokens: req.max_tokens.or(Some(2048)),
+    };
+
+    let raw = st
+        .router
+        .route_chat_completion(&completion_req)
+        .await
+        .map_err(|(code, msg)| (code, Json(serde_json::json!({ "error": msg }))))?;
+
+    let raw_content = raw["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or_default();
+    let reply = if !raw_content.trim().is_empty() {
+        raw_content.to_string()
+    } else {
+        raw["choices"][0]["message"]["reasoning"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+
+    let mut episode = MemoryItem::new(
+        MemoryKind::Episode,
+        format!("chat:{profile}"),
+        format!(
+            "User: {} | NERO: {}",
+            req.message,
+            reply.chars().take(240).collect::<String>()
+        ),
+        MemoryTrust::User,
+    );
+    episode.source_type = "chat".to_string();
+    episode.source_ref = format!("agent:{}", reflex.target_agent);
+    let _ = st.memory.ingest(episode);
+
+    Ok(Json(serde_json::json!({
+        "reply": reply,
+        "profile": profile,
+        "routed_agent": reflex.target_agent,
+        "memory_citations": citations,
+        "latency_ms": started.elapsed().as_millis() as u64,
+        "usage": raw.get("usage").cloned().unwrap_or_else(|| serde_json::json!({})),
+    })))
+}
+
 async fn list_skills(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
     Json(serde_json::json!(st.skills.list_skills()))
 }
@@ -971,11 +1177,119 @@ async fn sentinel_chaos_plan(
         .map_err(|e| (StatusCode::FORBIDDEN, e.to_string()))
 }
 
+async fn sentinel_proxmox(State(st): State<Arc<NeroControlPlane>>) -> Json<ProxmoxClusterSnapshot> {
+    Json(st.sentinel.proxmox_status().await)
+}
+
+async fn harness_list_hooks(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<HookSpec>> {
+    Json(st.harness.hooks.list())
+}
+
+async fn harness_register_hook(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Json(spec): Json<HookSpec>,
+) -> Result<(StatusCode, Json<HookSpec>), StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    st.harness.hooks.register(spec.clone());
+    Ok((StatusCode::CREATED, Json(spec)))
+}
+
+async fn harness_fire_hook(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(inv): Json<HookInvocation>,
+) -> Json<HookEvaluation> {
+    Json(st.harness.hooks.fire(&inv).await)
+}
+
+async fn harness_dispatch_tool(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<ToolDispatchRequest>,
+) -> Json<ToolDispatchResult> {
+    Json(dispatch_tool_with_hooks(&st.harness.hooks, &st.gateway, &req).await)
+}
+
+async fn harness_list_goals(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<GoalRun>> {
+    Json(st.harness.goals.list_runs())
+}
+
+async fn harness_start_goal(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<StartGoalRequest>,
+) -> (StatusCode, Json<GoalRun>) {
+    (StatusCode::CREATED, Json(st.harness.goals.create_run(&req)))
+}
+
+async fn harness_get_goal(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+) -> Result<Json<GoalRun>, StatusCode> {
+    st.harness
+        .goals
+        .get_run(&id)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn harness_step_goal(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+    Json(req): Json<GoalStepReq>,
+) -> Result<Json<GoalRun>, StatusCode> {
+    st.harness
+        .goals
+        .step_once(
+            &id,
+            &st.harness.hooks,
+            &st.router,
+            &st.memory,
+            &req.satisfied_criterion_ids,
+        )
+        .await
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn harness_stop_goal(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+) -> Result<Json<GoalRun>, StatusCode> {
+    st.harness
+        .goals
+        .stop_run(&id)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
 async fn openai_models(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "object": "list",
         "data": st.router.list_models(),
     }))
+}
+
+async fn openai_chat_completions(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<ChatCompletionRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    st.router
+        .route_chat_completion(&req)
+        .await
+        .map(Json)
+        .map_err(|(code, msg)| (code, Json(serde_json::json!({ "error": msg }))))
+}
+
+async fn openai_embeddings(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<EmbeddingsRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    st.router
+        .route_embeddings(&req)
+        .await
+        .map(Json)
+        .map_err(|(code, msg)| (code, Json(serde_json::json!({ "error": msg }))))
 }
 
 #[cfg(test)]

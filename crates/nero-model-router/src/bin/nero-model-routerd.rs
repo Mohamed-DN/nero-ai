@@ -8,10 +8,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let bind_addr =
         std::env::var("NERO_MODEL_ROUTER_BIND").unwrap_or_else(|_| "127.0.0.1:8090".to_string());
 
-    let router = Arc::new(ModelRouter::with_default_nero_profiles());
+    let router = Arc::new(ModelRouter::from_env());
     let app = build_router(router);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
-    println!("nero-model-routerd v0.4.0 listening on http://{bind_addr}");
+    println!("nero-model-routerd v0.6.0 listening on http://{bind_addr}");
 
     axum::serve(listener, app)
         .with_graceful_shutdown(async {

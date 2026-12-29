@@ -1,0 +1,5 @@
+[Network]
+NetworkName=nero-net
+Driver=bridge
+Internal=false
+Label=app=nero-ai

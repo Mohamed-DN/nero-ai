@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NERO AI v5.0 — Rust Mission Control &amp; Sentinel OS</title>
+  <title>NERO AI v6.0 — Rust Mission Control, Harness &amp; Sentinel OS</title>
   <style>
     :root {
       --bg: #0b0f17;
@@ -56,8 +56,8 @@
 <body>
   <header>
     <div>
-      <h1>NERO AI v5.0 — RUST MISSION CONTROL</h1>
-      <div class="subtitle">11-Crate Pure-Rust OS (Axum + Tokio + Sentinel) · Valkey 9 · PG18 · OPA v1 · RTX 5070 Ti 16 GB</div>
+      <h1>NERO AI v6.0 — RUST MISSION CONTROL</h1>
+      <div class="subtitle">12-Crate Pure-Rust OS (Basalt STQ + Harness Hooks + /goal Loop + Sentinel + Voice) · Valkey 9 · PG18 · OPA v1 · RTX 5070 Ti 16 GB</div>
     </div>
     <div class="controls">
       <button onclick="openPalette()">Cmd+K Palette</button>
@@ -81,10 +81,34 @@
 
   <div class="grid">
     <section class="card">
+      <h2>Live AI Chat (RTX 5070 Ti + Memory RAG) <span id="chatMeta" class="pill ok">ready</span></h2>
+      <div class="form-inline">
+        <select id="chatProfile" style="width: 135px;">
+          <option value="auto">Auto Reflex</option>
+          <option value="general">Core (Qwen4 35B STQ)</option>
+          <option value="coder">Engineer (Muse 30B)</option>
+          <option value="reflex">Reflex (Qwen3 4B)</option>
+        </select>
+        <input id="chatInput" placeholder="Ask NERO AI (grounded in 10D Memory + RTX 5070 Ti)..." onkeydown="if(event.key==='Enter') sendChat()" />
+        <button class="primary" onclick="sendChat()">Send</button>
+      </div>
+      <div id="chatOutput" class="muted" style="white-space: pre-wrap; max-height: 220px; overflow-y: auto;">Ready for local RTX 5070 Ti inference.</div>
+    </section>
+
+    <section class="card">
       <h2>GPU Lease Manager (RTX 5070 Ti) <span id="gpuState" class="pill ok">idle</span></h2>
       <div id="gpuPanel" class="muted">Loading GPU telemetry...</div>
       <div class="bar"><div id="vramBar" style="width: 0%"></div></div>
       <div id="gpuDetails" class="muted"></div>
+    </section>
+
+    <section class="card">
+      <h2>Non-Stop /goal Harness &amp; Lifecycle Hooks <span id="hooksCount" class="pill ok">0 hooks</span></h2>
+      <div class="form-inline">
+        <input id="goalObjInput" placeholder="Start autonomous /goal (never stops until criteria pass)..." />
+        <button class="primary" onclick="startGoalRun()">Start /goal</button>
+      </div>
+      <div id="goalRunsList" class="muted">Lifecycle hooks active: PreToolUse SQL Guard, PostToolUse Redactor, Stop Goal Gate.</div>
     </section>
 
     <section class="card">
@@ -212,10 +236,14 @@
       auditBadge.className = data.governance.audit_valid ? 'pill ok' : 'pill danger';
 
       const sent = data.sentinel || { fleet_targets: 0, signed_runbooks: 0, forensic_incidents: 0 };
+      const har = data.harness || { hooks_registered: 0, goal_runs: 0 };
+      document.getElementById('hooksCount').textContent = `${har.hooks_registered} hooks · ${har.goal_runs} runs`;
       document.getElementById('statusBar').innerHTML = [
-        `<span class="pill rust">Runtime: Rust v${data.version} (11 Crates)</span>`,
+        `<span class="pill rust">Runtime: Rust v${data.version} (12 Crates)</span>`,
+        `<span class="pill ${data.governance.postgres_connected ? 'ok' : 'warn'}">PG18: ${data.governance.postgres_connected ? 'LIVE' : 'LOCAL'}</span>`,
         `<span class="pill ${data.governance.valkey_connected ? 'ok' : 'warn'}">Valkey 9: ${data.governance.valkey_connected ? 'LIVE' : 'LOCAL'}</span>`,
         `<span class="pill ${data.governance.opa_connected ? 'ok' : 'warn'}">OPA v1: ${data.governance.opa_connected ? 'LIVE' : 'LOCAL'}</span>`,
+        `<span class="pill ok">Hooks: ${har.hooks_registered}</span>`,
         `<span class="pill ok">Signed Runbooks: ${sent.signed_runbooks}</span>`,
         `<span class="pill ${sent.forensic_incidents > 0 ? 'danger' : 'ok'}">Watcher Incidents: ${sent.forensic_incidents}</span>`,
       ].join('');
@@ -371,6 +399,75 @@
       document.getElementById('memResults').innerHTML = hits.length
         ? hits.map(h => `<div class="row"><div><strong>${h.item.subject}</strong><div class="muted">${h.citation}</div><div>${h.item.content}</div></div></div>`).join('')
         : '<div class="muted">No matching memories found.</div>';
+    }
+
+    async function startGoalRun() {
+      const inp = document.getElementById('goalObjInput');
+      const obj = inp.value.trim();
+      if (!obj) return;
+      const res = await fetch('/api/v1/harness/goals', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          objective: obj,
+          profile: 'auto',
+          max_iterations: 6,
+          acceptance_criteria: ['verified_implementation', 'tests_passing']
+        })
+      });
+      const run = await res.json();
+      inp.value = '';
+      document.getElementById('goalRunsList').innerHTML =
+        `<div class="row"><div><strong>${run.objective}</strong><div class="muted">${run.profile} · ${run.status} · iter ${run.current_iteration}/${run.max_iterations}</div></div><button class="primary" onclick="stepGoalRun('${run.id}')">Step</button></div>`;
+      await refreshAll();
+    }
+
+    async function stepGoalRun(id) {
+      const res = await fetch(`/api/v1/harness/goals/${id}/step`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ satisfied_criterion_ids: [] })
+      });
+      const run = await res.json();
+      const last = run.checkpoints[run.checkpoints.length - 1];
+      document.getElementById('goalRunsList').innerHTML =
+        `<div class="row"><div><strong>${run.objective}</strong><div class="muted">iter ${run.current_iteration}/${run.max_iterations} · StopHook: ${last ? last.stop_hook_verdict : 'n/a'} · ${last ? last.summary : ''}</div></div><button class="primary" onclick="stepGoalRun('${run.id}')">Step</button></div>`;
+    }
+
+    async function sendChat() {
+      const inp = document.getElementById('chatInput');
+      const msg = inp.value.trim();
+      if (!msg) return;
+      const profile = document.getElementById('chatProfile').value;
+      const out = document.getElementById('chatOutput');
+      const meta = document.getElementById('chatMeta');
+      meta.textContent = 'thinking...';
+      meta.className = 'pill warn';
+      out.textContent = 'Querying RTX 5070 Ti + HippoRAG 2 Memory...';
+      try {
+        const res = await fetch('/api/v1/chat', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ message: msg, profile })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          meta.textContent = 'error';
+          meta.className = 'pill danger';
+          out.textContent = data.error || 'Chat backend error';
+          return;
+        }
+        meta.textContent = `${data.profile} · ${data.latency_ms}ms`;
+        meta.className = 'pill ok';
+        const cites = (data.memory_citations || []).length ? `\n[Memory: ${data.memory_citations.join(', ')}]` : '';
+        out.textContent = `${data.reply}${cites}`;
+        inp.value = '';
+        await refreshAll();
+      } catch (e) {
+        meta.textContent = 'offline';
+        meta.className = 'pill danger';
+        out.textContent = String(e);
+      }
     }
 
     refreshAll();

@@ -544,12 +544,66 @@ struct ApiError {
     error: String,
 }
 
+/// Live hardware telemetry sample read from `nvidia-smi` when available on GPU hosts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HardwareGpuSample {
+    pub nvidia_smi_available: bool,
+    pub gpu_name: String,
+    pub memory_total_mb: u32,
+    pub memory_used_mb: u32,
+    pub memory_free_mb: u32,
+    pub temperature_c: f32,
+    pub power_watts: f32,
+    pub utilization_pct: u32,
+    pub driver_version: String,
+}
+
+/// Parses one line of `nvidia-smi --query-gpu=name,memory.total,memory.used,memory.free,
+/// temperature.gpu,power.draw,utilization.gpu,driver_version --format=csv,noheader,nounits`.
+#[must_use]
+pub fn parse_nvidia_smi_csv(line: &str) -> Option<HardwareGpuSample> {
+    let parts: Vec<&str> = line.split(',').map(str::trim).collect();
+    if parts.len() < 8 {
+        return None;
+    }
+    Some(HardwareGpuSample {
+        nvidia_smi_available: true,
+        gpu_name: parts[0].to_string(),
+        memory_total_mb: parts[1].parse::<f64>().ok()? as u32,
+        memory_used_mb: parts[2].parse::<f64>().ok()? as u32,
+        memory_free_mb: parts[3].parse::<f64>().ok()? as u32,
+        temperature_c: parts[4].parse::<f32>().ok()?,
+        power_watts: parts[5].parse::<f32>().unwrap_or(0.0),
+        utilization_pct: parts[6].parse::<f64>().unwrap_or(0.0) as u32,
+        driver_version: parts[7].to_string(),
+    })
+}
+
+/// Probes the local host GPU via `nvidia-smi`; returns `None` cleanly inside headless containers.
+pub async fn probe_nvidia_smi() -> Option<HardwareGpuSample> {
+    let out = tokio::process::Command::new("nvidia-smi")
+        .args([
+            "--query-gpu=name,memory.total,memory.used,memory.free,temperature.gpu,power.draw,utilization.gpu,driver_version",
+            "--format=csv,noheader,nounits",
+        ])
+        .output()
+        .await
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let first_line = stdout.lines().find(|l| !l.trim().is_empty())?;
+    parse_nvidia_smi_csv(first_line)
+}
+
 /// Builds the Axum 0.8 HTTP/UDS control router for `nero-gpu-managerd`.
 pub fn build_router(manager: Arc<GpuResourceManager>) -> Router {
     Router::new()
         .route("/health", get(health_handler))
         .route("/metrics", get(metrics_handler))
         .route("/v1/telemetry", get(telemetry_handler))
+        .route("/v1/hardware", get(hardware_handler))
         .route("/v1/models", post(register_model_handler))
         .route("/v1/leases/acquire", post(acquire_lease_handler))
         .route("/v1/leases/renew", post(renew_lease_handler))
@@ -557,6 +611,26 @@ pub fn build_router(manager: Arc<GpuResourceManager>) -> Router {
         .route("/v1/waiters", post(enqueue_waiter_handler))
         .route("/v1/waiters/pop", post(pop_waiter_handler))
         .with_state(manager)
+}
+
+async fn hardware_handler(State(mgr): State<Arc<GpuResourceManager>>) -> Json<HardwareGpuSample> {
+    if let Some(sample) = probe_nvidia_smi().await {
+        mgr.update_hardware_sensors(sample.temperature_c, sample.power_watts)
+            .await;
+        return Json(sample);
+    }
+    let tel = mgr.telemetry().await;
+    Json(HardwareGpuSample {
+        nvidia_smi_available: false,
+        gpu_name: tel.device_name,
+        memory_total_mb: tel.total_vram_mb,
+        memory_used_mb: tel.vram_used_mb,
+        memory_free_mb: tel.total_vram_mb.saturating_sub(tel.vram_used_mb),
+        temperature_c: tel.temperature_c,
+        power_watts: tel.power_watts,
+        utilization_pct: 0,
+        driver_version: "container-virtual".to_string(),
+    })
 }
 
 async fn health_handler(State(mgr): State<Arc<GpuResourceManager>>) -> Json<GpuTelemetry> {
@@ -961,5 +1035,17 @@ mod tests {
                 }
             });
         }
+    }
+
+    #[test]
+    fn parses_real_rtx_5070_ti_nvidia_smi_csv() {
+        let csv = "NVIDIA GeForce RTX 5070 Ti, 16303, 3033, 13270, 36, 48.00, 4, 610.88";
+        let sample = parse_nvidia_smi_csv(csv).expect("valid nvidia-smi row");
+        assert!(sample.nvidia_smi_available);
+        assert_eq!(sample.gpu_name, "NVIDIA GeForce RTX 5070 Ti");
+        assert_eq!(sample.memory_total_mb, 16_303);
+        assert_eq!(sample.memory_used_mb, 3_033);
+        assert_eq!(sample.memory_free_mb, 13_270);
+        assert_eq!(sample.driver_version, "610.88");
     }
 }

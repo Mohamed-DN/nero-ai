@@ -1,4 +1,4 @@
-name: NERO AI v5.0 — Rust-First Full CI (11 Rust Crates + Sentinel + OPA + PG18 + Valkey 9 + Live E2E)
+name: NERO AI v6.0 — Rust-First Full CI (12 Rust Crates + Harness + Sentinel + OPA + PG18 + Valkey 9 + Live E2E)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   rust:
-    name: "Rust OS Workspace (11 Crates — fmt, clippy, test, proptest, arena, bench, deny, SBOM)"
+    name: "Rust OS Workspace (12 Crates — fmt, clippy, test, proptest, arena, bench, deny, SBOM)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -76,8 +76,8 @@ jobs:
       - name: Install minimal validation & SDK dependencies
         run: uv sync --extra dev
 
-      - name: Lint thin Python SDK adapter & tests with Ruff
-        run: uv run ruff check adapters tests
+      - name: Lint thin Python SDK adapter, Voice sidecar & tests with Ruff
+        run: uv run ruff check adapters tests services/nero-voice
 
       - name: Run schema, Markdown link, OPSEC & adapter tests
         run: uv run pytest -v
@@ -321,10 +321,12 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v5.0 + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
+          # 1. Verify Rust Control Plane UI (v6.0 + Live Chat + /goal Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
           curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v5.0 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v6.0 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "Non-Stop /goal Harness"
           curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
+          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.6.0"'
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
           echo "$TGW_HEALTH" | grep -q '"opa_connected":true'
@@ -413,7 +415,35 @@ jobs:
             -d '{"target":"ora-rac-sandbox-01","scenario":"lock_contention","duration_secs":15}' \
             | grep -q '"environment":"sandbox"'
 
-          # 7. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
+          # 7. Verify v6.0 Autonomous Harness (Lifecycle Hooks, MCP Tool Dispatch, Non-Stop /goal Loop, GPU Hardware & Proxmox Status)
+          curl -fsS http://127.0.0.1:8000/api/v1/harness/hooks | grep -q "hook-pretool-sql-guard"
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/hooks/fire \
+            -H "Content-Type: application/json" \
+            -d '{"run_id":"ci-v6","agent":"nero-dba","event":"pre_tool_use","tool_name":"postgres.sql_query","payload":{"sql":"SELECT 1; DROP TABLE users;"},"unmet_criteria":[]}' \
+            | grep -q '"verdict":"deny"'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/hooks/fire \
+            -H "Content-Type: application/json" \
+            -d '{"run_id":"ci-v6","agent":"nero-engineer","event":"post_tool_use","tool_name":"shell.exec","payload":{"stdout":"ghp_secret1234567890abcdef"},"unmet_criteria":[]}' \
+            | grep -q 'REDACTED_BY_NERO_HOOK'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/hooks/fire \
+            -H "Content-Type: application/json" \
+            -d '{"run_id":"ci-v6","agent":"nero-engineer","event":"stop","tool_name":null,"payload":{},"unmet_criteria":["tests_green"]}' \
+            | grep -q '"verdict":"block_stop"'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/dispatch \
+            -H "Content-Type: application/json" \
+            -d '{"run_id":"ci-v6","step_index":1,"agent_name":"nero-rust-engineer","autonomy":"L3","model_variant":"unbound","tool_name":"sandbox.cargo_test","risk_class":"R2","target_project":"nero-ai","target_environment":"sandbox","arguments":{}}' \
+            | grep -q '"allowed":true'
+          GOAL_ID=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/goals \
+            -H "Content-Type: application/json" \
+            -d '{"objective":"Verify v6 goal loop","profile":"general","max_iterations":3,"acceptance_criteria":["c1"]}' \
+            | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+          [ -n "$GOAL_ID" ]
+          curl -fsS -X POST "http://127.0.0.1:8000/api/v1/harness/goals/${GOAL_ID}/stop" \
+            -H "Content-Type: application/json" -d '{}' | grep -q '"status":"stopped_by_user"'
+          curl -fsS http://127.0.0.1:8000/api/v1/gpu/hardware | grep -q "gpu_name"
+          curl -fsS http://127.0.0.1:8000/api/v1/sentinel/proxmox/status | grep -q '"configured":false'
+
+          # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_sentinel_forensic_incidents 1"
           curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_api_requests_total"
           curl -fsS http://127.0.0.1:8092/metrics | grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1"
@@ -421,4 +451,4 @@ jobs:
           curl -fsS http://127.0.0.1:8090/metrics | grep -q "nero_router_open_circuits 0"
           curl -fsS http://127.0.0.1:8090/v1/models | grep -q "qwen4-35b-a3b-uncensored-stq-16gb"
 
-          echo "LIVE 6-SERVICE PURE-RUST E2E (nero-apid + 3 Rust Daemons + OPA v1 + Valkey 9): 100% PASSED!"
+          echo "LIVE 6-SERVICE PURE-RUST v6.0 E2E (nero-apid + Harness + 3 Rust Daemons + OPA v1 + Valkey 9): 100% PASSED!"

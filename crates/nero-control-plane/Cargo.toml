@@ -13,6 +13,7 @@ nero-cognitive = { path = "../nero-cognitive" }
 nero-contracts = { path = "../nero-contracts" }
 nero-evolution = { path = "../nero-evolution" }
 nero-gpu-manager = { path = "../nero-gpu-manager" }
+nero-harness = { path = "../nero-harness" }
 nero-memory = { path = "../nero-memory" }
 nero-model-router = { path = "../nero-model-router" }
 nero-sentinel = { path = "../nero-sentinel" }

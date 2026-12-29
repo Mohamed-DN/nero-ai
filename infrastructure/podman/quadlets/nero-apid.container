@@ -1,0 +1,26 @@
+[Unit]
+Description=NERO AI v6.0 — Pure-Rust Control Plane, Harness & Mission Control (nero-apid)
+After=network-online.target nero-postgres.service nero-valkey.service nero-opa.service
+Wants=nero-postgres.service nero-valkey.service nero-opa.service
+
+[Container]
+Image=localhost/nero-os:0.6.0
+ContainerName=nero-apid
+Network=nero.network
+PublishPort=127.0.0.1:8000:8000
+Environment=NERO_API_BIND=0.0.0.0:8000
+Environment=NERO_ENV=production
+Environment=NERO_DATABASE_URL=postgres://nero_runtime:nero_runtime_dev_only@nero-postgres:5432/nero
+Environment=NERO_VALKEY_ADDR=valkey://nero-valkey:6379/0
+Environment=NERO_OPA_URL=http://nero-opa:8181/v1/data/nero/tools
+EnvironmentFile=%h/.config/nero/nero.env
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

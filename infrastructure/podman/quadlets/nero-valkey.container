@@ -1,0 +1,19 @@
+[Unit]
+Description=NERO AI v5.1 — Valkey 9 Hot State & Event Streams (Zero Redis)
+After=network-online.target
+
+[Container]
+Image=docker.io/valkey/valkey:9.1-alpine
+ContainerName=nero-valkey
+Network=nero.network
+PublishPort=127.0.0.1:6379:6379
+Exec=valkey-server --appendonly yes --save 60 1
+Volume=nero-valkey9-data.volume:/data
+NoNewPrivileges=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

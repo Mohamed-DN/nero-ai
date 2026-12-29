@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "engine": {
+    "vram-reserve-mib": 600,
+    "idle-sleep": 300
+  },
+  "models": [
+    {
+      "alias": "coder",
+      "model": "Muse-Glimmer-1.5-30B-Unbound-STQ-2.50bpw-Attn3.00.basalt",
+      "gpu": "0",
+      "max-context": 32768,
+      "kv": "fp8",
+      "vision": "dynamic"
+    },
+    {
+      "alias": "general",
+      "model": "Qwen4-35B-A3B-Uncensored-STQ-3.000bpw-16GB.basalt",
+      "gpu": "0",
+      "max-context": 65536,
+      "kv": "int8",
+      "vision": "dynamic"
+    }
+  ],
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8088,
+    "lazy": true,
+    "max-loaded-models": 1
+  }
+}

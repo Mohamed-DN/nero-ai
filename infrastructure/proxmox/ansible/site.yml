@@ -1,0 +1,72 @@
+---
+# =============================================================================
+# NERO AI v5.1 — Rootless Podman + Quadlets Deployment Playbook for Proxmox VMs
+# Usage:
+#   ansible-playbook -i infrastructure/proxmox/ansible/inventory.ini \
+#     infrastructure/proxmox/ansible/site.yml
+# =============================================================================
+- name: Configure base hardening and rootless Podman across NERO Proxmox VMs
+  hosts: nero_all
+  become: true
+  tasks:
+    - name: Install rootless Podman, WireGuard, UFW and qemu-guest-agent
+      ansible.builtin.apt:
+        name:
+          - podman
+          - uidmap
+          - slirp4netns
+          - passt
+          - wireguard-tools
+          - ufw
+          - qemu-guest-agent
+          - curl
+          - jq
+        state: present
+        update_cache: true
+
+    - name: Enable QEMU Guest Agent
+      ansible.builtin.systemd:
+        name: qemu-guest-agent
+        enabled: true
+        state: started
+
+    - name: Enable linger for rootless Podman Quadlets under user nero
+      ansible.builtin.command: loginctl enable-linger nero
+      changed_when: false
+
+    - name: Enforce default-deny incoming firewall with SSH allowed
+      community.general.ufw:
+        state: enabled
+        direction: incoming
+        policy: deny
+
+    - name: Allow SSH on management interface
+      community.general.ufw:
+        rule: allow
+        port: "22"
+        proto: tcp
+
+- name: Deploy NERO AI v5.1 Control Plane Quadlets on vm-control
+  hosts: nero_control
+  become: true
+  become_user: nero
+  tasks:
+    - name: Ensure Quadlet and config directories exist
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0700"
+      loop:
+        - "/home/nero/.config/containers/systemd"
+        - "/home/nero/.config/nero"
+
+    - name: Copy NERO Podman Quadlet units
+      ansible.builtin.copy:
+        src: "../../podman/quadlets/"
+        dest: "/home/nero/.config/containers/systemd/"
+        mode: "0644"
+
+    - name: Reload user systemd daemon for Quadlet generation
+      ansible.builtin.systemd:
+        scope: user
+        daemon_reload: true

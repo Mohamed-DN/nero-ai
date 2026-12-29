@@ -1,0 +1,22 @@
+[Unit]
+Description=NERO AI v5.1 — PostgreSQL 18 + pgvector Sovereign Datastore
+After=network-online.target
+
+[Container]
+Image=docker.io/pgvector/pgvector:pg18
+ContainerName=nero-postgres
+Network=nero.network
+PublishPort=127.0.0.1:5432:5432
+Environment=TZ=UTC
+Environment=POSTGRES_DB=nero
+Environment=POSTGRES_USER=postgres
+EnvironmentFile=%h/.config/nero/postgres.env
+Volume=nero-pg18-data.volume:/var/lib/postgresql
+Volume=%h/nero-ai/database/migrations:/docker-entrypoint-initdb.d:ro,Z
+
+[Service]
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

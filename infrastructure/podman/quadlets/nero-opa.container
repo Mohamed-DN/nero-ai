@@ -1,0 +1,21 @@
+[Unit]
+Description=NERO AI v5.1 — Open Policy Agent v1 Governance PDP
+After=network-online.target
+
+[Container]
+Image=docker.io/openpolicyagent/opa:1.23.3-static
+ContainerName=nero-opa
+Network=nero.network
+PublishPort=127.0.0.1:8181:8181
+Exec=run --server --addr=0.0.0.0:8181 /policies
+Volume=%h/nero-ai/policies:/policies:ro,Z
+NoNewPrivileges=true
+DropCapability=ALL
+ReadOnly=true
+
+[Service]
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,20 @@
+[project]
+name = "nero-voice"
+version = "0.6.0"
+description = "NERO Voice — Local Open-Source Qwen3-TTS + Faster Whisper + Silero VAD Server"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "httpx>=0.28.0",
+    "python-multipart>=0.0.12",
+    "faster-whisper>=1.1.0",
+    "soundfile>=0.12.1",
+    "numpy>=1.26.0",
+]
+
+[project.optional-dependencies]
+qwen-tts = [
+    "qwen-tts>=0.1.0",
+    "torch>=2.6.0",
+]

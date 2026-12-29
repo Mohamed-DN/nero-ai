@@ -15,6 +15,7 @@
 pub mod fleet;
 pub mod forecaster;
 pub mod hypopg;
+pub mod proxmox;
 pub mod ralph;
 pub mod sql_guard;
 pub mod sql_packs;
@@ -26,6 +27,7 @@ use fleet::{
 };
 use forecaster::{forecast_series, ForecastRequest, ForecastResult};
 use hypopg::{evaluate_hypothetical_index, HypoPgEvaluationInput, HypoPgRecommendation};
+use proxmox::{ProxmoxClient, ProxmoxClusterSnapshot};
 use ralph::{RalphDecisionRequest, RalphEngine, RalphVerdict, SignedRunbook};
 use sql_guard::{inspect_sql, SqlGuardMode, SqlGuardVerdict};
 use sql_packs::{builtin_diagnostic_packs, DiagnosticSqlPack};
@@ -36,6 +38,7 @@ pub struct NeroSentinelEngine {
     pub watcher: LogForensicsWatcher,
     pub ralph: RalphEngine,
     pub fleet: FleetRegistry,
+    pub proxmox: Option<ProxmoxClient>,
 }
 
 impl NeroSentinelEngine {
@@ -45,6 +48,22 @@ impl NeroSentinelEngine {
             watcher: LogForensicsWatcher::default(),
             ralph: RalphEngine::default(),
             fleet: FleetRegistry::new(),
+            proxmox: ProxmoxClient::from_env(),
+        }
+    }
+
+    pub async fn proxmox_status(&self) -> ProxmoxClusterSnapshot {
+        match &self.proxmox {
+            Some(client) => client.fetch_cluster_snapshot().await,
+            None => ProxmoxClusterSnapshot {
+                configured: false,
+                reachable: false,
+                api_url: None,
+                nodes: Vec::new(),
+                guests: Vec::new(),
+                note: "Set NERO_PVE_URL and NERO_PVE_TOKEN for live Proxmox VE telemetry."
+                    .to_string(),
+            },
         }
     }
 

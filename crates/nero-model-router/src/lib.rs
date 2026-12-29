@@ -83,6 +83,13 @@ pub struct ChatCompletionRequest {
     pub max_tokens: Option<u32>,
 }
 
+/// OpenAI-compatible embeddings request subset.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmbeddingsRequest {
+    pub model: String,
+    pub input: serde_json::Value,
+}
+
 /// High-throughput OpenAI-compatible Rust LLM Router with circuit breakers and exact caching.
 #[derive(Debug)]
 pub struct ModelRouter {
@@ -91,6 +98,7 @@ pub struct ModelRouter {
     routes: DashMap<String, ProfileRoute>,
     circuits: DashMap<String, CircuitEntry>,
     cache: DashMap<String, serde_json::Value>,
+    embed_backend: DashMap<String, BackendTarget>,
     http: reqwest::Client,
     requests_total: AtomicU64,
     cache_hits_total: AtomicU64,
@@ -98,6 +106,188 @@ pub struct ModelRouter {
 }
 
 impl ModelRouter {
+    /// Builds a router from environment variables:
+    /// - `NERO_BASALT_BASE_URL`: Primary Blackwell `sm_120` Basalt v0.12.0 multi-model server
+    ///   (`coder` = Muse Glimmer 1.5 30B Unbound STQ, `general` = Qwen4 35B-A3B Uncensored STQ)
+    /// - `NERO_LLM_BASE_URL`: Ollama / llama.cpp OpenAI endpoint (automatic Circuit-Breaker
+    ///   failover when Basalt is configured, or primary when Basalt is unset; also serves
+    ///   `reflex` and `bge-m3` embeddings)
+    #[must_use]
+    pub fn from_env() -> Self {
+        let timeout_secs = std::env::var("NERO_LLM_TIMEOUT_SECS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(180)
+            .clamp(5, 600);
+
+        let basalt_url = std::env::var("NERO_BASALT_BASE_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let ollama_url = std::env::var("NERO_LLM_BASE_URL")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        if basalt_url.is_none() && ollama_url.is_none() {
+            return Self::with_default_nero_profiles();
+        }
+
+        let general_model = std::env::var("NERO_LLM_GENERAL_MODEL")
+            .unwrap_or_else(|_| "huihui_ai/qwen3-abliterated:14b".to_string());
+        let coder_model = std::env::var("NERO_LLM_CODER_MODEL")
+            .unwrap_or_else(|_| "qwen2.5-coder:14b".to_string());
+        let reflex_model =
+            std::env::var("NERO_LLM_REFLEX_MODEL").unwrap_or_else(|_| "qwen3:4b".to_string());
+        let embed_model =
+            std::env::var("NERO_LLM_EMBED_MODEL").unwrap_or_else(|_| "bge-m3".to_string());
+        let basalt_general_alias =
+            std::env::var("NERO_BASALT_GENERAL_ALIAS").unwrap_or_else(|_| "general".to_string());
+        let basalt_coder_alias =
+            std::env::var("NERO_BASALT_CODER_ALIAS").unwrap_or_else(|_| "coder".to_string());
+
+        let router = Self::new_with_timeout(
+            3,
+            Duration::from_secs(30),
+            Duration::from_secs(timeout_secs),
+        );
+
+        // 1. General (NERO Core): Basalt Qwen4 35B-A3B Uncensored STQ -> Ollama failover
+        match (&basalt_url, &ollama_url) {
+            (Some(b_url), Some(o_url)) => {
+                router.register_route(ProfileRoute {
+                    profile: "general".to_string(),
+                    primary: BackendTarget {
+                        backend_id: "basalt-qwen4-stq".to_string(),
+                        model_id: basalt_general_alias,
+                        engine: InferenceEngine::Basalt,
+                        alignment_variant: AlignmentVariant::Uncensored,
+                        base_url: b_url.clone(),
+                        requires_gpu: true,
+                    },
+                    fallback: Some(BackendTarget {
+                        backend_id: "ollama-general-fallback".to_string(),
+                        model_id: general_model.clone(),
+                        engine: InferenceEngine::LlamaCpp,
+                        alignment_variant: AlignmentVariant::Abliterated,
+                        base_url: o_url.clone(),
+                        requires_gpu: true,
+                    }),
+                });
+                router.register_route(ProfileRoute {
+                    profile: "coder".to_string(),
+                    primary: BackendTarget {
+                        backend_id: "basalt-muse-unbound".to_string(),
+                        model_id: basalt_coder_alias,
+                        engine: InferenceEngine::Basalt,
+                        alignment_variant: AlignmentVariant::Unbound,
+                        base_url: b_url.clone(),
+                        requires_gpu: true,
+                    },
+                    fallback: Some(BackendTarget {
+                        backend_id: "ollama-coder-fallback".to_string(),
+                        model_id: coder_model.clone(),
+                        engine: InferenceEngine::LlamaCpp,
+                        alignment_variant: AlignmentVariant::Stock,
+                        base_url: o_url.clone(),
+                        requires_gpu: true,
+                    }),
+                });
+            }
+            (Some(b_url), None) => {
+                router.register_route(ProfileRoute {
+                    profile: "general".to_string(),
+                    primary: BackendTarget {
+                        backend_id: "basalt-qwen4-stq".to_string(),
+                        model_id: basalt_general_alias,
+                        engine: InferenceEngine::Basalt,
+                        alignment_variant: AlignmentVariant::Uncensored,
+                        base_url: b_url.clone(),
+                        requires_gpu: true,
+                    },
+                    fallback: None,
+                });
+                router.register_route(ProfileRoute {
+                    profile: "coder".to_string(),
+                    primary: BackendTarget {
+                        backend_id: "basalt-muse-unbound".to_string(),
+                        model_id: basalt_coder_alias,
+                        engine: InferenceEngine::Basalt,
+                        alignment_variant: AlignmentVariant::Unbound,
+                        base_url: b_url.clone(),
+                        requires_gpu: true,
+                    },
+                    fallback: None,
+                });
+            }
+            (None, Some(o_url)) => {
+                router.register_route(ProfileRoute {
+                    profile: "general".to_string(),
+                    primary: BackendTarget {
+                        backend_id: "rtx5070ti-general".to_string(),
+                        model_id: general_model.clone(),
+                        engine: InferenceEngine::LlamaCpp,
+                        alignment_variant: AlignmentVariant::Abliterated,
+                        base_url: o_url.clone(),
+                        requires_gpu: true,
+                    },
+                    fallback: Some(BackendTarget {
+                        backend_id: "rtx5070ti-reflex-fallback".to_string(),
+                        model_id: reflex_model.clone(),
+                        engine: InferenceEngine::LlamaCpp,
+                        alignment_variant: AlignmentVariant::Stock,
+                        base_url: o_url.clone(),
+                        requires_gpu: true,
+                    }),
+                });
+                router.register_route(ProfileRoute {
+                    profile: "coder".to_string(),
+                    primary: BackendTarget {
+                        backend_id: "rtx5070ti-coder".to_string(),
+                        model_id: coder_model.clone(),
+                        engine: InferenceEngine::LlamaCpp,
+                        alignment_variant: AlignmentVariant::Stock,
+                        base_url: o_url.clone(),
+                        requires_gpu: true,
+                    },
+                    fallback: Some(BackendTarget {
+                        backend_id: "rtx5070ti-general-fallback".to_string(),
+                        model_id: general_model,
+                        engine: InferenceEngine::LlamaCpp,
+                        alignment_variant: AlignmentVariant::Abliterated,
+                        base_url: o_url.clone(),
+                        requires_gpu: true,
+                    }),
+                });
+            }
+            (None, None) => unreachable!(),
+        }
+
+        if let Some(o_url) = ollama_url {
+            router.register_route(ProfileRoute {
+                profile: "reflex".to_string(),
+                primary: BackendTarget {
+                    backend_id: "rtx5070ti-reflex".to_string(),
+                    model_id: reflex_model,
+                    engine: InferenceEngine::LlamaCpp,
+                    alignment_variant: AlignmentVariant::Stock,
+                    base_url: o_url.clone(),
+                    requires_gpu: false,
+                },
+                fallback: None,
+            });
+            router.register_embedding_backend(BackendTarget {
+                backend_id: "rtx5070ti-embed".to_string(),
+                model_id: embed_model,
+                engine: InferenceEngine::LlamaCpp,
+                alignment_variant: AlignmentVariant::Stock,
+                base_url: o_url,
+                requires_gpu: false,
+            });
+        }
+
+        router
+    }
     /// Creates a router pre-configured with NERO AI v4 default profiles (uncensored/unbound ready).
     #[must_use]
     pub fn with_default_nero_profiles() -> Self {
@@ -162,8 +352,14 @@ impl ModelRouter {
     /// Creates a custom model router with explicit circuit-breaker threshold and cooldown.
     #[must_use]
     pub fn new(failure_threshold: u32, cooldown: Duration) -> Self {
+        Self::new_with_timeout(failure_threshold, cooldown, Duration::from_secs(180))
+    }
+
+    /// Creates a custom model router with explicit upstream HTTP timeout.
+    #[must_use]
+    pub fn new_with_timeout(failure_threshold: u32, cooldown: Duration, timeout: Duration) -> Self {
         let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
+            .timeout(timeout)
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
@@ -172,11 +368,17 @@ impl ModelRouter {
             routes: DashMap::new(),
             circuits: DashMap::new(),
             cache: DashMap::new(),
+            embed_backend: DashMap::new(),
             http,
             requests_total: AtomicU64::new(0),
             cache_hits_total: AtomicU64::new(0),
             failovers_total: AtomicU64::new(0),
         }
+    }
+
+    /// Registers an OpenAI-compatible embeddings backend (e.g. `bge-m3`).
+    pub fn register_embedding_backend(&self, target: BackendTarget) {
+        self.embed_backend.insert("default".to_string(), target);
     }
 
     /// Registers or updates a routing profile.
@@ -315,7 +517,7 @@ impl ModelRouter {
         hit
     }
 
-    /// Forwards an OpenAI chat completion request with circuit-breaking & automatic failover.
+    /// Forwards an OpenAI chat completion request with circuit-breaking & same-request failover.
     pub async fn route_chat_completion(
         &self,
         req: &ChatCompletionRequest,
@@ -328,13 +530,56 @@ impl ModelRouter {
             }
         }
 
-        let Some((target, _used_fb)) = self.select_backend(&req.model) else {
+        let Some((target, used_fb)) = self.select_backend(&req.model) else {
             return Err((
                 StatusCode::SERVICE_UNAVAILABLE,
                 format!("no healthy backend available for profile '{}'", req.model),
             ));
         };
 
+        match self.dispatch_chat(&target, req).await {
+            Ok(body) => {
+                if let Some(key) = Self::cache_key(req) {
+                    self.put_cache(key, body.clone());
+                }
+                Ok(body)
+            }
+            Err(primary_err) => {
+                if !used_fb {
+                    if let Some(fb) = self.resolve_fallback(&req.model) {
+                        if self.is_backend_callable(&fb.backend_id) {
+                            self.failovers_total.fetch_add(1, Ordering::Relaxed);
+                            if let Ok(body) = self.dispatch_chat(&fb, req).await {
+                                if let Some(key) = Self::cache_key(req) {
+                                    self.put_cache(key, body.clone());
+                                }
+                                return Ok(body);
+                            }
+                        }
+                    }
+                }
+                Err(primary_err)
+            }
+        }
+    }
+
+    fn resolve_fallback(&self, profile_or_model: &str) -> Option<BackendTarget> {
+        self.routes
+            .get(profile_or_model)
+            .and_then(|r| r.value().fallback.clone())
+            .or_else(|| {
+                self.routes
+                    .iter()
+                    .find(|e| e.value().primary.model_id == profile_or_model)
+                    .and_then(|e| e.value().fallback.clone())
+            })
+    }
+
+    async fn dispatch_chat(
+        &self,
+        target: &BackendTarget,
+        req: &ChatCompletionRequest,
+    ) -> Result<serde_json::Value, (StatusCode, String)> {
         let url = format!("{}/chat/completions", target.base_url.trim_end_matches('/'));
         let mut forwarded = req.clone();
         forwarded.model = target.model_id.clone();
@@ -349,9 +594,6 @@ impl ModelRouter {
                     )
                 })?;
                 self.record_success(&target.backend_id);
-                if let Some(key) = Self::cache_key(req) {
-                    self.put_cache(key, body.clone());
-                }
                 Ok(body)
             }
             Ok(resp) => {
@@ -369,6 +611,44 @@ impl ModelRouter {
                     format!("upstream '{}' unreachable: {err}", target.backend_id),
                 ))
             }
+        }
+    }
+
+    /// Forwards an OpenAI-compatible embeddings request (e.g. `bge-m3`).
+    pub async fn route_embeddings(
+        &self,
+        req: &EmbeddingsRequest,
+    ) -> Result<serde_json::Value, (StatusCode, String)> {
+        let Some(target) = self.embed_backend.get("default").map(|v| v.value().clone()) else {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                "no embedding backend configured (set NERO_LLM_BASE_URL)".to_string(),
+            ));
+        };
+        let url = format!("{}/embeddings", target.base_url.trim_end_matches('/'));
+        let payload = serde_json::json!({
+            "model": if req.model.is_empty() || req.model == "default" {
+                target.model_id.as_str()
+            } else {
+                req.model.as_str()
+            },
+            "input": req.input,
+        });
+        match self.http.post(&url).json(&payload).send().await {
+            Ok(resp) if resp.status().is_success() => resp.json().await.map_err(|e| {
+                (
+                    StatusCode::BAD_GATEWAY,
+                    format!("invalid embedding json: {e}"),
+                )
+            }),
+            Ok(resp) => Err((
+                StatusCode::BAD_GATEWAY,
+                format!("embedding upstream returned HTTP {}", resp.status()),
+            )),
+            Err(err) => Err((
+                StatusCode::BAD_GATEWAY,
+                format!("embedding upstream unreachable: {err}"),
+            )),
         }
     }
 
@@ -407,16 +687,19 @@ pub fn build_router(router: Arc<ModelRouter>) -> Router {
         .route("/health", get(health_handler))
         .route("/metrics", get(metrics_handler))
         .route("/v1/models", get(models_handler))
+        .route("/v1/routes", post(register_route_handler))
         .route("/v1/circuits", get(circuits_handler))
         .route("/v1/chat/completions", post(chat_completions_handler))
+        .route("/v1/embeddings", post(embeddings_handler))
         .with_state(router)
 }
 
 async fn health_handler(State(r): State<Arc<ModelRouter>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "status": "ok",
-        "version": "0.4.0",
+        "version": "0.5.1",
         "profiles": r.routes.len(),
+        "embeddings_configured": !r.embed_backend.is_empty(),
         "circuits": r.circuit_snapshots(),
     }))
 }
@@ -432,6 +715,14 @@ async fn models_handler(State(r): State<Arc<ModelRouter>>) -> Json<serde_json::V
     }))
 }
 
+async fn register_route_handler(
+    State(r): State<Arc<ModelRouter>>,
+    Json(route): Json<ProfileRoute>,
+) -> (StatusCode, Json<ProfileRoute>) {
+    r.register_route(route.clone());
+    (StatusCode::CREATED, Json(route))
+}
+
 async fn circuits_handler(State(r): State<Arc<ModelRouter>>) -> Json<Vec<CircuitSnapshot>> {
     Json(r.circuit_snapshots())
 }
@@ -441,6 +732,16 @@ async fn chat_completions_handler(
     Json(req): Json<ChatCompletionRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     r.route_chat_completion(&req)
+        .await
+        .map(Json)
+        .map_err(|(code, msg)| (code, Json(serde_json::json!({ "error": msg }))))
+}
+
+async fn embeddings_handler(
+    State(r): State<Arc<ModelRouter>>,
+    Json(req): Json<EmbeddingsRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    r.route_embeddings(&req)
         .await
         .map(Json)
         .map_err(|(code, msg)| (code, Json(serde_json::json!({ "error": msg }))))

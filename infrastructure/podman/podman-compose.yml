@@ -1,0 +1,132 @@
+# =============================================================================
+# NERO AI v6.0 — Rootless Podman Compose Stack (7 Live Containers, Zero Redis)
+# Usage:
+#   podman build --network=host -t localhost/nero-os:0.6.0 -f Containerfile .
+#   podman compose -f infrastructure/podman/podman-compose.yml up -d
+# =============================================================================
+
+services:
+  nero-postgres:
+    image: docker.io/pgvector/pgvector:pg18
+    container_name: nero-postgres
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      POSTGRES_DB: nero
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-nero_local_dev_pg18}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - nero_pg18_data:/var/lib/postgresql
+      - ../../database/migrations:/docker-entrypoint-initdb.d:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d nero"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  nero-valkey:
+    image: docker.io/valkey/valkey:9.1-alpine
+    container_name: nero-valkey
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--save", "60", "1"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - nero_valkey9_data:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nero-opa:
+    image: docker.io/openpolicyagent/opa:1.23.3-static
+    container_name: nero-opa
+    restart: unless-stopped
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "/policies"]
+    ports:
+      - "127.0.0.1:8181:8181"
+    volumes:
+      - ../../policies:/policies:ro,Z
+
+  nero-gpu-managerd:
+    image: localhost/nero-os:0.6.0
+    container_name: nero-gpu-managerd
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/nero-gpu-managerd"]
+    environment:
+      NERO_GPU_MANAGER_BIND: "0.0.0.0:8091"
+      NERO_GPU_WOL_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8091:8091"
+
+  nero-model-routerd:
+    image: localhost/nero-os:0.6.0
+    container_name: nero-model-routerd
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/nero-model-routerd"]
+    environment:
+      NERO_MODEL_ROUTER_BIND: "0.0.0.0:8090"
+      NERO_BASALT_BASE_URL: ${NERO_BASALT_BASE_URL:-http://host.containers.internal:8081/v1}
+      NERO_BASALT_CODER_MODEL: ${NERO_BASALT_CODER_MODEL:-coder}
+      NERO_BASALT_GENERAL_MODEL: ${NERO_BASALT_GENERAL_MODEL:-general}
+      NERO_LLM_BASE_URL: ${NERO_LLM_BASE_URL:-http://host.containers.internal:11435/v1}
+      NERO_LLM_GENERAL_MODEL: ${NERO_LLM_GENERAL_MODEL:-huihui_ai/qwen3-abliterated:14b}
+      NERO_LLM_CODER_MODEL: ${NERO_LLM_CODER_MODEL:-qwen2.5-coder:14b}
+      NERO_LLM_REFLEX_MODEL: ${NERO_LLM_REFLEX_MODEL:-qwen3:4b}
+      NERO_LLM_EMBED_MODEL: ${NERO_LLM_EMBED_MODEL:-bge-m3}
+      NERO_LLM_TIMEOUT_SECS: "240"
+    ports:
+      - "127.0.0.1:8090:8090"
+
+  nero-tool-gatewayd:
+    image: localhost/nero-os:0.6.0
+    container_name: nero-tool-gatewayd
+    restart: unless-stopped
+    depends_on:
+      - nero-valkey
+      - nero-opa
+    entrypoint: ["/usr/local/bin/nero-tool-gatewayd"]
+    environment:
+      NERO_TOOL_GATEWAY_BIND: "0.0.0.0:8092"
+      NERO_ADMIN_TOKEN: ${NERO_ADMIN_TOKEN:-nero-podman-admin-dev}
+      NERO_VALKEY_ADDR: "valkey://nero-valkey:6379/0"
+      NERO_OPA_URL: "http://nero-opa:8181/v1/data/nero/tools"
+    ports:
+      - "127.0.0.1:8092:8092"
+
+  nero-apid:
+    image: localhost/nero-os:0.6.0
+    container_name: nero-apid
+    restart: unless-stopped
+    depends_on:
+      - nero-postgres
+      - nero-valkey
+      - nero-opa
+      - nero-model-routerd
+    entrypoint: ["/usr/local/bin/nero-apid"]
+    environment:
+      NERO_API_BIND: "0.0.0.0:8000"
+      NERO_ADMIN_TOKEN: ${NERO_ADMIN_TOKEN:-nero-podman-admin-dev}
+      NERO_DATABASE_URL: "postgres://nero_runtime:nero_runtime_dev_only@nero-postgres:5432/nero"
+      NERO_VALKEY_ADDR: "valkey://nero-valkey:6379/0"
+      NERO_OPA_URL: "http://nero-opa:8181/v1/data/nero/tools"
+      NERO_BASALT_BASE_URL: ${NERO_BASALT_BASE_URL:-http://host.containers.internal:8081/v1}
+      NERO_BASALT_CODER_MODEL: ${NERO_BASALT_CODER_MODEL:-coder}
+      NERO_BASALT_GENERAL_MODEL: ${NERO_BASALT_GENERAL_MODEL:-general}
+      NERO_LLM_BASE_URL: ${NERO_LLM_BASE_URL:-http://host.containers.internal:11435/v1}
+      NERO_LLM_GENERAL_MODEL: ${NERO_LLM_GENERAL_MODEL:-huihui_ai/qwen3-abliterated:14b}
+      NERO_LLM_CODER_MODEL: ${NERO_LLM_CODER_MODEL:-qwen2.5-coder:14b}
+      NERO_LLM_REFLEX_MODEL: ${NERO_LLM_REFLEX_MODEL:-qwen3:4b}
+      NERO_LLM_EMBED_MODEL: ${NERO_LLM_EMBED_MODEL:-bge-m3}
+      NERO_LLM_TIMEOUT_SECS: "240"
+      NERO_PVE_URL: ${NERO_PVE_URL:-}
+      NERO_PVE_TOKEN: ${NERO_PVE_TOKEN:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+
+volumes:
+  nero_pg18_data:
+  nero_valkey9_data:
