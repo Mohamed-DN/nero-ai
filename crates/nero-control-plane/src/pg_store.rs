@@ -20,7 +20,10 @@ use nero_harness::{
 };
 use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, RwLock,
+};
 use tokio::sync::Mutex;
 use tokio_postgres::{Client, NoTls};
 use uuid::Uuid;
@@ -40,6 +43,8 @@ pub struct PgPersistenceStatus {
     pub schedules_pg: i64,
     pub audit_events_pg: i64,
     pub audit_chain_valid_pg: bool,
+    pub write_errors_total: u64,
+    pub last_write_error: Option<String>,
     pub last_error: Option<String>,
 }
 
@@ -47,6 +52,8 @@ pub struct PgPersistenceStatus {
 pub struct PgStore {
     database_url: Option<String>,
     client: Arc<Mutex<Option<Client>>>,
+    write_errors_total: AtomicU64,
+    last_write_error: RwLock<Option<String>>,
 }
 
 impl PgStore {
@@ -64,7 +71,28 @@ impl PgStore {
         Self {
             database_url,
             client: Arc::new(Mutex::new(None)),
+            write_errors_total: AtomicU64::new(0),
+            last_write_error: RwLock::new(None),
         }
+    }
+
+    /// Records the outcome of a PG write so persistence errors are NEVER silently dropped.
+    pub fn record_write(&self, op: &str, res: Result<(), String>) -> Result<(), String> {
+        if let Err(ref e) = res {
+            self.write_errors_total.fetch_add(1, Ordering::Relaxed);
+            let msg = format!("{op}: {e}");
+            eprintln!("[pg_store] WRITE FAILED: {msg}");
+            *self
+                .last_write_error
+                .write()
+                .unwrap_or_else(|err| err.into_inner()) = Some(msg);
+        }
+        res
+    }
+
+    #[must_use]
+    pub fn write_errors_total(&self) -> u64 {
+        self.write_errors_total.load(Ordering::Relaxed)
     }
 
     #[must_use]
@@ -862,6 +890,12 @@ impl PgStore {
 
     /// Queries real live SQL row counts & audit-chain verification directly from PG 19.0.
     pub async fn status_snapshot(&self) -> PgPersistenceStatus {
+        let write_errors_total = self.write_errors_total.load(Ordering::Relaxed);
+        let last_write_error = self
+            .last_write_error
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         let empty = |configured: bool, last_error: Option<String>| PgPersistenceStatus {
             configured,
             connected: false,
@@ -873,6 +907,8 @@ impl PgStore {
             schedules_pg: 0,
             audit_events_pg: 0,
             audit_chain_valid_pg: last_error.is_none(),
+            write_errors_total,
+            last_write_error: last_write_error.clone(),
             last_error,
         };
         if !self.is_configured() {
@@ -950,6 +986,8 @@ impl PgStore {
             schedules_pg: sched_cnt,
             audit_events_pg: audit_cnt,
             audit_chain_valid_pg: audit_valid,
+            write_errors_total,
+            last_write_error,
             last_error: None,
         }
     }
@@ -1018,7 +1056,7 @@ fn normalize_pg_source_type(s: &str) -> &'static str {
         "conversation" | "chat" => "conversation",
         "tool_result" | "harness_tool" | "goal_harness" => "tool_result",
         "document" => "document",
-        "web" => "web",
+        "web" | "harness_tool_tainted" => "web",
         "reflection" => "reflection",
         "dreaming" => "dreaming",
         "agent_collaboration" => "agent_collaboration",

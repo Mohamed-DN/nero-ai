@@ -1,9 +1,9 @@
 # =============================================================================
 # NERO AI v1.0.0 — Windows WSL2 Physical NVIDIA GPU Telemetry Overlay
-# Exposes `/dev/dxg` and read-only `/usr/lib/wsl` into `nero-apid` &
-# `nero-gpu-managerd` so Rust `probe_nvidia_smi()` reads live physical
-# RTX 5070 Ti VRAM, temperature, power draw, utilization & driver version
-# directly into Mission Control, VictoriaMetrics, and Grafana 13!
+# Least-privilege design: exposes `/dev/dxg` and read-only `/usr/lib/wsl`
+# EXCLUSIVELY to the dedicated `nero-gpu-managerd` daemon (NOT `nero-apid`).
+# `nero-apid` fetches live hardware samples over internal `nero-net` via
+# `NERO_GPU_MANAGER_URL=http://nero-gpu-managerd:8091`.
 #
 # Usage (automated by scripts/start-nero.ps1 on Windows WSL2):
 #   podman compose \
@@ -23,10 +23,5 @@ services:
       PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/wsl/lib"
 
   nero-apid:
-    devices:
-      - "/dev/dxg:/dev/dxg"
-    volumes:
-      - "/usr/lib/wsl:/usr/lib/wsl:ro"
     environment:
-      LD_LIBRARY_PATH: "/usr/lib/wsl/lib"
-      PATH: "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/wsl/lib"
+      NERO_GPU_MANAGER_URL: "http://nero-gpu-managerd:8091"

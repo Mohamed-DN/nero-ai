@@ -174,6 +174,8 @@ pub async fn run_agent_turn(
     let mut last_tps: Option<f64> = None;
     let mut parallel_batches = 0u8;
     let mut runaway_breaks = 0u8;
+    let mut read_private_data = !citations.is_empty();
+    let mut tainted = false;
 
     let max_rounds = if input.enable_tools {
         input.max_tool_rounds.clamp(1, 6)
@@ -311,9 +313,20 @@ pub async fn run_agent_turn(
                 let run_id = input.run_id.to_string();
                 let agent = input.routed_agent.to_string();
                 let mode = input.memory_mode;
+                let cur_tainted = tainted;
+                let cur_private = read_private_data;
                 set.spawn(async move {
                     let t0 = Instant::now();
-                    let req = build_dispatch_req(&run_id, round, idx, &agent, mode, &call);
+                    let req = build_dispatch_req(
+                        &run_id,
+                        round,
+                        idx,
+                        &agent,
+                        mode,
+                        &call,
+                        cur_tainted,
+                        cur_private,
+                    );
                     let res = dispatch_and_execute_tool(
                         &hooks_c, &gw_c, &exec_c, &mem_c, &sk_c, mode, &req,
                     )
@@ -330,6 +343,13 @@ pub async fn run_agent_turn(
             }
             results.sort_by_key(|(idx, _, _, _)| *idx);
             for (_, call, res, dur_ms) in results {
+                update_dataflow_flags(
+                    &call.name,
+                    &call.arguments,
+                    res.allowed,
+                    &mut read_private_data,
+                    &mut tainted,
+                );
                 record_tool_result(
                     round,
                     true,
@@ -350,6 +370,8 @@ pub async fn run_agent_turn(
                     input.routed_agent,
                     input.memory_mode,
                     &call,
+                    tainted,
+                    read_private_data,
                 );
                 let res = dispatch_and_execute_tool(
                     hooks,
@@ -361,6 +383,13 @@ pub async fn run_agent_turn(
                     &req,
                 )
                 .await;
+                update_dataflow_flags(
+                    &call.name,
+                    &call.arguments,
+                    res.allowed,
+                    &mut read_private_data,
+                    &mut tainted,
+                );
                 record_tool_result(
                     round,
                     false,
@@ -389,6 +418,32 @@ pub async fn run_agent_turn(
     })
 }
 
+fn update_dataflow_flags(
+    tool_name: &str,
+    args: &serde_json::Value,
+    allowed: bool,
+    read_private_data: &mut bool,
+    tainted: &mut bool,
+) {
+    if !allowed {
+        return;
+    }
+    let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
+    if matches!(
+        norm.as_str(),
+        "memory_search" | "session_search" | "workspace_read"
+    ) {
+        *read_private_data = true;
+    }
+    if matches!(norm.as_str(), "web_search" | "web_fetch")
+        || (norm == "mcp_call"
+            && args["server_id"].as_str().unwrap_or("nero-local") != "nero-local")
+    {
+        *tainted = true;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_dispatch_req(
     run_id: &str,
     round: u8,
@@ -396,6 +451,8 @@ fn build_dispatch_req(
     agent_name: &str,
     mode: MemoryMode,
     call: &ParsedToolCall,
+    tainted: bool,
+    read_private_data: bool,
 ) -> ToolDispatchRequest {
     let mut args_with_mode = call.arguments.clone();
     if let Some(obj) = args_with_mode.as_object_mut() {
@@ -417,6 +474,10 @@ fn build_dispatch_req(
         arguments: args_with_mode,
         mcp_server_id: None,
         mcp_descriptor_sha256: None,
+        tainted,
+        read_private_data,
+        egress: ToolExecutor::is_egress_tool(&call.name, &call.arguments),
+        allowed_tools: Vec::new(),
     }
 }
 

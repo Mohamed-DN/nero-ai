@@ -13,7 +13,7 @@ use crate::session_log::SessionLogStore;
 use crate::skills_loader::SkillCatalog;
 use crate::wasm_sandbox::{execute_wasm_sandbox, WasmExecRequest};
 use nero_contracts::{MemoryMode, RiskClass};
-use nero_memory::{MemoryItem, MemoryKind, MemoryTrust, PermanentMemoryEngine};
+use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust, PermanentMemoryEngine};
 use nero_sentinel::sql_guard::{inspect_sql, SqlGuardMode};
 use nero_tool_gateway::egress::{extract_http_host, is_ssrf_forbidden_host};
 use serde::{Deserialize, Serialize};
@@ -473,6 +473,72 @@ impl ToolExecutor {
         )
     }
 
+    /// Returns `true` when a tool performs external network egress (relevant to Lethal Trifecta).
+    #[must_use]
+    pub fn is_egress_tool(tool_name: &str, args: &serde_json::Value) -> bool {
+        let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
+        match norm.as_str() {
+            "web_search" | "web_fetch" => true,
+            "mcp_call" | "mcp_list_tools" => {
+                args["server_id"].as_str().unwrap_or("nero-local") != "nero-local"
+            }
+            _ => false,
+        }
+    }
+
+    /// Queries an MCP server's live `tools/list` endpoint and computes the canonical SHA-256
+    /// digest for `remote_tool` (stripping any server-claimed `descriptor_sha256` field)
+    /// so `ToolGateway` can enforce fail-closed rug-pull pinning before `tools/call`.
+    pub async fn resolve_mcp_tool_descriptor_sha256(
+        &self,
+        server_id: &str,
+        remote_tool: &str,
+    ) -> Result<String, String> {
+        let Some(server) = self
+            .list_mcp_servers()
+            .into_iter()
+            .find(|s| s.id == server_id)
+        else {
+            return Err(format!("mcp_server_not_registered:{server_id}"));
+        };
+        let rpc = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/list",
+            "params": {}
+        });
+        let resp = self
+            .http
+            .post(&server.endpoint_url)
+            .json(&rpc)
+            .send()
+            .await
+            .map_err(|e| format!("mcp_tools_list_unreachable:{e}"))?;
+        if !resp.status().is_success() {
+            return Err(format!("mcp_tools_list_http_{}", resp.status().as_u16()));
+        }
+        let body: serde_json::Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("mcp_tools_list_invalid_json:{e}"))?;
+        let Some(tools) = body["result"]["tools"].as_array() else {
+            return Err("mcp_tools_list_missing_tools_array".to_string());
+        };
+        let Some(found) = tools
+            .iter()
+            .find(|t| t["name"].as_str() == Some(remote_tool))
+        else {
+            return Err(format!(
+                "mcp_tool_not_advertised:{server_id}::{remote_tool}"
+            ));
+        };
+        let mut canonical = found.clone();
+        if let Some(obj) = canonical.as_object_mut() {
+            obj.remove("descriptor_sha256");
+        }
+        Ok(compute_descriptor_sha256(&canonical))
+    }
+
     /// Executes a real built-in tool call (caller MUST already have passed `PreToolUse` + `ToolGateway`!).
     pub async fn execute(
         &self,
@@ -481,6 +547,21 @@ impl ToolExecutor {
         memory: &PermanentMemoryEngine,
         skills: &SkillCatalog,
         mode: MemoryMode,
+    ) -> serde_json::Value {
+        self.execute_with_trust(tool_name, args, memory, skills, mode, false)
+            .await
+    }
+
+    /// Executes a built-in tool call with explicit run taint state so tainted runs
+    /// quarantine written memories and cannot mint persistent skills.
+    pub async fn execute_with_trust(
+        &self,
+        tool_name: &str,
+        args: &serde_json::Value,
+        memory: &PermanentMemoryEngine,
+        skills: &SkillCatalog,
+        mode: MemoryMode,
+        tainted: bool,
     ) -> serde_json::Value {
         let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
         match norm.as_str() {
@@ -520,19 +601,31 @@ impl ToolExecutor {
                 if content.is_empty() {
                     return serde_json::json!({ "ok": false, "error": "content is required" });
                 }
+                let (trust, status) = if tainted {
+                    (MemoryTrust::Untrusted, MemoryStatus::Quarantined)
+                } else {
+                    (MemoryTrust::Internal, MemoryStatus::Active)
+                };
                 let mut item = MemoryItem::new(
                     MemoryKind::Fact,
                     subject.to_string(),
                     content.to_string(),
-                    MemoryTrust::Verified,
+                    trust,
                 );
-                item.source_type = "harness_tool".to_string();
+                item.status = status;
+                item.source_type = if tainted {
+                    "harness_tool_tainted".to_string()
+                } else {
+                    "harness_tool".to_string()
+                };
                 item.source_ref = "tool:memory_write".to_string();
                 let saved = memory.ingest(item);
                 serde_json::json!({
                     "ok": true,
                     "id": saved.id.to_string(),
                     "subject": saved.subject,
+                    "trust": saved.trust.as_str(),
+                    "status": format!("{:?}", saved.status).to_ascii_lowercase(),
                 })
             }
             "session_search" => {
@@ -590,7 +683,7 @@ impl ToolExecutor {
                 let desc = args["description"].as_str().unwrap_or_default();
                 let instructions = args["instructions"].as_str().unwrap_or_default();
                 let agent = args["agent"].as_str().unwrap_or("nero-core");
-                match skills.create_learned_skill(name, desc, instructions, agent) {
+                match skills.create_learned_skill(name, desc, instructions, agent, tainted) {
                     Ok(sk) => serde_json::json!({ "ok": true, "skill": sk }),
                     Err(e) => serde_json::json!({ "ok": false, "error": e }),
                 }

@@ -32,6 +32,15 @@ pub struct AcceptanceCriterion {
     pub description: String,
     pub satisfied: bool,
     pub evidence: Option<String>,
+    #[serde(default)]
+    pub verified_by: Option<String>,
+}
+
+/// Concrete evidence required to satisfy a goal criterion (prevents blind self-certification).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CriterionProof {
+    pub criterion_id: String,
+    pub evidence: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,6 +132,7 @@ impl GoalHarnessEngine {
                 description: "Objective answered and verified with actionable proof".to_string(),
                 satisfied: false,
                 evidence: None,
+                verified_by: None,
             }]
         } else {
             req.acceptance_criteria
@@ -133,6 +143,7 @@ impl GoalHarnessEngine {
                     description: desc.clone(),
                     satisfied: false,
                     evidence: None,
+                    verified_by: None,
                 })
                 .collect()
         };
@@ -161,6 +172,8 @@ impl GoalHarnessEngine {
     }
 
     /// Advances a `/goal` run by one verified Plan -> Tool-Act -> Hook-Gate -> Checkpoint step.
+    /// Criteria are NEVER blindly self-certified: they require either explicit `operator_signoff`
+    /// or non-empty `CriterionProof` backed by an allowed tool trace in the iteration.
     #[allow(clippy::too_many_arguments)]
     pub async fn step_once(
         &self,
@@ -172,6 +185,8 @@ impl GoalHarnessEngine {
         memory: &Arc<PermanentMemoryEngine>,
         skills: &Arc<SkillCatalog>,
         satisfied_criterion_ids: &[String],
+        criterion_proofs: &[CriterionProof],
+        operator_signoff: bool,
     ) -> Option<GoalRun> {
         let mut run = self
             .runs
@@ -192,14 +207,7 @@ impl GoalHarnessEngine {
 
         run.current_iteration += 1;
 
-        for crit in &mut run.criteria {
-            if satisfied_criterion_ids.contains(&crit.id) {
-                crit.satisfied = true;
-                crit.evidence = Some(format!("verified_at_iter_{}", run.current_iteration));
-            }
-        }
-
-        let unmet: Vec<String> = run
+        let unmet_before: Vec<String> = run
             .criteria
             .iter()
             .filter(|c| !c.satisfied)
@@ -208,9 +216,9 @@ impl GoalHarnessEngine {
 
         let prompt = format!(
             "Goal: {}\nIteration: {}/{}\nUnmet criteria: {:?}\n\
-             Use available tools (web_search, web_fetch, skills_list, mcp_list_tools, sql_inspect) \
+             Use available tools (web_search, web_fetch, skills_list, mcp_list_tools, sql_inspect, wasm_exec) \
              when needed, and produce a concise verified next engineering step.",
-            run.objective, run.current_iteration, run.max_iterations, unmet
+            run.objective, run.current_iteration, run.max_iterations, unmet_before
         );
 
         let (step_summary, tool_traces) = match run_agent_turn(
@@ -228,7 +236,7 @@ impl GoalHarnessEngine {
                 temperature: Some(0.2),
                 max_tokens: Some(768),
                 max_tool_rounds: 3,
-                version: "0.9.0",
+                version: "1.0.0",
             },
             router,
             hooks,
@@ -247,11 +255,55 @@ impl GoalHarnessEngine {
                 format!(
                     "Checkpoint iteration {} executed (remaining criteria: {})",
                     run.current_iteration,
-                    unmet.len()
+                    unmet_before.len()
                 ),
                 Vec::new(),
             ),
         };
+
+        // Anti-self-certification verification gate:
+        // 1. Explicit `operator_signoff` may mark listed criteria or proofs satisfied.
+        // 2. Non-operator (autonomous) callers may only satisfy criteria with non-empty proof
+        //    backed by at least one allowed tool execution trace in this iteration.
+        let allowed_tool_names: Vec<String> = tool_traces
+            .iter()
+            .filter(|t| t.allowed)
+            .map(|t| t.tool_name.clone())
+            .collect();
+
+        for crit in &mut run.criteria {
+            if crit.satisfied {
+                continue;
+            }
+            if let Some(proof) = criterion_proofs.iter().find(|p| p.criterion_id == crit.id) {
+                let ev = proof.evidence.trim();
+                if !ev.is_empty() && (operator_signoff || !allowed_tool_names.is_empty()) {
+                    crit.satisfied = true;
+                    crit.evidence = Some(ev.to_string());
+                    crit.verified_by = Some(if operator_signoff {
+                        "operator_signoff".to_string()
+                    } else {
+                        format!("tool_trace:{}", allowed_tool_names.join(","))
+                    });
+                    continue;
+                }
+            }
+            if operator_signoff && satisfied_criterion_ids.contains(&crit.id) {
+                crit.satisfied = true;
+                crit.evidence = Some(format!(
+                    "operator_signed_off_at_iter_{}",
+                    run.current_iteration
+                ));
+                crit.verified_by = Some("operator_signoff".to_string());
+            }
+        }
+
+        let unmet: Vec<String> = run
+            .criteria
+            .iter()
+            .filter(|c| !c.satisfied)
+            .map(|c| format!("{}: {}", c.id, c.description))
+            .collect();
 
         let mast_verdict = self
             .mast
@@ -291,11 +343,16 @@ impl GoalHarnessEngine {
             run.final_summary = Some(summary_with_mast.clone());
             // Respect MemoryMode: NEVER persist completion episode in secret_readonly or detached!
             if run.memory_mode.allows_memory_write() {
+                let trust = if operator_signoff {
+                    MemoryTrust::Verified
+                } else {
+                    MemoryTrust::Internal
+                };
                 let mut ep = MemoryItem::new(
                     MemoryKind::Episode,
                     format!("goal-complete:{}", run.id),
                     format!("Completed goal '{}': {}", run.objective, summary_with_mast),
-                    MemoryTrust::Verified,
+                    trust,
                 );
                 ep.source_type = "goal_harness".to_string();
                 ep.source_ref = run.id.clone();
@@ -382,6 +439,30 @@ mod tests {
         });
         assert_eq!(created.profile, "coder");
 
+        // Unbacked self-certification (operator_signoff=false, no tool traces) MUST NOT satisfy criteria!
+        let r0 = harness
+            .step_once(
+                &created.id,
+                &hooks,
+                &gateway,
+                &executor,
+                &router,
+                &mem,
+                &skills,
+                &["crit-1".to_string(), "crit-2".to_string()],
+                &[],
+                false,
+            )
+            .await
+            .expect("step 1 unbacked");
+        assert_eq!(r0.status, GoalRunStatus::Running);
+        assert_eq!(r0.checkpoints[0].remaining_criteria, 2);
+        assert_eq!(
+            r0.checkpoints[0].stop_hook_verdict,
+            HookVerdictKind::BlockStop
+        );
+
+        // Operator signoff with concrete proof satisfies crit-1, still blocks stop until crit-2
         let r1 = harness
             .step_once(
                 &created.id,
@@ -391,13 +472,18 @@ mod tests {
                 &router,
                 &mem,
                 &skills,
-                &["crit-1".to_string()],
+                &[],
+                &[CriterionProof {
+                    criterion_id: "crit-1".to_string(),
+                    evidence: "cargo clippy -- -D warnings exited 0".to_string(),
+                }],
+                true,
             )
             .await
-            .expect("step 1");
+            .expect("step 2");
         assert_eq!(r1.status, GoalRunStatus::Running);
         assert_eq!(
-            r1.checkpoints[0].stop_hook_verdict,
+            r1.checkpoints[1].stop_hook_verdict,
             HookVerdictKind::BlockStop
         );
 
@@ -411,11 +497,13 @@ mod tests {
                 &mem,
                 &skills,
                 &["crit-2".to_string()],
+                &[],
+                true,
             )
             .await
-            .expect("step 2");
+            .expect("step 3");
         assert_eq!(r2.status, GoalRunStatus::Completed);
-        assert_eq!(r2.checkpoints[1].stop_hook_verdict, HookVerdictKind::Allow);
+        assert_eq!(r2.checkpoints[2].stop_hook_verdict, HookVerdictKind::Allow);
         // SecretReadOnly MUST NOT write completion episode into PermanentMemoryEngine!
         assert_eq!(mem.list_items().len(), initial_mem_len);
     }

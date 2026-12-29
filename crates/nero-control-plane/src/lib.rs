@@ -43,10 +43,10 @@ use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
 use nero_harness::{
     compute_descriptor_sha256, dispatch_and_execute_tool, dispatch_tool_with_hooks,
     execute_wasm_sandbox, next_matching_utc, run_agent_turn, AgentTurnInput, CompactionReport,
-    CreateScheduleRequest, EphemeralTurn, GoalRun, HarnessSession, HookEvaluation, HookInvocation,
-    HookSpec, HookVerdictKind, McpServerConfig, NeroHarness, ScheduledJob, SessionEventInput,
-    SessionSummary, StartGoalRequest, ToolDispatchRequest, ToolDispatchResult, ToolExecutor,
-    WasmExecRequest, WasmExecResult,
+    CreateScheduleRequest, CriterionProof, EphemeralTurn, GoalRun, HarnessSession, HookEvaluation,
+    HookInvocation, HookSpec, HookVerdictKind, McpServerConfig, NeroHarness, ScheduledJob,
+    SessionEventInput, SessionSummary, StartGoalRequest, ToolDispatchRequest, ToolDispatchResult,
+    ToolExecutor, WasmExecRequest, WasmExecResult,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -139,6 +139,8 @@ pub struct NeroControlPlane {
     pub observability: ObservabilityEngine,
     pub pg: PgStore,
     database_addr: Option<String>,
+    gpu_manager_url: Option<String>,
+    gpu_http: reqwest::Client,
     missions: RwLock<HashMap<String, Mission>>,
     http_requests_total: AtomicU64,
 }
@@ -154,6 +156,14 @@ impl NeroControlPlane {
         let database_addr = std::env::var("NERO_DATABASE_URL")
             .ok()
             .and_then(|u| parse_postgres_host_port(&u));
+        let gpu_manager_url = std::env::var("NERO_GPU_MANAGER_URL")
+            .ok()
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty());
+        let gpu_http = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(3))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
         let state = Self {
             gateway,
             gpu,
@@ -174,6 +184,8 @@ impl NeroControlPlane {
             observability: ObservabilityEngine::from_env(),
             pg: PgStore::from_env(),
             database_addr,
+            gpu_manager_url,
+            gpu_http,
             missions: RwLock::new(HashMap::new()),
             http_requests_total: AtomicU64::new(0),
         };
@@ -233,8 +245,9 @@ impl NeroControlPlane {
     }
 
     /// Evaluates enabled cron schedules due at the current UTC minute (deduped per minute),
-    /// obeying the global Kill Switch and persisting both the launched `/goal` run and tick state.
-    pub async fn tick_due_schedules(&self) -> Vec<String> {
+    /// obeying the global Kill Switch, spawning an asynchronous bounded execution step for
+    /// each launched `/goal` run, and persisting both the run and executed checkpoint to PG 19.0.
+    pub async fn tick_due_schedules(self: &Arc<Self>) -> Vec<String> {
         if self.gateway.kill_switch_enabled() {
             return Vec::new();
         }
@@ -250,14 +263,72 @@ impl NeroControlPlane {
                 enable_tools: true,
                 acceptance_criteria: vec!["scheduled_objective_verified".to_string()],
             });
-            let _ = self.pg.upsert_goal_run(&run).await;
+            let _ = self
+                .pg
+                .record_write("cron.upsert_goal_run", self.pg.upsert_goal_run(&run).await);
             if let Some(updated) = self.harness.scheduler.record_run_at(
                 &job.id,
                 now,
-                format!("cron_launched_goal:{}", run.id),
+                format!("cron_running_goal:{}", run.id),
             ) {
-                let _ = self.pg.upsert_scheduled_job(&updated).await;
+                let _ = self.pg.record_write(
+                    "cron.upsert_scheduled_job",
+                    self.pg.upsert_scheduled_job(&updated).await,
+                );
             }
+
+            // Real background execution worker: executes iteration 1 of the scheduled GoalRun
+            // asynchronously (bounded by 90s timeout for cold 30B/35B model load, obeying Kill Switch)
+            // and persists the checkpoint.
+            let cp_bg = Arc::clone(self);
+            let job_id = job.id.clone();
+            let run_id = run.id.clone();
+            tokio::spawn(async move {
+                if cp_bg.gateway.kill_switch_enabled() {
+                    return;
+                }
+                let step_res = tokio::time::timeout(
+                    std::time::Duration::from_secs(90),
+                    cp_bg.harness.goals.step_once(
+                        &run_id,
+                        &cp_bg.harness.hooks,
+                        &cp_bg.gateway,
+                        &cp_bg.harness.tools,
+                        &cp_bg.router,
+                        &cp_bg.memory,
+                        &cp_bg.harness.skills,
+                        &[],
+                        &[],
+                        false,
+                    ),
+                )
+                .await;
+                let final_status = match step_res {
+                    Ok(Some(stepped)) => {
+                        let _ = cp_bg.pg.record_write(
+                            "cron.step.upsert_goal_run",
+                            cp_bg.pg.upsert_goal_run(&stepped).await,
+                        );
+                        format!(
+                            "cron_step_executed:{}:iter={}",
+                            stepped.id, stepped.current_iteration
+                        )
+                    }
+                    Ok(None) => format!("cron_goal_missing:{run_id}"),
+                    Err(_) => format!("cron_step_timeout:{run_id}"),
+                };
+                if let Some(updated) = cp_bg
+                    .harness
+                    .scheduler
+                    .update_last_status(&job_id, final_status)
+                {
+                    let _ = cp_bg.pg.record_write(
+                        "cron.step.upsert_scheduled_job",
+                        cp_bg.pg.upsert_scheduled_job(&updated).await,
+                    );
+                }
+            });
+
             launched.push(job.id);
         }
         launched
@@ -276,14 +347,35 @@ impl NeroControlPlane {
         });
     }
 
-    /// Spawns a lightweight 15s hardware GPU sensor poller (`nvidia-smi` / WSL2 `/dev/dxg`)
+    /// Fetches live physical GPU telemetry with least privilege:
+    /// prefers dedicated `nero-gpu-managerd` (`NERO_GPU_MANAGER_URL`) over internal network so
+    /// `nero-apid` never needs `/dev/dxg` mounted; falls back to local `probe_nvidia_smi()` only
+    /// when `NERO_GPU_MANAGER_URL` is unset (standalone native binary).
+    pub async fn fetch_hardware_gpu_sample(&self) -> Option<HardwareGpuSample> {
+        if let Some(ref base) = self.gpu_manager_url {
+            let url = format!("{base}/v1/hardware");
+            if let Ok(resp) = self.gpu_http.get(&url).send().await {
+                if resp.status().is_success() {
+                    if let Ok(sample) = resp.json::<HardwareGpuSample>().await {
+                        if sample.nvidia_smi_available {
+                            return Some(sample);
+                        }
+                    }
+                }
+            }
+            return None;
+        }
+        probe_nvidia_smi().await
+    }
+
+    /// Spawns a lightweight 15s hardware GPU sensor poller (`nero-gpu-managerd` HTTP or local `nvidia-smi`)
     /// so VictoriaMetrics and Grafana continuously record real physical RTX 5070 Ti metrics.
     pub fn spawn_gpu_sensor_poller(cp: Arc<Self>) {
         tokio::spawn(async move {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(15));
             loop {
                 ticker.tick().await;
-                if let Some(sample) = probe_nvidia_smi().await {
+                if let Some(sample) = cp.fetch_hardware_gpu_sample().await {
                     cp.gpu.update_physical_sample(&sample).await;
                 }
             }
@@ -591,6 +683,10 @@ const fn default_chaos_secs() -> u32 {
 struct GoalStepReq {
     #[serde(default)]
     satisfied_criterion_ids: Vec<String>,
+    #[serde(default)]
+    criterion_proofs: Vec<CriterionProof>,
+    #[serde(default)]
+    operator_signoff: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -923,6 +1019,9 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
          # HELP nero_otlp_spans_exported_total Total OpenInference OTLP spans exported to Arize Phoenix.\n\
          # TYPE nero_otlp_spans_exported_total counter\n\
          nero_otlp_spans_exported_total {}\n\
+         # HELP nero_pg_write_errors_total Total failed PostgreSQL 19.0 write operations.\n\
+         # TYPE nero_pg_write_errors_total counter\n\
+         nero_pg_write_errors_total {}\n\
          {gw_metrics}{gpu_metrics}{rtr_metrics}",
         st.http_requests_total.load(Ordering::Relaxed),
         st.list_missions().len(),
@@ -940,6 +1039,7 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
         st.observability
             .otlp_spans_exported_total
             .load(Ordering::Relaxed),
+        st.pg.write_errors_total(),
     )
 }
 
@@ -1032,7 +1132,7 @@ async fn list_missions(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<Miss
 async fn create_mission(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<CreateMissionReq>,
-) -> (StatusCode, Json<Mission>) {
+) -> Result<(StatusCode, Json<Mission>), (StatusCode, Json<serde_json::Value>)> {
     let routed = ReflexRouter::classify(&req.objective);
     let now = Timestamp::now();
     let mission = Mission {
@@ -1040,19 +1140,26 @@ async fn create_mission(
         title: req.title,
         objective: req.objective,
         assigned_agent: req.assigned_agent.unwrap_or(routed.target_agent),
-        status: MissionStatus::Running,
+        status: MissionStatus::Queued,
         priority: req.priority.unwrap_or(5).clamp(1, 10),
         reflex_queue: routed.target_queue,
         category: routed.category,
         created_at: now,
         updated_at: now,
     };
+    st.pg
+        .record_write("create_mission", st.pg.upsert_mission(&mission).await)
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            )
+        })?;
     st.missions
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .insert(mission.id.clone(), mission.clone());
-    let _ = st.pg.upsert_mission(&mission).await;
-    (StatusCode::CREATED, Json(mission))
+    Ok((StatusCode::CREATED, Json(mission)))
 }
 
 async fn control_mission(
@@ -1061,7 +1168,7 @@ async fn control_mission(
 ) -> Result<Json<Mission>, StatusCode> {
     let next_status = match action.as_str() {
         "pause" => MissionStatus::Paused,
-        "resume" => MissionStatus::Running,
+        "resume" | "execute" => MissionStatus::Running,
         "cancel" => MissionStatus::Cancelled,
         _ => return Err(StatusCode::BAD_REQUEST),
     };
@@ -1072,7 +1179,74 @@ async fn control_mission(
         m.updated_at = Timestamp::now();
         m.clone()
     };
-    let _ = st.pg.upsert_mission(&updated).await;
+    let _ = st
+        .pg
+        .record_write("control_mission", st.pg.upsert_mission(&updated).await);
+
+    // When explicitly executed, dispatch a real bounded background GoalRun worker tied to this mission!
+    if action == "execute" && !st.gateway.kill_switch_enabled() {
+        let cp_bg = Arc::clone(&st);
+        let m_id = updated.id.clone();
+        let m_title = updated.title.clone();
+        let m_obj = updated.objective.clone();
+        let m_profile = if updated.reflex_queue == "rust_coding" {
+            "coder".to_string()
+        } else {
+            "general".to_string()
+        };
+        tokio::spawn(async move {
+            let run = cp_bg.harness.goals.create_run(&StartGoalRequest {
+                objective: format!("[Mission: {m_title}] {m_obj}"),
+                profile: m_profile,
+                max_iterations: 4,
+                memory_mode: MemoryMode::Standard,
+                enable_tools: true,
+                acceptance_criteria: vec!["mission_step_verified".to_string()],
+            });
+            let _ = cp_bg.pg.record_write(
+                "mission.upsert_goal_run",
+                cp_bg.pg.upsert_goal_run(&run).await,
+            );
+            if let Ok(Some(stepped)) = tokio::time::timeout(
+                std::time::Duration::from_secs(90),
+                cp_bg.harness.goals.step_once(
+                    &run.id,
+                    &cp_bg.harness.hooks,
+                    &cp_bg.gateway,
+                    &cp_bg.harness.tools,
+                    &cp_bg.router,
+                    &cp_bg.memory,
+                    &cp_bg.harness.skills,
+                    &[],
+                    &[],
+                    false,
+                ),
+            )
+            .await
+            {
+                let _ = cp_bg.pg.record_write(
+                    "mission.step.upsert_goal_run",
+                    cp_bg.pg.upsert_goal_run(&stepped).await,
+                );
+            }
+            let updated_m = {
+                let mut g = cp_bg.missions.write().unwrap_or_else(|e| e.into_inner());
+                g.get_mut(&m_id).map(|m| {
+                    if m.status == MissionStatus::Running {
+                        m.status = MissionStatus::AwaitingApproval;
+                        m.updated_at = Timestamp::now();
+                    }
+                    m.clone()
+                })
+            };
+            if let Some(um) = updated_m {
+                let _ = cp_bg.pg.record_write(
+                    "mission.step.upsert_mission",
+                    cp_bg.pg.upsert_mission(&um).await,
+                );
+            }
+        });
+    }
     Ok(Json(updated))
 }
 
@@ -1153,11 +1327,26 @@ async fn persistence_status(State(st): State<Arc<NeroControlPlane>>) -> Json<PgP
 
 async fn ingest_memory(
     State(st): State<Arc<NeroControlPlane>>,
-    Json(item): Json<MemoryItem>,
-) -> (StatusCode, Json<MemoryItem>) {
+    headers: HeaderMap,
+    Json(mut item): Json<MemoryItem>,
+) -> Result<(StatusCode, Json<MemoryItem>), (StatusCode, Json<serde_json::Value>)> {
+    // Anti-trust-spoofing without adding friction: non-admin callers can still write freely
+    // on loopback, but cannot self-stamp privileged `User` or `Verified` trust levels.
+    if !st.gateway.verify_admin_headers(&headers)
+        && matches!(item.trust, MemoryTrust::User | MemoryTrust::Verified)
+    {
+        item.trust = MemoryTrust::Internal;
+    }
     let saved = st.memory.ingest(item);
-    let _ = st.pg.persist_memory_item(&saved).await;
-    (StatusCode::CREATED, Json(saved))
+    st.pg
+        .record_write("ingest_memory", st.pg.persist_memory_item(&saved).await)
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            )
+        })?;
+    Ok((StatusCode::CREATED, Json(saved)))
 }
 
 async fn search_memory(
@@ -1244,11 +1433,12 @@ async fn gpu_status(State(st): State<Arc<NeroControlPlane>>) -> Json<nero_contra
 }
 
 async fn gpu_hardware(State(st): State<Arc<NeroControlPlane>>) -> Json<HardwareGpuSample> {
-    if let Some(sample) = probe_nvidia_smi().await {
+    if let Some(sample) = st.fetch_hardware_gpu_sample().await {
         st.gpu.update_physical_sample(&sample).await;
         return Json(sample);
     }
     let tel = st.gpu.telemetry().await;
+    let (sample_age_secs, stale) = st.gpu.physical_sensor_freshness().await;
     Json(HardwareGpuSample {
         nvidia_smi_available: false,
         gpu_name: tel.device_name,
@@ -1259,6 +1449,8 @@ async fn gpu_hardware(State(st): State<Arc<NeroControlPlane>>) -> Json<HardwareG
         power_watts: tel.power_watts,
         utilization_pct: 0,
         driver_version: "container-virtual".to_string(),
+        sample_age_secs,
+        stale,
     })
 }
 
@@ -1812,6 +2004,7 @@ async fn harness_execute_tool(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<ExecuteToolReq>,
 ) -> Json<ToolDispatchResult> {
+    let egress = ToolExecutor::is_egress_tool(&req.tool_name, &req.arguments);
     let dispatch_req = ToolDispatchRequest {
         run_id: Uuid::new_v4().to_string(),
         step_index: 0,
@@ -1825,6 +2018,10 @@ async fn harness_execute_tool(
         arguments: req.arguments,
         mcp_server_id: None,
         mcp_descriptor_sha256: None,
+        tainted: false,
+        read_private_data: false,
+        egress,
+        allowed_tools: Vec::new(),
     };
 
     let res = dispatch_and_execute_tool(
@@ -1975,9 +2172,13 @@ async fn mcp_jsonrpc_handler(
                 risk_class: ToolExecutor::risk_class_for(&tool_name),
                 target_project: "nero-ai".to_string(),
                 target_environment: "sandbox".to_string(),
-                arguments,
+                arguments: arguments.clone(),
                 mcp_server_id: Some("nero-local".to_string()),
                 mcp_descriptor_sha256: canonical_sha,
+                tainted: false,
+                read_private_data: false,
+                egress: ToolExecutor::is_egress_tool(&tool_name, &arguments),
+                allowed_tools: Vec::new(),
             };
             let res = dispatch_and_execute_tool(
                 &st.harness.hooks,
@@ -2233,8 +2434,15 @@ async fn sentinel_sql_packs(
 
 async fn sentinel_chaos_plan(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Json(req): Json<ChaosPlanReq>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "admin token required for chaos plans".to_string(),
+        ));
+    }
     st.sentinel
         .plan_sandbox_chaos(&req.target, req.scenario, req.duration_secs)
         .map(|plan| Json(serde_json::json!(plan)))
@@ -2301,14 +2509,19 @@ async fn harness_list_goals(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec
 async fn harness_start_goal(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<StartGoalRequest>,
-) -> (StatusCode, Json<GoalRun>) {
+) -> Result<(StatusCode, Json<GoalRun>), (StatusCode, Json<serde_json::Value>)> {
     let run = st.harness.goals.create_run(&req);
     if run.memory_mode.allows_memory_write() {
-        if let Err(e) = st.pg.upsert_goal_run(&run).await {
-            eprintln!("[pg_store] upsert_goal_run failed: {e}");
-        }
+        st.pg
+            .record_write("harness_start_goal", st.pg.upsert_goal_run(&run).await)
+            .map_err(|e| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+                )
+            })?;
     }
-    (StatusCode::CREATED, Json(run))
+    Ok((StatusCode::CREATED, Json(run)))
 }
 
 async fn harness_get_goal(
@@ -2339,11 +2552,15 @@ async fn harness_step_goal(
             &st.memory,
             &st.harness.skills,
             &req.satisfied_criterion_ids,
+            &req.criterion_proofs,
+            req.operator_signoff,
         )
         .await
         .ok_or(StatusCode::NOT_FOUND)?;
     if run.memory_mode.allows_memory_write() {
-        let _ = st.pg.upsert_goal_run(&run).await;
+        let _ = st
+            .pg
+            .record_write("harness_step_goal", st.pg.upsert_goal_run(&run).await);
     }
     Ok(Json(run))
 }
@@ -2358,7 +2575,9 @@ async fn harness_stop_goal(
         .stop_run(&id)
         .ok_or(StatusCode::NOT_FOUND)?;
     if run.memory_mode.allows_memory_write() {
-        let _ = st.pg.upsert_goal_run(&run).await;
+        let _ = st
+            .pg
+            .record_write("harness_stop_goal", st.pg.upsert_goal_run(&run).await);
     }
     Ok(Json(run))
 }
@@ -2372,12 +2591,17 @@ async fn harness_list_sessions(
 async fn harness_create_session(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<CreateSessionReq>,
-) -> (StatusCode, Json<HarnessSession>) {
+) -> Result<(StatusCode, Json<HarnessSession>), (StatusCode, Json<serde_json::Value>)> {
     let sess = st.harness.sessions.create(req.title, req.profile);
-    if let Err(e) = st.pg.upsert_session(&sess).await {
-        eprintln!("[pg_store] upsert_session failed: {e}");
-    }
-    (StatusCode::CREATED, Json(sess))
+    st.pg
+        .record_write("harness_create_session", st.pg.upsert_session(&sess).await)
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            )
+        })?;
+    Ok((StatusCode::CREATED, Json(sess)))
 }
 
 async fn harness_get_session(
@@ -2466,7 +2690,17 @@ async fn harness_create_schedule(
             Json(serde_json::json!({ "error": e })),
         )
     })?;
-    let _ = st.pg.upsert_scheduled_job(&job).await;
+    st.pg
+        .record_write(
+            "harness_create_schedule",
+            st.pg.upsert_scheduled_job(&job).await,
+        )
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            )
+        })?;
     Ok((StatusCode::CREATED, Json(job)))
 }
 
@@ -2756,6 +2990,44 @@ mod tests {
             .sentinel
             .plan_sandbox_chaos("nero-pg19-core", ChaosScenario::CpuLoadSpike, 15)
             .is_err());
+
+        // Verify anti-trust-spoofing on POST /api/v1/memory/items (non-admin clamped to Internal; admin keeps Verified)
+        let spoof_item = MemoryItem::new(
+            MemoryKind::Fact,
+            "spoofed-trust",
+            "Non-admin caller tries to claim Verified trust",
+            MemoryTrust::Verified,
+        );
+        let (_, saved_non_admin) =
+            ingest_memory(State(Arc::clone(&cp)), HeaderMap::new(), Json(spoof_item))
+                .await
+                .expect("non-admin ingest succeeds without friction");
+        assert_eq!(saved_non_admin.0.trust, MemoryTrust::Internal);
+
+        let admin_item = MemoryItem::new(
+            MemoryKind::Fact,
+            "admin-verified",
+            "Admin verified fact",
+            MemoryTrust::Verified,
+        );
+        let (_, saved_admin) =
+            ingest_memory(State(Arc::clone(&cp)), hdrs.clone(), Json(admin_item))
+                .await
+                .expect("admin ingest");
+        assert_eq!(saved_admin.0.trust, MemoryTrust::Verified);
+
+        // Verify chaos plan enforces single admin boundary
+        let chaos_unauth = sentinel_chaos_plan(
+            State(Arc::clone(&cp)),
+            HeaderMap::new(),
+            Json(ChaosPlanReq {
+                target: "sandbox-pg".to_string(),
+                scenario: ChaosScenario::CpuLoadSpike,
+                duration_secs: 10,
+            }),
+        )
+        .await;
+        assert!(chaos_unauth.is_err());
 
         // Verify built-in MCP 2026-07-28 JSON-RPC 2.0 server (`Origin` 403, legacy session 400, `initialize`, `tools/list`, `tools/call`)
         let mut evil_hdrs = HeaderMap::new();

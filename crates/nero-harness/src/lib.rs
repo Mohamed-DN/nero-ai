@@ -30,7 +30,7 @@ pub use agent_loop::{
     run_agent_turn, AgentTurnInput, AgentTurnOutput, EphemeralTurn, ToolTraceEntry,
 };
 pub use goal_loop::{
-    AcceptanceCriterion, GoalCheckpoint, GoalHarnessEngine, GoalRun, GoalRunStatus,
+    AcceptanceCriterion, CriterionProof, GoalCheckpoint, GoalHarnessEngine, GoalRun, GoalRunStatus,
     StartGoalRequest,
 };
 pub use hooks::{

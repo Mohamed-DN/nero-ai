@@ -323,6 +323,14 @@ impl HarnessScheduler {
         Some(job.clone())
     }
 
+    /// Updates a job's `last_status` after background step execution without double-counting `run_count`.
+    pub fn update_last_status(&self, id: &str, status: impl Into<String>) -> Option<ScheduledJob> {
+        let mut g = self.jobs.write().unwrap_or_else(|e| e.into_inner());
+        let job = g.get_mut(id)?;
+        job.last_status = status.into();
+        Some(job.clone())
+    }
+
     pub fn delete(&self, id: &str) -> bool {
         self.jobs
             .write()

@@ -409,7 +409,8 @@ async fn run_soak_verify(
             .await?;
         let job_id = created["id"].as_str().unwrap_or_default().to_string();
         let mut fired_count = 0u64;
-        for _ in 0..24 {
+        let mut last_status = String::new();
+        for _ in 0..45 {
             tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             let list: Vec<serde_json::Value> = http
                 .get(format!("{base}/api/v1/harness/schedules"))
@@ -419,7 +420,8 @@ async fn run_soak_verify(
                 .await?;
             if let Some(j) = list.iter().find(|x| x["id"].as_str() == Some(&job_id)) {
                 fired_count = j["run_count"].as_u64().unwrap_or(0);
-                if fired_count >= 1 {
+                last_status = j["last_status"].as_str().unwrap_or_default().to_string();
+                if fired_count >= 1 && last_status.starts_with("cron_step_executed:") {
                     break;
                 }
             }
@@ -431,7 +433,9 @@ async fn run_soak_verify(
         cron_worker_fired = serde_json::json!({
             "job_id": job_id,
             "autonomous_run_count": fired_count,
-            "passed": fired_count >= 1
+            "last_status": last_status,
+            "step_executed": last_status.starts_with("cron_step_executed:"),
+            "passed": fired_count >= 1 && last_status.starts_with("cron_step_executed:")
         });
     }
 

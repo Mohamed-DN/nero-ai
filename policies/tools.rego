@@ -136,20 +136,28 @@ tool_allowed_for_agent if {
 	matches_pattern(input.action.tool_name, input.agent.allowed_tools)
 }
 
-grant_not_expired(g) if {
-	not g.expires_at_ns
+grant_has_expiry(g) if {
+	exp := object.get(g, "expires_at_ns", null)
+	exp != null
 }
 
 grant_not_expired(g) if {
-	now_ns := object.get(input.system, "now_ns", 0)
-	now_ns == 0
+	not grant_has_expiry(g)
 }
 
 grant_not_expired(g) if {
-	now_ns := object.get(input.system, "now_ns", 0)
-	now_ns > 0
-	g.expires_at_ns > now_ns
+	exp := object.get(g, "expires_at_ns", null)
+	is_number(exp)
+	exp > 0
+	raw_now := object.get(input.system, "now_ns", 0)
+	now_ns := effective_now_ns(raw_now)
+	exp > now_ns
 }
+
+effective_now_ns(raw_now) := raw_now if {
+	is_number(raw_now)
+	raw_now > 0
+} else := time.now_ns()
 
 matching_grant contains g if {
 	some g in input.grants

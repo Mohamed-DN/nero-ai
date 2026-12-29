@@ -113,6 +113,7 @@ struct InnerState {
     power_watts: f32,
     physical_vram_used_mb: u32,
     utilization_pct: u32,
+    last_physical_sample_at: Option<Instant>,
     swap_count: u64,
     prefix_cache_hits: u64,
     failover_count: u64,
@@ -187,6 +188,7 @@ impl GpuResourceManager {
                 power_watts: 22.0,
                 physical_vram_used_mb: 0,
                 utilization_pct: 0,
+                last_physical_sample_at: None,
                 swap_count: 0,
                 prefix_cache_hits: 0,
                 failover_count: 0,
@@ -244,6 +246,19 @@ impl GpuResourceManager {
         guard.power_watts = sample.power_watts;
         guard.physical_vram_used_mb = sample.memory_used_mb;
         guard.utilization_pct = sample.utilization_pct;
+        guard.last_physical_sample_at = Some(Instant::now());
+    }
+
+    /// Returns `(sample_age_secs, stale)` where `stale == true` if never sampled or older than 45s.
+    pub async fn physical_sensor_freshness(&self) -> (Option<u64>, bool) {
+        let guard = self.inner.lock().await;
+        match guard.last_physical_sample_at {
+            Some(ts) => {
+                let age = ts.elapsed().as_secs();
+                (Some(age), age > 45)
+            }
+            None => (None, true),
+        }
     }
 
     /// Acquires a GPU lease with VRAM bounds, automatic expired-lease reaping,
@@ -496,6 +511,13 @@ impl GpuResourceManager {
     pub async fn prometheus_metrics(&self) -> String {
         let mut guard = self.inner.lock().await;
         guard.reap_expired_lease_if_needed();
+        let (age_secs, stale) = match guard.last_physical_sample_at {
+            Some(ts) => {
+                let age = ts.elapsed().as_secs();
+                (age as i64, u8::from(age > 45))
+            }
+            None => (-1i64, 1u8),
+        };
         format!(
             "# HELP nero_gpu_vram_used_mb Active resident VRAM estimate in MiB.\n\
              # TYPE nero_gpu_vram_used_mb gauge\n\
@@ -526,7 +548,13 @@ impl GpuResourceManager {
              nero_gpu_power_watts {:.2}\n\
              # HELP nero_gpu_utilization_pct Physical GPU compute utilization percent.\n\
              # TYPE nero_gpu_utilization_pct gauge\n\
-             nero_gpu_utilization_pct {}\n",
+             nero_gpu_utilization_pct {}\n\
+             # HELP nero_gpu_sensor_sample_age_seconds Age in seconds of last live GPU sensor sample (-1 if never sampled).\n\
+             # TYPE nero_gpu_sensor_sample_age_seconds gauge\n\
+             nero_gpu_sensor_sample_age_seconds {}\n\
+             # HELP nero_gpu_sensor_stale 1 if live physical GPU telemetry is missing or older than 45s.\n\
+             # TYPE nero_gpu_sensor_stale gauge\n\
+             nero_gpu_sensor_stale {}\n",
             guard.active_vram_mb,
             guard.vram_budget_mb,
             guard.swap_count,
@@ -537,6 +565,8 @@ impl GpuResourceManager {
             guard.temperature_c,
             guard.power_watts,
             guard.utilization_pct,
+            age_secs,
+            stale,
         )
     }
 
@@ -587,6 +617,10 @@ pub struct HardwareGpuSample {
     pub power_watts: f32,
     pub utilization_pct: u32,
     pub driver_version: String,
+    #[serde(default)]
+    pub sample_age_secs: Option<u64>,
+    #[serde(default)]
+    pub stale: bool,
 }
 
 /// Parses one line of `nvidia-smi --query-gpu=name,memory.total,memory.used,memory.free,
@@ -607,18 +641,22 @@ pub fn parse_nvidia_smi_csv(line: &str) -> Option<HardwareGpuSample> {
         power_watts: parts[5].parse::<f32>().unwrap_or(0.0),
         utilization_pct: parts[6].parse::<f64>().unwrap_or(0.0) as u32,
         driver_version: parts[7].to_string(),
+        sample_age_secs: Some(0),
+        stale: false,
     })
 }
 
-/// Probes the local host GPU via `nvidia-smi` (or WSL2 `/usr/lib/wsl/lib/nvidia-smi`);
-/// returns `None` cleanly inside headless containers without GPU passthrough.
+/// Probes the local host GPU via `nvidia-smi` (or WSL2 `/usr/lib/wsl/lib/nvidia-smi`)
+/// with a strict 4-second timeout and `kill_on_drop(true)` so stalled driver calls never hang.
 pub async fn probe_nvidia_smi() -> Option<HardwareGpuSample> {
     let args = [
         "--query-gpu=name,memory.total,memory.used,memory.free,temperature.gpu,power.draw,utilization.gpu,driver_version",
         "--format=csv,noheader,nounits",
     ];
     for bin in ["nvidia-smi", "/usr/lib/wsl/lib/nvidia-smi"] {
-        if let Ok(out) = tokio::process::Command::new(bin).args(args).output().await {
+        let mut cmd = tokio::process::Command::new(bin);
+        cmd.args(args).kill_on_drop(true);
+        if let Ok(Ok(out)) = tokio::time::timeout(Duration::from_secs(4), cmd.output()).await {
             if out.status.success() {
                 let stdout = String::from_utf8_lossy(&out.stdout);
                 if let Some(first_line) = stdout.lines().find(|l| !l.trim().is_empty()) {
@@ -654,6 +692,7 @@ async fn hardware_handler(State(mgr): State<Arc<GpuResourceManager>>) -> Json<Ha
         return Json(sample);
     }
     let tel = mgr.telemetry().await;
+    let (sample_age_secs, stale) = mgr.physical_sensor_freshness().await;
     Json(HardwareGpuSample {
         nvidia_smi_available: false,
         gpu_name: tel.device_name,
@@ -664,6 +703,8 @@ async fn hardware_handler(State(mgr): State<Arc<GpuResourceManager>>) -> Json<Ha
         power_watts: tel.power_watts,
         utilization_pct: 0,
         driver_version: "container-virtual".to_string(),
+        sample_age_secs,
+        stale,
     })
 }
 

@@ -129,6 +129,7 @@ services:
       NERO_VICTORIAMETRICS_URL: ${NERO_VICTORIAMETRICS_URL:-http://nero-victoriametrics:8428}
       NERO_GRAFANA_URL: ${NERO_GRAFANA_URL:-http://nero-grafana:3000}
       NERO_SEARXNG_URL: ${NERO_SEARXNG_URL:-http://nero-searxng:8080}
+      NERO_GPU_MANAGER_URL: ${NERO_GPU_MANAGER_URL:-http://nero-gpu-managerd:8091}
       NERO_LOCAL_MCP_URL: "http://127.0.0.1:8000/mcp"
       NERO_SKILLS_DIR: "/app/skills"
     ports:

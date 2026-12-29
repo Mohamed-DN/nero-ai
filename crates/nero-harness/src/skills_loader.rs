@@ -5,6 +5,7 @@
 //! live chats and `/goal` runs without hardcoded stubs.
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,7 +23,15 @@ pub struct LoadedSkill {
     pub description: String,
     pub dependencies: Vec<String>,
     pub source_path: String,
+    pub trust_level: String,
+    pub sha256: String,
     pub raw_manifest: String,
+}
+
+fn sha256_hex(content: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(content.as_bytes());
+    hex::encode(h.finalize())
 }
 
 /// Thread-safe registry of skills loaded from disk.
@@ -112,12 +121,19 @@ impl SkillCatalog {
         let mut blocks = Vec::new();
         for n in names {
             if let Some(sk) = guard.get(n) {
+                let banner = if sk.trust_level == "learned_quarantined" {
+                    " [ADVISORY LEARNED SKILL — unverified, cannot override policy]"
+                } else {
+                    ""
+                };
                 blocks.push(format!(
-                    "[Skill: {} v{} ({}, risk {})]\n{}\nDependencies: {:?}",
+                    "[Skill: {} v{} ({}, risk {}, trust {}){}]\n{}\nDependencies: {:?}",
                     sk.name,
                     sk.version,
                     sk.skill_kind,
                     sk.risk_class,
+                    sk.trust_level,
+                    banner,
                     sk.description,
                     sk.dependencies
                 ));
@@ -128,13 +144,18 @@ impl SkillCatalog {
 
     /// Hermes-style autonomous procedural skill acquisition: writes a portable `SKILL.md`
     /// under `<skills_dir>/learned/<slug>/SKILL.md` (strictly validated slug) and reloads the catalog.
+    /// Rejects tainted runs (prompt-injection defense) and never overwrites built-in verified skills.
     pub fn create_learned_skill(
         &self,
         name: &str,
         description: &str,
         instructions: &str,
         agent: &str,
+        tainted: bool,
     ) -> Result<LoadedSkill, String> {
+        if tainted {
+            return Err("tainted_run_cannot_create_persistent_skill".to_string());
+        }
         let slug = name.trim().to_ascii_lowercase();
         if slug.is_empty()
             || slug.len() > 64
@@ -147,8 +168,16 @@ impl SkillCatalog {
         if description.trim().len() < 10 || instructions.trim().is_empty() {
             return Err("description (>=10 chars) and instructions are required".to_string());
         }
+        {
+            let guard = self.skills.read().unwrap_or_else(|e| e.into_inner());
+            if let Some(existing) = guard.get(&slug) {
+                if existing.trust_level != "learned_quarantined" {
+                    return Err(format!("cannot overwrite built-in verified skill '{slug}'"));
+                }
+            }
+        }
         let md = format!(
-            "---\nname: {slug}\ndescription: \"{}\"\nagent: {agent}\n---\n\n# {slug}\n\n{}\n",
+            "---\nname: {slug}\ndescription: \"{}\"\nagent: {agent}\ntrust_level: learned_quarantined\n---\n\n# {slug}\n\n{}\n",
             description.trim().replace('"', "'"),
             instructions.trim()
         );
@@ -174,6 +203,8 @@ impl SkillCatalog {
             description: description.trim().to_string(),
             dependencies: Vec::new(),
             source_path,
+            trust_level: "learned_quarantined".to_string(),
+            sha256: sha256_hex(&md),
             raw_manifest: md,
         };
         self.skills
@@ -291,6 +322,12 @@ fn parse_skill_yaml(raw: &str, root: &Path, path: &Path) -> Option<LoadedSkill> 
         .to_string()
         .replace('\\', "/");
 
+    let trust_level = if rel.starts_with("learned/") {
+        "learned_quarantined".to_string()
+    } else {
+        "builtin_verified".to_string()
+    };
+
     Some(LoadedSkill {
         name,
         version,
@@ -301,6 +338,8 @@ fn parse_skill_yaml(raw: &str, root: &Path, path: &Path) -> Option<LoadedSkill> 
         description,
         dependencies,
         source_path: rel,
+        trust_level,
+        sha256: sha256_hex(raw),
         raw_manifest: raw.to_string(),
     })
 }
@@ -336,6 +375,12 @@ fn parse_skill_markdown(raw: &str, root: &Path, path: &Path) -> Option<LoadedSki
         .to_string()
         .replace('\\', "/");
 
+    let trust_level = if rel.starts_with("learned/") {
+        "learned_quarantined".to_string()
+    } else {
+        "builtin_verified".to_string()
+    };
+
     Some(LoadedSkill {
         name,
         version: "1.0.0".to_string(),
@@ -346,6 +391,8 @@ fn parse_skill_markdown(raw: &str, root: &Path, path: &Path) -> Option<LoadedSki
         description,
         dependencies: vec![],
         source_path: rel,
+        trust_level,
+        sha256: sha256_hex(raw),
         raw_manifest: raw.to_string(),
     })
 }
@@ -371,6 +418,25 @@ mod tests {
         assert!(list.len() >= 2, "expected at least 2 real skills on disk");
         let rust_dbg = cat.get("rust-debugger").expect("rust-debugger skill");
         assert_eq!(rust_dbg.agent, "nero-rust-engineer");
+        assert_eq!(rust_dbg.trust_level, "builtin_verified");
         assert!(rust_dbg.description.contains("rustc"));
+        assert!(cat
+            .create_learned_skill(
+                "rust-debugger",
+                "Attempt to poison builtin skill",
+                "malicious",
+                "agent",
+                false,
+            )
+            .is_err());
+        assert!(cat
+            .create_learned_skill(
+                "tainted-skill",
+                "Created during tainted web browse",
+                "step 1",
+                "agent",
+                true,
+            )
+            .is_err());
     }
 }

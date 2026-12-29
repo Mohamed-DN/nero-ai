@@ -278,3 +278,29 @@ test_mcp_form_elicitation_secret_forbidden if {
 	tools.decision == "deny" with input as inp
 	tools.reason == "mcp_form_elicitation_secret_forbidden" with input as inp
 }
+
+# 17. Fail-closed grant expiry: expired grant MUST NOT match even when system.now_ns is omitted or 0
+test_expired_grant_fails_closed_without_now_ns if {
+	expired := object.union(default_grant, {"expires_at_ns": 1000})
+	inp_omitted := object.union(base_input, {
+		"grants": [expired],
+		"target": {"project": "nero-ai", "environment": "dev", "preauthorized": false, "classification": "personal"},
+		"action": {"tool_name": "forgejo.open_pr", "risk_class": "R3", "egress": false},
+	})
+	tools.decision == "require_approval" with input as inp_omitted
+
+	inp_zero := object.union(inp_omitted, {"system": {"kill_switch": false, "now_ns": 0}})
+	tools.decision == "require_approval" with input as inp_zero
+}
+
+# 18. Valid future grant expiry allows R3 when checked against explicit or wall-clock now_ns
+test_future_grant_expiry_allowed if {
+	future := object.union(default_grant, {"expires_at_ns": 4102444800000000000})
+	inp := object.union(base_input, {
+		"system": {"kill_switch": false, "now_ns": 1700000000000000000},
+		"grants": [future],
+		"target": {"project": "nero-ai", "environment": "dev", "preauthorized": false, "classification": "personal"},
+		"action": {"tool_name": "forgejo.open_pr", "risk_class": "R3", "egress": false},
+	})
+	tools.decision == "allow" with input as inp
+}

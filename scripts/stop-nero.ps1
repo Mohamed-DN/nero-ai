@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Gracefully stops NERO AI host daemons (tunnels, Basalt, Voice) and Podman containers.
+  Gracefully stops NERO AI host daemons (with anti-PID-reuse verification) and Podman containers.
 #>
 [CmdletBinding()]
 param(
@@ -8,18 +8,35 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
-$RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $PidFile = Join-Path $env:TEMP "nero-ai-launcher-pids.json"
 
 Write-Host "=== NERO AI v1.0.0 — Graceful Shutdown ===" -ForegroundColor Yellow
 
 if (Test-Path $PidFile) {
-    $items = Get-Content $PidFile -Raw | ConvertFrom-Json
-    foreach ($it in @($items)) {
-        if ($it.pid) {
-            Write-Host "Stopping $($it.name) process tree (PID $($it.pid))..."
+    try {
+        $raw = Get-Content $PidFile -Raw | ConvertFrom-Json
+        if ($raw -and $raw.PSObject.Properties.Name -contains "value") { $raw = $raw.value }
+        foreach ($it in @($raw)) {
+            if (-not $it -or -not $it.pid) { continue }
+            $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($it.pid)" -ErrorAction SilentlyContinue
+            if (-not $proc) {
+                Write-Host "Skipping $($it.name) (PID $($it.pid) already exited)."
+                continue
+            }
+            # Anti-PID-reuse check: verify CreationDate AND CommandLine marker match before terminating!
+            $actualCreation = if ($proc.CreationDate) { $proc.CreationDate.ToUniversalTime().ToString("o") } else { "" }
+            $creationOk = (-not $it.creation_date) -or ($actualCreation -eq $it.creation_date)
+            $markerOk = (-not $it.cmd_marker) -or ($proc.CommandLine -and $proc.CommandLine.Contains($it.cmd_marker))
+            if (-not ($creationOk -and $markerOk)) {
+                Write-Warning "Refusing to kill PID $($it.pid) for '$($it.name)': process identity/CreationDate mismatch (PID reused by '$($proc.Name)')."
+                continue
+            }
+            Write-Host "Stopping verified $($it.name) process tree (PID $($it.pid))..."
             & taskkill.exe /PID $it.pid /T /F 2>$null | Out-Null
         }
+    } catch {
+        Write-Warning "Failed reading PID manifest: $($_.Exception.Message)"
     }
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
 }
