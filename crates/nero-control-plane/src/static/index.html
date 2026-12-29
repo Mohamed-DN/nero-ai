@@ -299,6 +299,18 @@
     #recents {font-size:13px;color:var(--muted);padding:0 10px;overflow:hidden}
     #recents button {display:block;text-align:left;width:100%;padding:8px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:none;background:none;color:inherit}
     #recents button:is(:hover,[aria-current=true]) {color:var(--ink)}
+    .library-link {margin:8px 0 0 8px;font-size:13px;border:0;background:none;color:var(--muted)}
+    #sessionOut {color:var(--warn);overflow-wrap:anywhere}
+    #sessionsList .row {display:flex;align-items:center;gap:12px;padding:14px 0}
+    #sessionsList .row>div:first-child {flex:1 1 270px;min-width:0}
+    .session-open {display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;padding:0;border:none;background:none;font-size:15px;color:var(--ink);font-weight:600}
+    .session-open:hover {text-decoration:underline}
+    .session-open[aria-current=true] {color:var(--vermilion)}
+    .session-actions {display:flex;gap:6px;flex-wrap:wrap}
+    .session-actions button {font-size:13px}
+    #sessionSearch {width:100%;margin-bottom:10px}
+    .prior-context {color:var(--muted);font-size:13px;overflow-wrap:anywhere;white-space:pre-wrap}
+    .prior-context summary {cursor:pointer}
     .shade {display:none}
     .workspace .topbar {flex-wrap:nowrap;gap:6px;padding:12px 20px;min-height:62px;background:var(--canvas);border:0}
     .topbar strong {font:600 16px var(--font-display)}
@@ -469,6 +481,7 @@
         </nav>
         <div class="rail-section-label" data-i18n="recent"></div>
         <div id="recents"></div>
+        <button class="library-link" onclick="jump('sessionTitleInput');el('sessionSearch').focus()" data-i18n="allChats"></button>
       </div>
       <div class="rail-footer">
         <div class="rail-tools">
@@ -777,10 +790,12 @@
               </div>
               <div class="form-inline">
                 <input id="sessionTitleInput" placeholder="New session title (e.g. PG19 query plan debug)..." data-i18n-ph="ph_sess" />
-                <button class="primary" onclick="createHarnessSession()" data-i18n="btn_new_sess">New Session</button>
+                  <button class="primary" id="createSession" onclick="sessionAction('create')" data-i18n="btn_new_sess">New Session</button>
               </div>
+                <input type="search" id="sessionSearch" data-label="searchTitle" data-i18n-ph="searchTitle" oninput="sessionLimit=20;renderLibrary()">
+                <p id="sessionOut" role="status"></p>
               <div id="sessionsList" class="muted" style="margin-bottom:10px;">No sessions yet.</div>
-              <pre id="sessionOut" class="code-out muted" style="display:none;"></pre>
+                <button id="moreSessions" onclick="sessionLimit+=20;renderLibrary()" data-i18n="showMore" hidden></button>
             </div>
 
             <div class="panel">
@@ -1051,6 +1066,12 @@
 
     const el = id => document.getElementById(id);
     Object.assign(I18N.en, {
+      allChats:'All chats →',searchTitle:'Find a chat by title',branch:'Branch',compactCopy:'Compact a copy',
+      compactHint:'Create a separate branch with the last four events and short excerpts of earlier messages?',
+      prior:'Excerpts from earlier messages',events:'events',showMore:'Show more',noMatches:'No matching chats',
+      sessionFailure:'Action not confirmed. Check the list before trying again.',exportChat:'Download chat',
+      exportHint:'Save the visible conversation as a local ShareGPT JSON file? It may contain private information.',
+      parentChat:'Source',condensed:'Shortened',partialCopy:'A branch was created. Compaction was not confirmed.',
       previewMode:'Preview · Separate history',noGpu:'GPU sensor unavailable',noSample:'No recent physical measurements',
       refs:'Memory references',refsHint:'Memory entries retrieved for context. Short IDs are labels only.',
       saveFailed:'Session save failed. Copy this turn before leaving.',ramOnly:'Session held in RAM only.',
@@ -1078,6 +1099,12 @@
       offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
     });
     Object.assign(I18N.it, {
+      allChats:'Tutte le chat →',searchTitle:'Cerca una chat per titolo',branch:'Crea ramo',compactCopy:'Compatta copia',
+      compactHint:'Creare un ramo separato con gli ultimi quattro eventi e brevi estratti dei messaggi precedenti?',
+      prior:'Estratti dei messaggi precedenti',events:'eventi',showMore:'Mostra altre',noMatches:'Nessuna chat trovata',
+      sessionFailure:'Azione non confermata. Controlla la lista prima di riprovare.',exportChat:'Scarica chat',
+      exportHint:'Salvare la conversazione visibile in un file JSON ShareGPT locale? Potrebbe contenere informazioni private.',
+      parentChat:'Origine',condensed:'Ridotta',partialCopy:'Ramo creato. Compattazione non confermata.',
       previewMode:'Anteprima · Cronologia separata',noGpu:'Sensore GPU non disponibile',noSample:'Nessuna misura fisica recente',
       refs:'Riferimenti di memoria',refsHint:'Voci recuperate per il contesto. Gli ID brevi sono solo etichette.',
       saveFailed:'Sessione non salvata. Copia questo scambio prima di uscire.',ramOnly:'Sessione disponibile solo in RAM.',
@@ -1190,6 +1217,8 @@
       el('send').hidden=!!streamRequest;
       el('disconnect').hidden=!streamRequest;
       el('chatInput').readOnly=value;
+      el('createSession').disabled=value||libraryBusy;
+      renderLibrary();
       document.querySelectorAll('.new-chat,#recents button,.suggest button').forEach(b=>b.disabled=value);
     }
     function showReferences(message, references) {
@@ -1242,11 +1271,13 @@
       switchView('console');
       try {
         let events=[];
+        let prior='';
         if (id) {
           const response=await fetch('/api/v1/harness/sessions/'+encodeURIComponent(id));
           if (!response.ok) throw Error();
           const session=await response.json();
           if (session.id !== id) throw Error();
+          prior=session.compacted_summary||'';
           events=session.events.filter(e=>['user','assistant'].includes(e.role));
           if ([...el('chatProfile').options].some(o=>o.value===session.profile)) el('chatProfile').value=session.profile;
           el('chatProfile').dispatchEvent(new Event('change'));
@@ -1261,6 +1292,14 @@
         el('chatMeta').textContent=t('ready');
         const log=el('chatLog');
         log.replaceChildren();
+          if (prior) {
+            const details=document.createElement('details');
+            details.className='prior-context';
+            const heading=document.createElement('summary');
+            heading.textContent=t('prior');
+            details.append(heading,prior);
+            log.append(details);
+          }
         for (const event of events) {
           const msg=document.createElement('div');
           msg.className='msg '+event.role;
@@ -1275,7 +1314,7 @@
           log.append(msg);
         }
         chatTurns=events.length;
-        el('view-console').classList.toggle('empty', !chatTurns);
+        el('view-console').classList.toggle('empty', !chatTurns && !prior);
         log.scrollTop=log.scrollHeight;
         renderRecents();
       } catch {
@@ -1292,6 +1331,7 @@
       syncLabels();
       window.scrollTo(0,0);
       if (name==='dashboard') refreshAll();
+      if (name==='harness') loadSessions();
       if (name==='harness' && !el('goalObjInput').closest('.panel').hidden) loadGoals();
       if (name==='sentinel') loadFleet().catch(()=>el('fleetList').textContent=t('failed'));
       if (name==='observability') refreshObservability();
@@ -1306,6 +1346,7 @@
     function setLang(lang) {
       currentLang = lang;
       syncLabels();
+      renderLibrary();
       localStorage.setItem('nero_lang', lang);
       document.documentElement.lang = lang;
       document.getElementById('langEn').classList.toggle('active', lang === 'en');
@@ -1992,67 +2033,138 @@
       });
     };
 
+    const sessionsUrl='/api/v1/harness/sessions';
+    let sessionLimit=20, historyRequest=0, libraryBusy=false;
+
+    function renderLibrary() {
+      const query=el('sessionSearch').value.trim().toLocaleLowerCase();
+      const items=historyList.filter(s=>s.title.toLocaleLowerCase().includes(query));
+      el('sessionsBadge').textContent=query?items.length+' / '+historyList.length:items.length;
+      el('moreSessions').hidden=items.length<=sessionLimit;
+      const box=el('sessionsList');
+      box.replaceChildren();
+      if (!items.length) {
+        box.textContent=t(historyError?'failed':query?'noMatches':'emptyHistory');
+        return;
+      }
+      const titles=new Map(historyList.map(s=>[s.id,s.title]));
+      function button(label,action) {
+        const node=document.createElement('button');
+        node.textContent=label;
+        node.disabled=busy||libraryBusy;
+        node.onclick=action;
+        return node;
+      }
+      for (const s of items.slice(0,sessionLimit)) {
+        const row=document.createElement('div');
+        row.className='row';
+        const info=document.createElement('div');
+        const open=button(s.title,()=>selectSession(s.id,s.title));
+        open.className='session-open';
+        open.setAttribute('aria-current',String(activeSessionId===s.id));
+        const meta=document.createElement('span');
+        const date=new Date(s.updated_at);
+        meta.textContent=[s.profile,s.event_count+' '+t('events'),
+          Number.isFinite(date.getTime())?date.toLocaleDateString(currentLang):'',
+          s.parent_session_id?t('parentChat')+' · '+(titles.get(s.parent_session_id)||s.parent_session_id):''
+        ].filter(Boolean).join(' · ');
+        info.append(open,meta);
+        const actions=document.createElement('div');
+        actions.className='session-actions';
+        actions.append(button(t('branch'),()=>sessionAction('branch',s)));
+        if (s.event_count>4) actions.append(button(t('compactCopy'),()=>sessionAction('compact',s)));
+        actions.append(button(t('exportChat'),()=>sessionAction('export',s)));
+        row.append(info,actions);
+        box.append(row);
+      }
+    }
+
     async function loadSessions() {
+      const request=++historyRequest;
       try {
-        const res = await fetch('/api/v1/harness/sessions');
+        const res=await fetch(sessionsUrl);
         if (!res.ok) throw Error();
-        historyList = await res.json();
+        const sessions=await res.json();
+        if (request!==historyRequest) return;
+        if (!Array.isArray(sessions)) throw Error();
+        historyList=sessions;
         historyError=false;
       } catch {
+        if (request!==historyRequest) return;
         historyError=true;
         historyList=[];
       }
       renderRecents();
-      const items=historyList;
-      document.getElementById('sessionsBadge').textContent = items.length;
-      const box = document.getElementById('sessionsList');
-      if (!items.length) { box.textContent = t(historyError?'failed':'emptyHistory'); return; }
-      box.innerHTML = items.slice(0, 6).map(s => `<div class="row">
-        <div>
-          <strong>${esc(s.title)}</strong>
-          <div class="muted mono">${esc(s.profile)} · ${s.event_count} events${s.parent_session_id ? ' · forked@' + s.forked_at_seq : ''}</div>
-        </div>
-        <div style="display:flex;gap:4px;flex-wrap:wrap;">
-          <button data-id="${esc(s.id)}" data-title="${esc(s.title)}" onclick="selectSession(this.dataset.id,this.dataset.title)">Use</button>
-          <button onclick="forkHarnessSession('${esc(s.id)}')">Fork</button>
-          <button onclick="compactHarnessSession('${esc(s.id)}')">Compact</button>
-          <button onclick="exportSessionSharegpt('${esc(s.id)}')">ShareGPT</button>
-        </div>
-      </div>`).join('');
+      renderLibrary();
     }
 
-    async function createHarnessSession() {
-      const inp = document.getElementById('sessionTitleInput');
-      const title = inp.value.trim() || 'NERO Session';
-      await fetch('/api/v1/harness/sessions', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ title, profile: 'general' })
+    async function sessionRequest(path,payload) {
+      const response=await fetch(sessionsUrl+path,payload===undefined?{}:{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
       });
-      inp.value = '';
-      await loadSessions();
+      if (!response.ok) throw Error();
+      return response.json();
     }
 
-    async function forkHarnessSession(id) {
-      const res = await fetch(`/api/v1/harness/sessions/${id}/fork`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
-      const out = document.getElementById('sessionOut');
-      out.style.display = 'block';
-      out.textContent = JSON.stringify(await res.json(), null, 2);
-      await loadSessions();
+    function downloadConversation(session) {
+      const conversations=session.events.filter(e=>e.role==='user'||e.role==='assistant').map(e=>({
+        from:e.role==='user'?'human':'gpt',value:e.content
+      }));
+      if (session.compacted_summary) conversations.unshift({from:'system',value:session.compacted_summary});
+      const blob=new Blob([JSON.stringify({conversations},null,2)],{type:'application/json'});
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(blob);
+      link.download='nero-chat.json';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     }
 
-    async function compactHarnessSession(id) {
-      const res = await fetch(`/api/v1/harness/sessions/${id}/compact`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ keep_tail: 4 }) });
-      const out = document.getElementById('sessionOut');
-      out.style.display = 'block';
-      out.textContent = JSON.stringify(await res.json(), null, 2);
-      await loadSessions();
-    }
-
-    async function exportSessionSharegpt(id) {
-      const res = await fetch(`/api/v1/harness/sessions/${id}/sharegpt`);
-      const out = document.getElementById('sessionOut');
-      out.style.display = 'block';
-      out.textContent = JSON.stringify(await res.json(), null, 2);
+    async function sessionAction(action,source) {
+      if (busy||libraryBusy) return;
+      if (action==='compact' && !confirm(t('compactHint'))) return;
+      if (action==='export' && !confirm(t('exportHint'))) return;
+      const input=el('sessionTitleInput');
+      const out=el('sessionOut');
+      libraryBusy=true;
+      input.readOnly=true;
+      el('createSession').disabled=true;
+      out.textContent='…';
+      renderLibrary();
+      let created=null;
+      try {
+        if (action==='export') {
+          const session=await sessionRequest('/'+encodeURIComponent(source.id));
+          if (session.id!==source.id) throw Error();
+          downloadConversation(session);
+        } else if (action==='create') {
+          created=await sessionRequest('',{title:input.value.trim()||t('fresh'),profile:el('chatProfile').value});
+          if (!created.id) throw Error();
+          input.value='';
+        } else {
+          const label=action==='compact'?t('condensed'):t('branch');
+          created=await sessionRequest('/'+encodeURIComponent(source.id)+'/fork',{title:label+' · '+source.title});
+          if (!created.id || created.id===source.id || created.parent_session_id!==source.id) throw Error();
+          if (action==='compact') {
+            const report=await sessionRequest('/'+encodeURIComponent(created.id)+'/compact',{keep_tail:4});
+            if (report.session_id!==created.id) throw Error();
+          }
+        }
+        out.textContent='';
+        if (created) {
+          el('sessionSearch').value='';
+          await loadSessions();
+          if (el('view-harness').classList.contains('active') && !input.closest('.panel').hidden)
+            await selectSession(created.id,created.title);
+        }
+      } catch {
+        out.textContent=t(action==='compact' && created?.id?'partialCopy':'sessionFailure');
+        await loadSessions();
+      } finally {
+        libraryBusy=false;
+        input.readOnly=false;
+        el('createSession').disabled=busy;
+        renderLibrary();
+      }
     }
 
     async function loadSchedules() {

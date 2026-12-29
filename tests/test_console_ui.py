@@ -15,6 +15,92 @@ HTML = Path(__file__).resolve().parents[1] / "crates/nero-control-plane/src/stat
 
 @unittest.skipIf(sync_playwright is None, "optional Playwright browser checks")
 class ConsoleTests(unittest.TestCase):
+    def test_library(self):
+        sessions = [
+            {"id": str(i), "title": f"Chat {i}", "profile": "general", "event_count": 6} for i in range(25)
+        ]
+        sessions[-1]["title"] = "L'ultima <b>chat</b>"
+        events = [
+            {"role": "assistant", "content": f"answer {i}", "reasoning_content": "hidden"} for i in range(6)
+        ]
+        writes = []
+        errors = []
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if req.method == "POST":
+                writes.append(path)
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/sessions") and req.method == "GET":
+                route.fulfill(json=sessions)
+            elif path.endswith("/sessions/24/fork"):
+                sessions.insert(
+                    0,
+                    {
+                        "id": "child",
+                        "parent_session_id": "24",
+                        "profile": "general",
+                        "title": req.post_data_json["title"],
+                        "event_count": 6,
+                    },
+                )
+                route.fulfill(json=sessions[0])
+            elif path.endswith("/sessions/child/compact"):
+                sessions[0]["event_count"] = 4
+                route.fulfill(json={"session_id": "child"})
+            elif path.endswith("/sessions/child"):
+                route.fulfill(
+                    json={**sessions[0], "compacted_summary": "early context", "events": events[-4:]}
+                )
+            elif path.endswith("/sessions/24"):
+                route.fulfill(json={**sessions[-1], "events": events})
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 390, "height": 840})
+            page.set_default_timeout(4500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.click('[aria-label="Menu"]')
+            page.click(".library-link")
+            page.wait_for_selector("#moreSessions")
+            self.assertEqual(page.locator(".session-open").count(), 20)
+            page.click("#moreSessions")
+            self.assertEqual(page.locator(".session-open").count(), 25)
+            page.fill("#sessionSearch", "ULTIMA")
+            self.assertEqual(page.locator(".session-open").count(), 1)
+            self.assertEqual(page.locator("#sessionsList b").count(), 0)
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.once("dialog", lambda dialog: dialog.accept())
+            with page.expect_download() as download:
+                page.get_by_text("Scarica chat", exact=True).click()
+            payload = json.loads(download.value.path().read_text(encoding="utf-8"))
+            self.assertEqual(len(payload["conversations"]), 6)
+            self.assertNotIn("hidden", json.dumps(payload))
+            page.once("dialog", lambda dialog: dialog.dismiss())
+            page.get_by_text("Compatta copia", exact=True).click()
+            self.assertEqual(writes, [])
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.get_by_text("Compatta copia", exact=True).click()
+            page.wait_for_selector(".prior-context")
+            self.assertEqual(
+                writes, ["/api/v1/harness/sessions/24/fork", "/api/v1/harness/sessions/child/compact"]
+            )
+            self.assertEqual(page.locator("#chatLog .assistant").count(), 4)
+            page.click('[aria-label="Menu"]')
+            page.click(".library-link")
+            page.fill("#sessionTitleInput", "Retry")
+            page.click("#createSession")
+            page.wait_for_selector("#sessionOut:has-text('non confermata')")
+            self.assertEqual(page.input_value("#sessionTitleInput"), "Retry")
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_goal_workflow(self):
         requests = []
         runs = []

@@ -2639,7 +2639,9 @@ async fn harness_fork_session(
         .sessions
         .fork(&id, req.at_seq, req.title)
         .ok_or(StatusCode::NOT_FOUND)?;
-    let _ = st.pg.upsert_session(&forked).await;
+    st.pg
+        .record_write("harness_fork_session", st.pg.upsert_session(&forked).await)
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok((StatusCode::CREATED, Json(forked)))
 }
 
@@ -2653,9 +2655,11 @@ async fn harness_compact_session(
         .sessions
         .compact(&id, req.keep_tail)
         .ok_or(StatusCode::NOT_FOUND)?;
-    if let Some(sess) = st.harness.sessions.get(&id) {
-        let _ = st.pg.upsert_session(&sess).await;
-    }
+    let sess = st.harness.sessions.get(&id).ok_or(StatusCode::NOT_FOUND)?;
+    let write = st.pg.upsert_session(&sess).await;
+    st.pg
+        .record_write("harness_compact_session", write)
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     Ok(Json(rep))
 }
 

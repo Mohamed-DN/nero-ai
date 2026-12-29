@@ -91,3 +91,7 @@ The [live browser test](../tests/test_console_live.py) uncovered memory labels i
 ## [2026-12-29] console | Standalone preview
 
 The [preview launcher](../scripts/console_preview.py) separates preview history and scheduled work from the existing stack. The [dashboard](../crates/nero-control-plane/src/static/index.html) hides virtual, invalid and stale GPU readings. See [handover](../HANDOVER.md) for scope and lifecycle.
+
+## [2026-12-29] console | Chat library
+
+The [console](../crates/nero-control-plane/src/static/index.html) supports title filtering, opening branches and compacting a copy. The [UI tests](../tests/test_console_ui.py) cover pagination, a cancelled compaction, local export and errors. The [restart test](../tests/test_console_restart.py) compares the stored parent and child in PostgreSQL.

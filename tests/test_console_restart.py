@@ -198,6 +198,52 @@ class RestartTest(unittest.TestCase):
                     for field in ("write_errors_total", "memory_items_pg", "sessions_pg", "audit_events_pg"):
                         self.assertEqual(status[field], after[field], field)
                     self.assertEqual(json.loads(pod(*psql, "-c", query)), events)
+                    original = json.loads(http("/api/v1/harness/sessions"))[0]["id"]
+                    failed = pod(
+                        "exec",
+                        "-i",
+                        api,
+                        "curl",
+                        "-sS",
+                        "--max-time",
+                        "8",
+                        "-o",
+                        "/dev/null",
+                        "-w",
+                        "%{http_code}",
+                        "-H",
+                        "Content-Type: application/json",
+                        "--data-binary",
+                        "@-",
+                        f"http://127.0.0.1:8000/api/v1/harness/sessions/{original}/fork",
+                        data=b"{}",
+                    )
+                    self.assertEqual(failed, b"503")
+                    self.assertEqual(json.loads(http("/api/v1/persistence/status"))["write_errors_total"], 2)
+                    pod(*psql, "-c", "GRANT UPDATE ON tasks.harness_sessions TO nero_runtime")
+                    # Throw away the failed in-memory writes before testing the copy workflow.
+                    remove(api)
+                    start()
+                    message = {
+                        "message": "third turn",
+                        "profile": "general",
+                        "session_id": original,
+                        "enable_tools": False,
+                    }
+                    http("/api/v1/chat/stream", json.dumps(message).encode())
+                    full = json.loads(pod(*psql, "-c", query))
+                    self.assertEqual(len(full), 6)
+                    page.reload()
+                    page.click(".library-link")
+                    page.once("dialog", lambda d: d.accept())
+                    page.get_by_text("Compatta copia", exact=True).click()
+                    page.wait_for_selector("#chatLog .prior-context")
+                    self.assertEqual(page.locator("#chatLog .msg").count(), 4)
+                    self.assertEqual(
+                        json.loads(pod(*psql, "-c", query + " WHERE parent_session_id IS NULL")), full
+                    )
+                    reduced = json.loads(pod(*psql, "-c", query + " WHERE parent_session_id IS NOT NULL"))
+                    self.assertEqual(reduced, full[-4:])
                 page.close()
                 if not index:
                     remove(api)

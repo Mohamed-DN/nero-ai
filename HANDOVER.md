@@ -11,6 +11,10 @@ This document is the single entry point for **any AI agent** (Claude Code, Codex
 
 ## Console update after v1.0.0 (local, unreleased)
 
+Open **All chats** in the sidebar for a title filter and pages of twenty sessions. Branch opens a copy. Compact a copy first forks the selected session, then shortens the new branch to its last four events and a list of excerpts. Each excerpt retains up to 80 characters from an earlier event. If the second request fails, check the list before trying again. A branch may already exist in RAM or PostgreSQL. The underlying compact API still operates in place on the supplied ID. Fork and compact now return HTTP 503 on a configured database write failure.
+
+The browser download builds a local ShareGPT JSON file from the user and assistant messages plus a compacted summary when present. It omits separate reasoning fields, tool events and memory reference metadata. Review the conversation itself before sharing it. The technical ShareGPT API remains a separate export with additional fields.
+
 Goals now have a separate draft, model, memory mode, tool enablement, step budget and acceptance criteria. The chat shortcut seeds an empty goal from the standard composer without submitting it. Review selected criteria before signing off a step. An empty selection never sends operator approval. A failed create may already exist in server memory, so refresh before retrying. The browser test exercises a simulated persistence failure and confirmation. A throwaway offline instance of the existing Rust image also accepted a synthetic goal, listed it and stopped it. Model execution and PostgreSQL writes were outside that smoke test.
 
 The [console](crates/nero-control-plane/src/static/index.html) opens in chat. Standard sends create a harness session on the first message and include its ID on subsequent requests. Titles use the first 60 characters of the normalized message. The sidebar lists the ten most recent sessions. Ctrl/Cmd+K searches all session titles. Drafts are held only in the open page. Private modes retain their separate paths. Disconnecting an SSE reader cannot cancel work already running on the server.
