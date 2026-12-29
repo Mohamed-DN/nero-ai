@@ -1,0 +1,184 @@
+# NERO AI — Universal AI & Operator Handover (`v0.8.0`)
+
+**Last Updated:** 2026-12-29  
+**Repository:** `https://github.com/Mohamed-DN/nero-ai` (`main`, tag `v0.8.0`, commit `293ce37`+)  
+**Release Bundle:** `https://github.com/Mohamed-DN/nero-ai/releases/tag/v0.8.0`  
+**CI Status:** 6/6 GREEN (`52510130464` Full CI · `52510135426` Release Artifacts)
+
+This document is the single entry point for **any AI agent** (Claude Code, Codex, Gemini, Cursor, OpenHands, Antigravity) or human engineer picking up NERO AI. Read this file first, then inspect [AGENTS.md](AGENTS.md), [CONTEXT.md](CONTEXT.md), [DESIGN.md](DESIGN.md), and [wiki/index.md](wiki/index.md).
+
+---
+
+## 1. Copy-Paste Bootstrap Prompt for Any AI Agent
+
+Share this block verbatim when starting a new session on any AI platform:
+
+```text
+You are working on NERO AI (https://github.com/Mohamed-DN/nero-ai), currently at v0.8.0.
+Read these 5 files before making any plan or edit:
+1. HANDOVER.md (live topology, verified state, solved pitfalls, P0-P3 backlog)
+2. AGENTS.md (4-Stack operating rules: GStack + PStack + MStack + AStack + anti-slop)
+3. CONTEXT.md (shared ubiquitous domain glossary)
+4. DESIGN.md ("NERO Instrument" permanent visual system for all UI/web work)
+5. wiki/audits/honest-4-axis-evaluation.md (separate uninflated scores & open gaps)
+
+Hard non-negotiable rules:
+- 100% pure-Rust core (12 crates, clippy -D warnings, unwrap_used = "deny").
+- PostgreSQL 19.0 (pgvector/pgvector:pg19) + Valkey 9 ONLY. Zero Redis servers or crates.
+- Full support for uncensored, abliterated, and unbound models (Muse Unbound, Qwen4 Uncensored). Never add model-censorship bans; safety lives deterministically outside the LLM (OPA v1, Lifecycle Hooks, MCP SHA-256 pinning, PG19 FORCE RLS, Anti-SSRF).
+- Preserve Ghost (secret_readonly: reads memory, zero writes/traces/cache) and Blackbox (detached: zero reads, zero writes/traces/cache) memory isolation invariants.
+- Keep all repository code/docs in English; keep Mission Control (/) and public site (/site) bilingual EN | IT following DESIGN.md.
+- Keep *.darknero.com strictly local loopback (127.0.0.1, auto_https off).
+- Zero OPSEC leaks (no private corporate identifiers, passwords, or SSH keys).
+- Zero AI slop: every claim backed by file/number/command; state unproven items plainly; close existing gaps before adding features; update wiki/log.md after shipping.
+```
+
+---
+
+## 2. What NERO AI v0.8.0 Actually Is Today (Verified vs Unproven)
+
+### Proven & Verified Live (2026-12-29)
+- **Workspace:** 12 Rust crates, 6 release binaries (`nero-apid`, `nero-tool-gatewayd`, `nero-gpu-managerd`, `nero-model-routerd`, `nero`, `nero-rust-arena`), **52 Rust tests**, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo-deny` (0 advisories, 0 `redis` crates), **4 Python/schema/OPSEC tests**, **16 OPA v1.23.3 tests**.
+- **Database & Hot State:**
+  - **PostgreSQL 19.0** (`docker.io/pgvector/pgvector:pg19`, `pgvector 1.0.0`, `pgcrypto 1.4`): migrations `000..006` applied; live `FORCE RLS` exploit test (`SET LOCAL app.bypass_rls = 'true'` as `nero_runtime`) returns **0 leaked rows**.
+  - **Valkey 9.1** (`docker.io/valkey/valkey:9.1-alpine`): `HEXPIRE` per-field TTL grants, instant `HDEL` revocations, Streams (`nero:events`).
+- **Local RTX 5070 Ti 16 GB Blackwell (`sm_120`) Inference (`Basalt v0.12.0` + `Ollama v0.40.26` failover):**
+  - `Muse-Glimmer-1.5-30B-Unbound` (`coder`, `STQ 2.50bpw + kv=fp8 + DFlash-2`): **261.87 avg / 324.7 peak tok/s**, **3/3 compile, 3/3 tests, 3/3 anti-cheat clean**, **14,397 MiB VRAM**, score **0.777**.
+  - `Qwen4-35B-A3B-Uncensored` (`general`, `STQ 3.00bpw MoE + kv=int8`): **441.77 avg / 496.2 peak (648.8 burst) tok/s**, **97.8% expert hit**, **15,275 MiB VRAM**, score **0.370** (penalized by `inspect_rust_diff()` for inserting `#[allow]`/`.unwrap()` during Clippy repair turns).
+  - `qwen2.5-coder:14b` (Ollama fallback, `Q4_K_M`, 1.14 GB RAM spill): **6.89 tok/s**, **2/3 tests**, **15,674 MiB VRAM**, score **0.528**.
+  - Raw JSON: [evaluations/rust/results/rtx-5070-ti-phase0-live.json](evaluations/rust/results/rtx-5070-ti-phase0-live.json).
+- **Native Rust ReAct Harness (`crates/nero-harness`):**
+  - Multi-turn OpenAI tool-calling loop ([agent_loop.rs](crates/nero-harness/src/agent_loop.rs)) + **11 real built-in tools** ([tools.rs](crates/nero-harness/src/tools.rs)): `web_search` (live self-hosted **SearXNG**, 27 results verified + Wikipedia HTTPS fallback), `web_fetch` (`reqwest` `rustls-tls` + hard Anti-SSRF guard), `memory_search`, `memory_write`, `skills_list`, `skills_load`, `mcp_list_tools`, `mcp_call`, `sql_inspect`, `workspace_list`, `workspace_read`.
+  - **Live proof on RTX 5070 Ti:** Basalt `Qwen4 35B-A3B` autonomously invoked `web_search` (`1415 ms` on SearXNG) and answered with live PostgreSQL 19 release facts.
+  - **Built-in MCP JSON-RPC 2.0 Server (`POST /mcp`):** serves `initialize`, `tools/list`, `tools/call` with **7 SHA-256 pinned descriptors** verified against `ToolGateway`.
+  - **Disk-Backed Skill Catalog ([skills_loader.rs](crates/nero-harness/src/skills_loader.rs)):** loads 4 schema-validated skills from `skills/examples/` (`postgres-health-check`, `rust-debugger`, `web-research-verified`, `zero-trust-security-audit`).
+  - **9 Lifecycle Hooks ([hooks.rs](crates/nero-harness/src/hooks.rs)):** `BuiltinMemoryIsolationGuard` (priority 1), `BuiltinSqlReadOnlyGuard`, `BuiltinDenyToolPrefix (governance.*)`, `BuiltinSecretRedactor`, `BuiltinGoalCompletionGate` (`block_stop`).
+- **Private Memory Isolation (`MemoryMode` — proven live on RTX 5070 Ti):**
+  - **Ghost (`secret_readonly`):** reads 10D memory (`cites=4`, `X-NERO-Memory-Read: true`), writes **0** episodes / **0** Phoenix OTLP spans / **0** router cache / **0** `localStorage` (`X-NERO-Memory-Persisted: false`, `Cache-Control: no-store`), blocks `memory_write`.
+  - **Blackbox (`detached`):** reads **0** memory (`cites=0`, `X-NERO-Memory-Read: false`), writes **0** episodes / **0** OTLP spans / **0** cache, blocks ALL `memory_*` tools.
+- **Observability, Vector & Voice:**
+  - **VictoriaMetrics** (`:8428`), **Grafana 13.0.2 OSS** (`:3000`, auto-provisioned PG19 + VM dashboard), **Arize Phoenix v23.4.0** (`:6006`, pure-Rust Protobuf OTLP spans), **Qdrant Rust** (`:6333`, `7/7` live `bge-m3` 1024-dim vectors synced).
+  - **NERO Voice** (`services/nero-voice/`, `:8093`, CPU, 0 MiB VRAM): `Qwen3-TTS-12Hz-0.6B-CustomVoice` + `Faster Whisper small` (`int8` + `soundfile` decoder). Live Italian roundtrip verified (99.2% confidence).
+- **Local-Only `*.darknero.com` Reverse Proxy (`nero-proxy`):**
+  - `caddy:2-alpine` (`auto_https off`) bound strictly to `127.0.0.1:8080` ([Caddyfile](infrastructure/local-domains/Caddyfile)); all 9 routed backends returned `HTTP 200`. Windows `hosts` installer at [setup-darknero-hosts.ps1](infrastructure/local-domains/setup-darknero-hosts.ps1).
+
+### Honest Gaps (NOT Proven / Still Open)
+1. **No SQLx write-through yet in `nero-apid`:** PostgreSQL 19.0 runs live with all schemas/migrations/RLS verified, but `nero-apid` still keeps runtime missions, `/goal` runs, and memory items in RAM (restarts reset runtime state).
+2. **No headless browser container (Playwright):** Harness web access currently covers `web_search` (SearXNG) and static/SSR `web_fetch`; JS-heavy interactive browsing requires an external Playwright MCP sidecar.
+3. **Proxmox VE API v2 untested on live host:** `crates/nero-sentinel/src/proxmox.rs` passes unit tests on fixtures, not yet connected to a live `NERO_PVE_URL` / `NERO_PVE_TOKEN`.
+4. **`wasmtime` WASI runbook runner is spec-only (ADR-0025):** SHA-256 verification exists, runtime embedding does not.
+5. **Single-file Rust Arena only:** Benchmarks 3 single-file tasks; multi-file repository PR evaluation is pending.
+6. **Windows Podman bridge friction:** Windows host Basalt (`:8088`) and Ollama (`:11434`) currently reach rootless Podman WSL2 via SSH loopback tunnels + `socat` (`nero-basalt-bridge`, `nero-ollama-bridge`).
+7. **Legacy ADRs (`0001–0020`):** Still reference earlier Python/Temporal/PG18 plans; need superseding notes pointing to the pure-Rust PG19 architecture.
+
+---
+
+## 3. Live Workstation Topology & Local `*.darknero.com` Map
+
+All containers run on Podman network `nero-net` bound exclusively to `127.0.0.1`.
+
+| Service / Container | Local `*.darknero.com` URL | Loopback URL | Notes |
+|---|---|---|---|
+| Public Site & Wiki (`EN \| IT`) | `http://darknero.com:8080/` | `http://127.0.0.1:8000/site` | Warm Mineral Paper default (`DESIGN.md`) |
+| Mission Control (`EN \| IT`) | `http://app.darknero.com:8080/` | `http://127.0.0.1:8000/` | Standard + Ghost + Blackbox + Live Tool Runner |
+| Control Plane API & MCP `/mcp` | `http://api.darknero.com:8080/` | `http://127.0.0.1:8000/mcp` | `nero-apid` (`localhost/nero-os:0.8.0`) |
+| Grafana 13 OSS | `http://grafana.darknero.com:8080/` | `http://127.0.0.1:3000/` | Auto-provisioned PG19 + VictoriaMetrics |
+| VictoriaMetrics TSDB | `http://metrics.darknero.com:8080/vmui` | `http://127.0.0.1:8428/vmui` | 5s scrape, 90d retention |
+| Arize Phoenix OTLP | `http://traces.darknero.com:8080/` | `http://127.0.0.1:6006/` | `PHOENIX_ENABLE_AUTH=false` (loopback) |
+| Qdrant Vector DB (Rust) | `http://vector.darknero.com:8080/dashboard` | `http://127.0.0.1:6333/dashboard` | Collection `nero_memory_v6` (`1024-dim` Cosine) |
+| SearXNG Private Search | `http://search.darknero.com:8080/` | `http://127.0.0.1:8888/` | JSON + HTML enabled (`settings.yml`) |
+| Basalt v0.12.0 (RTX 5070 Ti) | `http://llm.darknero.com:8080/` | `http://127.0.0.1:8088/` | Native Windows process + `nero-basalt-bridge` |
+| NERO Voice (CPU) | `http://voice.darknero.com:8080/` | `http://127.0.0.1:8093/` | `services/nero-voice` (`Qwen3-TTS` + `Faster Whisper`) |
+| PostgreSQL 19.0 + pgvector | *(internal)* | `127.0.0.1:5432` | `nero-postgres` (`pgvector/pgvector:pg19`) |
+| Valkey 9.1 | *(internal)* | `127.0.0.1:6379` | `nero-valkey` (Zero Redis) |
+| OPA v1.23.3 | *(internal)* | `127.0.0.1:8181` | `nero-opa` (`policies/tools.rego`) |
+| Model Router / GPU / Gateway | *(internal)* | `:8090` / `:8091` / `:8092` | `localhost/nero-os:0.8.0` |
+
+Enable local `*.darknero.com` hostnames once in an Administrator PowerShell:
+```powershell
+powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-darknero-hosts.ps1
+```
+
+---
+
+## 4. Key Files & Crate Map
+
+| Path | Responsibility |
+|---|---|
+| `crates/nero-contracts/src/lib.rs` | Wire types: `MemoryMode`, `RiskClass`, `AutonomyLevel`, `GpuTelemetry`, `PersistentGrant`, `McpToolPin`, `RustArenaScorecard` |
+| `crates/nero-harness/src/{lib,tools,agent_loop,hooks,mcp_bridge,skills_loader,goal_loop}.rs` | Native Rust ReAct loop, 11 real tools, 9 hooks, MCP JSON-RPC 2.0, disk skills, non-stop `/goal` Stop Gate |
+| `crates/nero-control-plane/src/{lib,observability}.rs` | Axum 0.8 server, REST + `/mcp` + `/metrics`, Ghost/Blackbox headers, OTLP Protobuf encoder, Qdrant mirror |
+| `crates/nero-control-plane/src/static/index.html` | Bilingual `EN \| IT` Mission Control UI (`DESIGN.md`) |
+| `site/index.html` | Bilingual `EN \| IT` public product, benchmark & wiki site (`DESIGN.md`) |
+| `crates/nero-model-router/src/lib.rs` | Circuit-breaker OpenAI router (`Basalt STQ` → `Ollama`), `tools` forwarding, `no_cache` bypass |
+| `crates/nero-tool-gateway/src/{lib,egress,opa,valkey,camel}.rs` | Zero-Trust PDP, OPA v1 HTTP client, Valkey 9 `HEXPIRE`, Anti-SSRF, CaMeL, hash-chained audit |
+| `crates/nero-sentinel/src/` | DBA engine: Holt/MAD/CUSUM forecast, Watcher, AST SQL Guard, HypoPG, RALPH, A–Z Fleet, Proxmox client |
+| `crates/nero-memory/src/` | 10D bi-temporal memory, HippoRAG 2 PPR, Observation Masking, Temporal Claim-Check |
+| `database/migrations/000..006_*.sql` | PostgreSQL 19.0 schemas, `pgvector` `halfvec(1024)`, `FORCE RLS`, audit chain trigger |
+| `infrastructure/local-domains/{Caddyfile,setup-darknero-hosts.ps1}` | Loopback-only `*.darknero.com` reverse proxy + Windows hosts setup |
+| `infrastructure/searxng/settings.yml` | Self-hosted SearXNG JSON + HTML config |
+| `skills/examples/*/skill.yaml` | 4 schema-validated disk skills loaded by `SkillCatalog` |
+| `wiki/` | Karpathy LLM Wiki (`SCHEMA.md`, `index.md`, `log.md`, `concepts/*`, `audits/honest-4-axis-evaluation.md`) |
+
+---
+
+## 5. Hard-Won Pitfalls Already Solved (Do Not Re-Hit These!)
+
+1. **Workspace Clippy lint:** `unwrap_used = "deny"` in root `Cargo.toml`. Never write `.unwrap()` in any crate; use `.unwrap_or_else(...)`, `?`, or `.expect(...)` in tests only.
+2. **Rust toolchain on Windows workstation:** `cargo` is not installed natively on Windows; compile and test inside `docker.io/library/rust:1-slim-trixie` using **`bash -c`** (NOT `bash -lc`, which resets `PATH` and hides `/usr/local/cargo/bin`):
+   ```powershell
+   podman run --rm --network=host -v "${PWD}:/src" -v nero_cargo_cache:/usr/local/cargo/registry -w /src -e CARGO_HTTP_MULTIPLEXING=false docker.io/library/rust:1-slim-trixie bash -c "rustup component add rustfmt clippy >/dev/null 2>&1 && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
+   ```
+3. **Basalt v0.12.0 on 16 GB RTX 5070 Ti:** `Muse 30B Unbound` requires `kv=fp8` (`--kv-cache-type fp8`) to stay at `14.4 GiB` without OOM; `Basalt` enforces strict `Host` DNS-rebinding checks, so Caddy MUST send `header_up Host host.containers.internal:8081` when proxying `llm.darknero.com`.
+4. **Windows Podman → Host Bridges:** `nero-basalt-bridge` (`:8081`) and `nero-ollama-bridge` (`:11435`) run with `--network host`, so containers on `nero-net` reach them via `http://host.containers.internal:8081/v1` and `http://host.containers.internal:11435/v1` (NOT by container name).
+5. **Rootless Podman port binding:** Binding host port `80` fails in rootless Podman (`ip_unprivileged_port_start=1024`). `nero-proxy` binds `127.0.0.1:8080:80` by default and matches both `host` and `host:8080`.
+6. **Arize Phoenix v23.4.0 OTLP:** Rejects JSON with HTTP `415` — requires `Content-Type: application/x-protobuf` (handled by zero-dependency wire encoder in `observability.rs`) and `PHOENIX_ENABLE_AUTH=false` for loopback dev.
+7. **Faster Whisper + Python 3.14 / PyAV 19:** Decode WAV via `soundfile` to 16 kHz mono float32 numpy array (already patched in `services/nero-voice/server.py`) to avoid PyAV 19 `metadata_errors` crash.
+8. **Qdrant `bge-m3` VRAM contention:** After `POST /api/v1/observability/vector/sync` uses Ollama `bge-m3`, run `ollama stop bge-m3:latest` so all 16 GB VRAM remain free for Basalt.
+9. **`MemoryMode::SecretReadOnly` serde name:** Explicitly pinned with `#[serde(rename = "secret_readonly", alias = "secret_read_only")]` so UI, hooks, CI, and Rust stay aligned.
+10. **`cargo-deny` + `rustls-tls`:** `CDLA-Permissive-2.0` is allowlisted in `deny.toml` for `webpki-roots`. `redis` crate remains hard-banned.
+11. **Skill YAML schema:** `spec.permissions.network.egress` only accepts `none | allowlist | sandbox-internet` (`skills/schema/skill.schema.json`), checked by `uv run pytest -v`.
+
+---
+
+## 6. Prioritized Next-Work Backlog (P0 → P3)
+
+Close existing gaps before adding speculative features (`PStack` discipline):
+
+1. **`P0` — Real PostgreSQL 19.0 Persistence (`sqlx` write-through in `nero-apid`):**
+   - Wire `memory.items`, `tasks.goals`, `security.grants`, and `security.audit_events` from `nero-apid` to `NERO_DATABASE_URL` with `SET LOCAL app.allowed_scopes` inside transactions.
+   - **Invariant:** `MemoryMode::SecretReadOnly` (Ghost) and `MemoryMode::Detached` (Blackbox) MUST still execute zero SQL `INSERT`/`UPDATE` statements — verify with a live PG19 integration test!
+2. **`P1` — Live Proxmox VE Integration:**
+   - Configure read-only `NERO_PVE_URL` + `NERO_PVE_TOKEN` (never committed to Git!) and verify real node/VM telemetry in `nero-sentinel`.
+3. **`P1` — Optional Playwright MCP Sidecar:**
+   - Expose headless browser navigation/click/extract as an external MCP JSON-RPC 2.0 server registered in `NERO_MCP_SERVERS` and SHA-256 pinned in `ToolGateway` so `nero-apid` stays lean.
+4. **`P2` — Multi-File Rust Arena Benchmark:**
+   - Expand `evaluations/rust/nero-rust-arena/` from 3 single-file tasks to 5 multi-file workspace PR tasks and publish new live RTX 5070 Ti JSON scorecards.
+5. **`P2` — Prune/Supersede Legacy ADRs (`0001–0020`):**
+   - Mark superseded Python/PG18 decisions clearly with links to ADRs `0021–0027` and `wiki/`.
+6. **`P3` — One-Click Windows Launcher & WASI Runner:**
+   - Single PowerShell entrypoint bringing up Basalt, SSH bridges, Podman stack, and NERO Voice with clean shutdown; embed `wasmtime` WASI Preview 2 runbook executor (ADR-0025).
+
+---
+
+## 7. Mandatory Pre-Commit & Release Verification Checklist
+
+Before committing or cutting a tag (`vX.Y.Z`):
+```bash
+# 1. Rust formatting, strict Clippy, all 52+ workspace tests (inside rust:1-slim-trixie or local Rust 1.85+)
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+
+# 2. Python SDK, JSON/YAML schemas, Markdown relative links, OPSEC check
+uv run ruff check adapters tests services/nero-voice
+uv run pytest -v
+
+# 3. Rebuild rootless OCI image & verify live health
+podman build --network=host -t localhost/nero-os:0.8.0 -f Containerfile .
+
+# 4. After pushing main & tag: verify 6/6 CI jobs + Release artifacts
+gh run list --limit 4
+```
+
+Remember: update `wiki/log.md` and `wiki/audits/honest-4-axis-evaluation.md` whenever real capabilities or scores change.

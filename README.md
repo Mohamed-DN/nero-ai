@@ -99,6 +99,7 @@ uv run ruff check adapters tests services/nero-voice && uv run pytest -v
 
 ## Navigation
 
+- **Handover (Start Here for Any AI / Engineer):** [HANDOVER.md](HANDOVER.md)
 - **Standards:** [DESIGN.md](DESIGN.md) · [CONTEXT.md](CONTEXT.md) · [AGENTS.md](AGENTS.md)
 - **LLM Wiki:** [wiki/index.md](wiki/index.md) · [wiki/log.md](wiki/log.md) · [Honest 4-Axis Evaluation](wiki/audits/honest-4-axis-evaluation.md)
 - **Benchmarks & ADRs:** [RTX 5070 Ti Report](docs/benchmarks/rtx-5070-ti-phase0-report.md) · [ADR Index (0001–0027)](docs/adr/README.md) · [Emergency Kill Switch Runbook](docs/runbooks/emergency-kill-switch.md)

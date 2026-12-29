@@ -22,3 +22,7 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
 - Added end-to-end `MemoryMode` enforcement: **Ghost** (`secret_readonly`: reads 10D memory, zero writes/traces/cache/localStorage, blocks `memory_write`) and **Blackbox** (`detached`: zero reads, zero writes/traces/cache, blocks all `memory_*`).
 - Deployed `nero-searxng` (:8888) and rootless loopback-only `nero-proxy` (`caddy:2-alpine` on `127.0.0.1:8080`, `auto_https off`) routing all 10 `*.darknero.com` local domains + `setup-darknero-hosts.ps1`.
 - Fixed all 5 browser QA defects from v0.7.0 (`GpuTelemetry` field names, Sentinel `f.items` fleet list, `setAutonomy` payload, `/site` `#install` overflow, pill wrapping & full Italian i18n).
+
+## [2026-12-29] handover | Added Universal AI & Operator Handover (`HANDOVER.md`)
+- Created `HANDOVER.md` with copy-paste AI bootstrap prompt, live `v0.8.0` topology (`*.darknero.com:8080`), 11 solved pitfalls, verified vs unproven split, and P0–P3 backlog.
+- Cross-linked from `README.md`, `AGENTS.md`, and `wiki/index.md`.

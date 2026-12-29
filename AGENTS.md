@@ -1,6 +1,6 @@
 # NERO AI — Engineering & Agent Operating Contract (`AGENTS.md`)
 
-Every coding agent and human contributor working in this repository follows four combined workflows plus strict anti-slop and design rules.
+Every coding agent and human contributor working in this repository follows four combined workflows plus strict anti-slop and design rules. For current live status, workstation topology, solved pitfalls, and the prioritized backlog, start with [HANDOVER.md](HANDOVER.md).
 
 ## 1. The Four Stacks
 

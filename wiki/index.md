@@ -2,9 +2,10 @@
 
 Content catalog of compiled knowledge pages. Read this file first before querying individual pages.
 
-## Audits & Honest Evaluations
+## Handover & Audits
 
-- [Honest 4-Axis Evaluation (v0.7.0)](audits/honest-4-axis-evaluation.md) — Separate, uninflated assessment of Idea, Specification, Implementation, and Product with exact gaps and evidence. *(updated 2026-12-29, 6 sources)*
+- [Universal AI & Operator Handover (v0.8.0)](../HANDOVER.md) — Copy-paste bootstrap prompt for any AI, live topology (`*.darknero.com`), solved pitfalls, and P0–P3 backlog. *(updated 2026-12-29)*
+- [Honest 4-Axis Evaluation (v0.8.0)](audits/honest-4-axis-evaluation.md) — Separate, uninflated assessment of Idea, Specification, Implementation, and Product with exact gaps and evidence. *(updated 2026-12-29, 6 sources)*
 
 ## Architecture & Engineering Concepts
 
