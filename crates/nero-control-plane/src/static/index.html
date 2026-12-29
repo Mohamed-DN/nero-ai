@@ -319,6 +319,36 @@
     #view-harness .panel {margin:0 auto 18px;overflow-wrap:anywhere}
     #view-harness .row {flex-wrap:wrap}
     #view-harness .code-out {white-space:pre-wrap;overflow-wrap:anywhere}
+    #goalForm {display:grid;gap:14px}
+    #goalForm textarea {display:block;width:100%;margin-top:5px;resize:vertical;font:15px/1.5 var(--font-body);color:var(--ink);background:var(--canvas);border:1px solid var(--hairline-strong);padding:12px;border-radius:10px}
+    #goalForm label {font-size:13px;color:var(--muted)}
+    #goalForm .form-inline {align-items:center;margin:0}
+    #goalForm :is(select,input) {width:auto;min-width:0;margin:0 6px}
+    #goalForm input[type=number] {width:70px}
+    #goalForm input[type=checkbox] {accent-color:var(--vermilion)}
+    .goal-entry {border-top:1px solid var(--hairline);padding:16px 0;color:var(--ink)}
+    .goal-entry summary {cursor:pointer;font-size:15px;font-weight:600}
+    .goal-entry summary span {font-weight:400;margin-left:10px}
+    .goal-entry progress {width:100%;height:6px;accent-color:var(--vermilion)}
+    .goal-entry progress::-webkit-progress-bar {background:var(--surface-raised);border-radius:8px}
+    .goal-entry progress::-webkit-progress-value {background:var(--vermilion);border-radius:8px}
+    .goal-entry input {accent-color:var(--vermilion)}
+    .goal-entry label {cursor:pointer}
+    .goal-entry summary {scroll-margin-top:85px}
+    #goalObjInput {scroll-margin-top:150px}
+    #goalRunsList {overflow-wrap:anywhere}
+    @media(min-width:1150px) {
+      #goalPanel:not([hidden]) {display:grid;grid-template-columns:1fr 1fr;gap:12px 30px}
+      #goalPanel>.panel-head {grid-column:1;grid-row:1;margin:0}
+      #goalForm {grid-column:1;grid-row:2;align-self:start}
+      #goalActivity {grid-column:2;grid-row:1/3;min-width:0;padding-left:24px;border-left:1px solid var(--hairline)}
+      #goalActivity .panel-head {margin:0;border-bottom:0}
+      #goalNotice:empty {display:none}
+    }
+    .goal-entry ol {border-left:1px solid var(--hairline-strong);padding-left:26px}
+    .goal-entry li {margin:8px 0;white-space:pre-wrap}
+    .goal-entry .form-inline {align-items:center}
+    #goalNotice {color:var(--warn)}
     .rail:has(~main #view-vault.active) #recents,.rail:has(~main #view-vault.active) .rail-section-label:has(+ #recents) {display:none}
     .nav-count:empty {display:none}
     #chatLog .msg {flex-shrink:0}
@@ -686,21 +716,38 @@
           </div>
 
           <div class="grid-even">
-            <div class="panel">
+            <div class="panel" id="goalPanel">
               <div class="panel-head">
                 <h2 data-i18n="goals"></h2>
-                <span class="pill ok" id="hooksBadge">0 hooks</span>
+                <span class="pill" id="hooksBadge">—</span>
               </div>
-              <div class="form-inline">
-                <input id="goalObjInput" placeholder="Objective (Stop Gate blocks early exit until criteria pass)..." data-i18n-ph="ph_goal" />
-                <select id="goalModeSelect" style="width:140px;">
+              <form id="goalForm">
+                <label><span data-i18n="goal"></span><textarea rows="3" id="goalObjInput" data-i18n-ph="ph_goal" required></textarea></label>
+                <label><span data-i18n="checks"></span><textarea rows="2" id="goalChecks" data-i18n-ph="checksHint"></textarea></label>
+                <div class="form-inline">
+                <label><span data-i18n="model"></span><select id="goalModel"></select></label>
+                <label><span data-i18n="memory"></span><select id="goalModeSelect">
                   <option value="standard">Standard</option>
                   <option value="secret_readonly">Ghost RO</option>
                   <option value="detached">Blackbox</option>
-                </select>
-                <button class="primary" onclick="startGoalRun()" data-i18n="btn_start_goal">Start /goal</button>
+                </select></label>
+                <label><span data-i18n="limit"></span><input id="goalLimit" type="number" min="1" max="100" value="6" required></label>
+                <label><input id="goalTools" type="checkbox" checked><span data-i18n="enableTools"></span></label>
+                </div>
+                <div class="form-inline">
+                  <button class="primary" data-i18n="goal"></button>
+                  <button type="button" onclick="switchView('console')" data-i18n="backChat"></button>
+                  <span class="muted" data-i18n="manualGoal"></span>
+                </div>
+              </form>
+              <div id="goalActivity">
+              <p role="status" id="goalNotice"></p>
+              <div class="panel-head">
+                <h2 data-i18n="activity"></h2>
+                <button onclick="loadGoals()" data-i18n="btn_refresh"></button>
               </div>
-              <div id="goalRunsList" class="muted">No active /goal runs yet.</div>
+              <div id="goalRunsList" class="muted">—</div>
+              </div>
             </div>
 
             <div class="panel">
@@ -1001,6 +1048,13 @@
 
     const el = id => document.getElementById(id);
     Object.assign(I18N.en, {
+      model:'Model',memory:'Memory',limit:'Step limit',enableTools:'Enable tools',backChat:'Back to chat',
+      checks:'Acceptance criteria',checksHint:'One check per line. Leave empty for the default check.',
+      activity:'Activity',manualGoal:'Advance one step at a time. Goals are separate from chats.',
+      goalFailure:'Request unconfirmed. Refresh the list before retrying.',advance:'Run one step',
+      running:'Running',completed:'Completed',stopped_by_operator:'Stopped',budget_exhausted:'Limit reached',failedRun:'Failed',
+      stepLog:'Steps',review:'Mark only criteria you have checked. Selected items are signed off when you run a step.',
+      confirmReview:'Confirm the selected criteria as operator and run another step?',stopGoal:'Stop this goal?',
       disconnect:'Disconnect stream. The server may continue working.',stopped:'Disconnected · Check the session before retrying',
       goals:'Goals',sessions:'Sessions',inventory:'Skills & MCP',lookup:'Search chats and commands',
       kpi_gpu:'GPU',kpi_speed:'Decoding',kpi_mem:'Memory',kpi_audit:'Audit',
@@ -1017,6 +1071,13 @@
       offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
     });
     Object.assign(I18N.it, {
+      model:'Modello',memory:'Memoria',limit:'Limite passi',enableTools:'Abilita strumenti',backChat:'Torna alla chat',
+      checks:'Criteri di verifica',checksHint:'Un controllo per riga. Lascia vuoto per il controllo predefinito.',
+      activity:'Attività',manualGoal:'Avanza un passo alla volta. Gli obiettivi sono separati dalle chat.',
+      goalFailure:'Richiesta non confermata. Aggiorna la lista prima di riprovare.',advance:'Esegui un passo',
+      running:'In corso',completed:'Completato',stopped_by_operator:'Fermato',budget_exhausted:'Limite raggiunto',failedRun:'Fallito',
+      stepLog:'Passi',review:'Seleziona solo i criteri che hai verificato. Li approverai quando esegui il passo.',
+      confirmReview:'Confermi come operatore i criteri selezionati e vuoi eseguire un altro passo?',stopGoal:'Fermare questo obiettivo?',
       disconnect:'Interrompi la ricezione. Il server può continuare a lavorare.',stopped:'Ricezione interrotta · Verifica la sessione prima di riprovare',
       goals:'Obiettivi',sessions:'Sessioni',inventory:'Skill e MCP',lookup:'Cerca chat e comandi',
       kpi_gpu:'GPU',kpi_speed:'Generazione',kpi_mem:'Memoria',kpi_audit:'Audit',
@@ -1055,6 +1116,7 @@
       renderRecents();
     }
     function selectPanel(id) {
+      if (id==='goalObjInput' && el('view-harness').classList.contains('active')) loadGoals();
       for (const button of el('harnessTabs').children) {
         const selected=button.dataset.panel===id;
         button.setAttribute('aria-pressed',String(selected));
@@ -1065,8 +1127,13 @@
     for (const button of el('harnessTabs').children) button.onclick=()=>selectPanel(button.dataset.panel);
     selectPanel('goalObjInput');
     function jump(id) {
-      switchView('harness');
+      if (id==='goalObjInput' && !el(id).value) {
+        el(id).value=el('chatInput').value;
+        el('goalModel').value=el('chatProfile').value;
+        el('goalTools').checked=el('chatToolsToggle').checked;
+      }
       selectPanel(id);
+      switchView('harness');
       el(id).scrollIntoView({block:'center'});
       el(id).focus();
     }
@@ -1191,6 +1258,7 @@
       syncLabels();
       window.scrollTo(0,0);
       if (name==='dashboard') refreshAll();
+      if (name==='harness' && !el('goalObjInput').closest('.panel').hidden) loadGoals();
       if (name==='sentinel') loadFleet().catch(()=>el('fleetList').textContent=t('failed'));
       if (name==='observability') refreshObservability();
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -1413,7 +1481,7 @@
         disconnected=false;
         el('safety').hidden=!killSwitchEnabled;
         syncLabels();
-        await Promise.allSettled([refreshObservability(), loadGoals(), loadSchedules()]);
+        await Promise.allSettled([refreshObservability(), loadSchedules()]);
       } catch (e) {
         disconnected=true;
         if (!syncTime) {
@@ -1719,51 +1787,110 @@
       await refreshAll();
     }
 
-    async function loadGoals() {
-      const res = await fetch('/api/v1/harness/goals');
-      const runs = await res.json();
-      const box = document.getElementById('goalRunsList');
-      if (!runs.length) { box.textContent = t('noGoals'); return; }
-      box.innerHTML = runs.slice(0, 6).map(r => {
-        const last = r.checkpoints && r.checkpoints.length ? r.checkpoints[r.checkpoints.length - 1] : null;
-        return `<div class="row">
-          <div>
-            <strong>${esc(r.objective)}</strong>
-            <div class="muted mono">${esc(r.profile)} · ${esc(r.memory_mode || 'standard')} · ${esc(r.status)} · iter ${r.current_iteration}/${r.max_iterations}${last ? ' · StopHook: ' + esc(last.stop_hook_verdict) : ''}</div>
-          </div>
-          <div style="display:flex;gap:6px;">
-            <button class="primary" onclick="stepGoalRun('${esc(r.id)}')">Step</button>
-            <button class="danger" onclick="stopGoalRun('${esc(r.id)}')">Stop</button>
-          </div>
-        </div>`;
-      }).join('');
+    const goalsUrl='/api/v1/harness/goals';
+    let goalVersion=0, goalBusy=false;
+    el('goalModel').replaceChildren(...Array.from(el('chatProfile').options, option=>option.cloneNode(true)));
+
+    function goalRow(run, expanded) {
+      const row=document.createElement('details');
+      row.className='goal-entry';
+      row.dataset.id=run.id;
+      row.open=expanded;
+      const active=run.status==='running';
+      const criteria=run.criteria||[];
+      const verified=criteria.filter(c=>c.satisfied).length;
+      const status=t(run.status==='failed'?'failedRun':run.status);
+      row.innerHTML=`
+        <summary>${esc(run.objective)}<span class="pill">${esc(status)}</span></summary>
+        <p class="mono muted">${esc(run.profile)} · ${esc(run.memory_mode)} · ${t('stepLog')} ${Number(run.current_iteration)}/${Number(run.max_iterations)}</p>
+        <progress value="${verified}" max="${criteria.length||1}" aria-label="${t('checks')}"></progress>
+        <strong>${t('checks')} · ${verified}/${criteria.length}</strong>
+        ${active ? '<p class="muted">'+t('review')+'</p>' : ''}
+        ${criteria.map(c=>`<p><label><input type="checkbox" style="width:auto" value="${esc(c.id)}" ${c.satisfied?'checked disabled':active?'':'disabled'}> ${esc(c.description)}</label>
+          <span class="muted">${esc(c.verified_by)} ${esc(c.evidence)}</span></p>`).join('')}
+        <ol>${(run.checkpoints||[]).map(c=>`<li>${esc(c.summary)}<br><span class="mono muted">${esc(c.model_profile)} · ${esc(c.stop_hook_verdict)}</span></li>`).join('')}</ol>
+        ${run.final_summary ? '<p>'+esc(run.final_summary)+'</p>' : ''}`;
+      if (active) {
+        const actions=document.createElement('div');
+        actions.className='form-inline';
+        actions.innerHTML=`<button class="primary">${t('advance')}</button><button class="danger">Stop</button>`;
+        actions.firstElementChild.onclick=()=>{
+          const ids=Array.from(row.querySelectorAll('input:enabled:checked'),input=>input.value);
+          if (ids.length && !confirm(t('confirmReview'))) return;
+          changeGoal(run.id,'step',{satisfied_criterion_ids:ids,operator_signoff:ids.length>0});
+        };
+        actions.lastElementChild.onclick=()=>{
+          if (confirm(t('stopGoal'))) changeGoal(run.id,'stop',{});
+        };
+        row.append(actions);
+      }
+      return row;
     }
 
-    async function startGoalRun() {
-      const inp = document.getElementById('goalObjInput');
-      const objective = inp.value.trim();
-      if (!objective) return;
-      const memory_mode = document.getElementById('goalModeSelect').value;
-      await fetch('/api/v1/harness/goals', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ objective, profile: 'auto', memory_mode, enable_tools: true, max_iterations: 6, acceptance_criteria: ['verified_implementation', 'tests_passing'] })
+    async function loadGoals(focusId) {
+      if (goalBusy) return;
+      const version=++goalVersion;
+      const box=el('goalRunsList');
+      try {
+        const response=await fetch(goalsUrl);
+        if (!response.ok) throw Error();
+        const runs=await response.json();
+        if (version!==goalVersion) return;
+        const open=new Set(Array.from(box.querySelectorAll('details[open]'),node=>node.dataset.id));
+        const rows=runs.map(run=>goalRow(run,open.has(run.id)||run.id===focusId));
+        box.replaceChildren(...rows);
+        if (!rows.length) box.textContent=t('noGoals');
+        el('goalNotice').textContent='';
+        if (focusId && el('view-harness').classList.contains('active'))
+          rows.find(row=>row.dataset.id===focusId)?.scrollIntoView({block:'nearest'});
+      } catch {
+        if (version===goalVersion) box.textContent=t('failed');
+      }
+    }
+
+    async function changeGoal(id, action, body) {
+      if (goalBusy) return;
+      goalBusy=true;
+      goalVersion++;
+      const controls=document.querySelectorAll('#goalForm :is(input,textarea,select,button.primary),#goalRunsList button,#goalRunsList input:enabled');
+      controls.forEach(node=>node.disabled=true);
+      el('goalNotice').textContent='…';
+      let result;
+      try {
+        const response=await fetch(goalsUrl+(id?'/'+encodeURIComponent(id)+'/'+action:''), {
+          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+        });
+        if (!response.ok) throw Error();
+        const run=await response.json();
+        if (!run.id || (id && run.id!==id)) throw Error();
+        result=run;
+        if (!id) el('goalForm').reset();
+        if (id) {
+          const previous=Array.from(el('goalRunsList').children).find(row=>row.dataset.id===id);
+          previous?.replaceWith(goalRow(run,true));
+        }
+      } catch {
+        el('goalNotice').textContent=t('goalFailure');
+      } finally {
+        controls.forEach(node=>node.disabled=false);
+        goalBusy=false;
+      }
+      if (result) {
+        el('goalNotice').textContent='';
+        await loadGoals(result.id);
+      }
+    }
+
+    el('goalForm').onsubmit=event=>{
+      event.preventDefault();
+      const objective=el('goalObjInput').value.trim();
+      if (!objective) {el('goalObjInput').focus();return;}
+      changeGoal(null,'create',{
+        objective,profile:el('goalModel').value,memory_mode:el('goalModeSelect').value,
+        enable_tools:el('goalTools').checked,max_iterations:el('goalLimit').valueAsNumber,
+        acceptance_criteria:el('goalChecks').value.split('\n').map(line=>line.trim()).filter(Boolean)
       });
-      inp.value = '';
-      await refreshAll();
-    }
-
-    async function stepGoalRun(id) {
-      await fetch(`/api/v1/harness/goals/${id}/step`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ satisfied_criterion_ids: [] })
-      });
-      await refreshAll();
-    }
-
-    async function stopGoalRun(id) {
-      await fetch(`/api/v1/harness/goals/${id}/stop`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
-      await refreshAll();
-    }
+    };
 
     async function loadSessions() {
       try {

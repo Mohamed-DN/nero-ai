@@ -75,3 +75,7 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
 ## [2026-12-29] console | Chat workspace and dashboard
 
 The [console](../crates/nero-control-plane/src/static/index.html) restores standard session messages and separates monitoring from composition. The [browser contract](../tests/test_console_ui.py) checks keyboard navigation, stream disconnect, draft isolation and responsive layouts. See [handover](../HANDOVER.md) for deployment scope.
+
+## [2026-12-29] console | Goal review
+
+The [goal view](../crates/nero-control-plane/src/static/index.html) shows acceptance criteria and iteration history. [Browser tests](../tests/test_console_ui.py) exercise a rejected create, unsigned steps, cancelled approval, explicit sign-off and returning to a draft.

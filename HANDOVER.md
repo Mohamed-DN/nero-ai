@@ -11,6 +11,8 @@ This document is the single entry point for **any AI agent** (Claude Code, Codex
 
 ## Console update after v1.0.0 (local, unreleased)
 
+Goals now have a separate draft, model, memory mode, tool enablement, step budget and acceptance criteria. The chat shortcut seeds an empty goal from the standard composer without submitting it. Review selected criteria before signing off a step. An empty selection never sends operator approval. A failed create may already exist in server memory, so refresh before retrying. The browser test exercises a simulated persistence failure and confirmation. A throwaway offline instance of the existing Rust image also accepted a synthetic goal, listed it and stopped it. Model execution and PostgreSQL writes were outside that smoke test.
+
 The [console](crates/nero-control-plane/src/static/index.html) opens in chat. Standard sends create a harness session on the first message and include its ID on subsequent requests. Titles use the first 60 characters of the normalized message. The sidebar lists the ten most recent sessions. Ctrl/Cmd+K searches all session titles. Drafts are held only in the open page. Private modes retain their separate paths. Disconnecting an SSE reader cannot cancel work already running on the server.
 
 Dashboard holds telemetry, Governance holds administrative controls and Sentinel requires an explicit refresh to query Proxmox status. Harness tabs separate goals, tool execution, sessions, schedules, inventory and hooks. Rebuild the embedded HTML with the API binary for release. No migration is needed. The release and CI badges above refer to the prior build.

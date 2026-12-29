@@ -15,6 +15,87 @@ HTML = Path(__file__).resolve().parents[1] / "crates/nero-control-plane/src/stat
 
 @unittest.skipIf(sync_playwright is None, "optional Playwright browser checks")
 class ConsoleTests(unittest.TestCase):
+    def test_goal_workflow(self):
+        requests = []
+        runs = []
+        errors = []
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/goals") and req.method == "GET":
+                route.fulfill(json=runs)
+            elif req.method == "POST":
+                payload = req.post_data_json
+                requests.append(payload)
+                if len(requests) == 1:
+                    route.fulfill(status=503, json={"error": "test"})
+                    return
+                if path.endswith("/goals"):
+                    runs.append(
+                        {
+                            **payload,
+                            "id": "a",
+                            "status": "running",
+                            "current_iteration": 0,
+                            "criteria": [{"id": "c1", "description": "check <b>a</b>", "satisfied": False}],
+                        }
+                    )
+                elif path.endswith("/a/step"):
+                    runs[0].update(current_iteration=1, checkpoints=[{"summary": "result <i>ok</i>"}])
+                    if payload["operator_signoff"]:
+                        runs[0].update(status="completed")
+                        runs[0]["criteria"][0]["satisfied"] = True
+                else:
+                    raise AssertionError(path)
+                route.fulfill(json=runs[0])
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 390, "height": 844})
+            page.set_default_timeout(3500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.fill("#chatInput", "Review change")
+            page.select_option("#chatProfile", "coder")
+            page.click(".suggest button:nth-child(2)")
+            self.assertEqual(page.input_value("#goalObjInput"), "Review change")
+            page.fill("#goalLimit", "3")
+            page.fill("#goalChecks", "check <b>a</b>\n\n")
+            page.uncheck("#goalTools")
+            page.click("#goalForm .primary")
+            page.wait_for_selector("#goalNotice:has-text('non confermata')")
+            self.assertEqual(page.input_value("#goalObjInput"), "Review change")
+            page.click("#goalForm .primary")
+            page.wait_for_selector(".goal-entry[open]")
+            self.assertEqual(requests[1]["profile"], "coder")
+            self.assertFalse(requests[1]["enable_tools"])
+            self.assertEqual(requests[1]["max_iterations"], 3)
+            self.assertEqual(requests[1]["acceptance_criteria"], ["check <b>a</b>"])
+            page.click(".goal-entry .primary")
+            page.wait_for_selector(".goal-entry li")
+            self.assertFalse(requests[-1]["operator_signoff"])
+            self.assertEqual(page.locator(".goal-entry b, .goal-entry i").count(), 0)
+            page.check(".goal-entry input")
+            page.once("dialog", lambda d: d.dismiss())
+            page.click(".goal-entry .primary")
+            self.assertEqual(len(requests), 3)
+            page.once("dialog", lambda d: d.accept())
+            page.click(".goal-entry .primary")
+            page.wait_for_selector(".goal-entry summary:has-text('Completato')")
+            self.assertEqual(requests[-1], {"satisfied_criterion_ids": ["c1"], "operator_signoff": True})
+            self.assertEqual(page.locator(".goal-entry button").count(), 0)
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.click("#goalForm button[type=button]")
+            self.assertEqual(page.input_value("#chatInput"), "Review change")
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_workspace(self):
         requests = []
         errors = []
