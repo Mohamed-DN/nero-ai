@@ -346,7 +346,7 @@ jobs:
           UI_HDRS=$(curl -fsSI http://127.0.0.1:8000/)
           grep -iq "traceparent:" <<< "$UI_HDRS"
           UI_HTML=$(curl -fsS http://127.0.0.1:8000/)
-          grep -q "NERO AI v1.0.0 — RUST MISSION CONTROL" <<< "$UI_HTML"
+          grep -q "NERO AI v1.0.0 — Mission Control" <<< "$UI_HTML"
           grep -q "Ghost Mode — Secret Read-Only" <<< "$UI_HTML"
           grep -q "Blackbox Mode — Completely Detached" <<< "$UI_HTML"
           SITE_HTML=$(curl -fsS http://127.0.0.1:8000/site)

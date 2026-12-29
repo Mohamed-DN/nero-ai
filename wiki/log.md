@@ -95,3 +95,7 @@ The [preview launcher](../scripts/console_preview.py) separates preview history 
 ## [2026-12-29] console | Chat library
 
 The [console](../crates/nero-control-plane/src/static/index.html) supports title filtering, opening branches and compacting a copy. The [UI tests](../tests/test_console_ui.py) cover pagination, a cancelled compaction, local export and errors. The [restart test](../tests/test_console_restart.py) compares the stored parent and child in PostgreSQL.
+
+## [2026-12-29] ship | Promoted New Chat-First Console to Primary `nero-apid` (`:8000`) & Fixed CI/UI Polish
+- Integrated Codex's 6 console commits (`0532526..4d9a793`) onto `main`, aligned `.github/workflows/ci.yml` (`NERO AI v1.0.0 — Mission Control`), widened Private Vault inputs to prevent placeholder clipping, exposed all 14 real built-in tools in Harness `Run a tool` (`mcp_call`, `workspace_list`, `workspace_read` + templates), and defaulted `scripts/console_preview.py` to `localhost/nero-os:1.0.0` (`NERO_PREVIEW_IMAGE` override).
+- Rebuilt `localhost/nero-os:1.0.0` (`cargo build --locked`), promoted onto primary `nero-apid` (`:8000`, `NO_DXG` via `nero-gpu-managerd`), stopped duplicate preview containers (`:8791`/`:8792`) to reclaim ~2.5 GiB host RAM, and verified all Rust, OPA 18/18, Playwright UI, pytest, and live soak checks.

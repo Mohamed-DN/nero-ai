@@ -630,12 +630,12 @@
                 <div class="muted" data-i18n="ghost_empty">Ghost session ready in volatile RAM only. Nothing you type here is persisted on disk, PG19, Qdrant, or Phoenix.</div>
               </div>
               <div class="form-inline" style="margin-bottom:0;">
-                <select id="ghostProfile" style="width: 150px;">
+                <input id="ghostInput" style="flex:1 1 100%;min-width:0;" placeholder="Ask privately (reads memory, saves nothing)..." data-i18n-ph="ph_ghost" onkeydown="if(event.key==='Enter') sendVaultChat('ghost')" />
+                <select id="ghostProfile" style="flex:1 1 150px;max-width:220px;">
                   <option value="general">Core</option>
                   <option value="coder">Engineer</option>
                   <option value="reflex">Reflex</option>
                 </select>
-                <input id="ghostInput" placeholder="Ask privately (reads memory, saves nothing)..." data-i18n-ph="ph_ghost" onkeydown="if(event.key==='Enter') sendVaultChat('ghost')" />
                 <button class="primary" onclick="sendVaultChat('ghost')" data-i18n="btn_send">Send</button>
               </div>
               <div id="ghostProof" class="proof-bar" data-i18n="proof_wait">Backend proof headers will appear here after your first turn.</div>
@@ -659,12 +659,12 @@
                 <div class="muted" data-i18n="bb_empty">Detached Blackbox ready in volatile RAM only. Zero memory context in, zero memory or traces out.</div>
               </div>
               <div class="form-inline" style="margin-bottom:0;">
-                <select id="blackboxProfile" style="width: 150px;">
+                <input id="blackboxInput" style="flex:1 1 100%;min-width:0;" placeholder="Stateless prompt (zero memory read or write)..." data-i18n-ph="ph_bb" onkeydown="if(event.key==='Enter') sendVaultChat('blackbox')" />
+                <select id="blackboxProfile" style="flex:1 1 150px;max-width:220px;">
                   <option value="general">Core</option>
                   <option value="coder">Engineer</option>
                   <option value="reflex">Reflex</option>
                 </select>
-                <input id="blackboxInput" placeholder="Stateless prompt (zero memory read or write)..." data-i18n-ph="ph_bb" onkeydown="if(event.key==='Enter') sendVaultChat('blackbox')" />
                 <button class="primary" onclick="sendVaultChat('blackbox')" data-i18n="btn_send">Send</button>
               </div>
               <div id="blackboxProof" class="proof-bar" data-i18n="proof_wait">Backend proof headers will appear here after your first turn.</div>
@@ -707,18 +707,21 @@
               <span class="pill vermilion">POST /api/v1/harness/tools/execute</span>
             </div>
             <div class="form-inline">
-              <select id="toolExecName" onchange="fillToolTemplate()" style="width:170px;">
+              <select id="toolExecName" onchange="fillToolTemplate()" style="width:225px;max-width:100%;">
                 <option value="web_search">web_search (SearXNG)</option>
                 <option value="web_fetch">web_fetch (Anti-SSRF)</option>
                 <option value="skills_list">skills_list</option>
                 <option value="skills_load">skills_load</option>
                 <option value="mcp_list_tools">mcp_list_tools (/mcp)</option>
+                <option value="mcp_call">mcp_call (SHA-256 Pinned)</option>
                 <option value="sql_inspect">sql_inspect</option>
                 <option value="memory_search">memory_search</option>
                 <option value="memory_write">memory_write</option>
                 <option value="session_search">session_search (Hermes)</option>
                 <option value="skill_create">skill_create (Hermes)</option>
-                <option value="wasm_exec">wasm_exec (wasmi 2.0 Sandbox)</option>
+                <option value="workspace_list">workspace_list (Jailed)</option>
+                <option value="workspace_read">workspace_read (Jailed)</option>
+                <option value="wasm_exec">wasm_exec (wasmi 2.0)</option>
               </select>
               <select id="toolExecMode" style="width:185px;">
                 <option value="standard">Mode: Standard</option>
@@ -1893,11 +1896,14 @@
         skills_list: '{}',
         skills_load: '{"name":"rust-debugger"}',
         mcp_list_tools: '{"server_id":"nero-local"}',
+        mcp_call: '{"server_id":"nero-local","tool_name":"sql_inspect","arguments":{"sql":"SELECT 1"}}',
         sql_inspect: '{"sql":"SELECT 1; DROP TABLE users;"}',
         memory_search: '{"query":"E0382","limit":3}',
         memory_write: '{"subject":"test-note","content":"Should be blocked in Ghost/Blackbox"}',
         session_search: '{"query":"PG19","limit":5}',
         skill_create: '{"name":"pg19-bloat-audit","description":"Check PG19 dead tuples safely","instructions":"Run read-only pg_stat_user_tables inspection via sql_inspect."}',
+        workspace_list: '{"subpath":""}',
+        workspace_read: '{"path":"README.md","max_lines":40}',
         wasm_exec: '{"wat":"(module (func (export \\"add\\") (param i64 i64) (result i64) local.get 0 local.get 1 i64.add))","function":"add","args":[19,23],"fuel_limit":10000}'
       };
       document.getElementById('toolExecArgs').value = samples[name] || '{}';

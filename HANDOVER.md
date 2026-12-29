@@ -9,7 +9,7 @@ This document is the single entry point for **any AI agent** (Claude Code, Codex
 
 ---
 
-## Console update after v1.0.0 (local, unreleased)
+## Console update after v1.0.0 (integrated on `main` & promoted to `nero-apid`)
 
 Open **All chats** in the sidebar for a title filter and pages of twenty sessions. Branch opens a copy. Compact a copy first forks the selected session, then shortens the new branch to its last four events and a list of excerpts. Each excerpt retains up to 80 characters from an earlier event. If the second request fails, check the list before trying again. A branch may already exist in RAM or PostgreSQL. The underlying compact API still operates in place on the supplied ID. Fork and compact now return HTTP 503 on a configured database write failure.
 
@@ -27,7 +27,7 @@ Run `python tests/test_console_ui.py` with Playwright and its Chromium binary in
 
 #### Local preview with separate history
 
-Build `localhost/nero-os:console-live-qa` using the command below. With Podman running, use `python scripts/console_preview.py start` from the repository root. Open [the standalone preview](http://127.0.0.1:8792/). Use `status` to check the packaged UI, database, cache, policy service and administrative guard. Use `stop` to stop only this preview. Start reuses existing containers. A new image tag does not replace a previously created pod. Keep this checkout available for the read-only policy and Caddy mounts.
+Build `localhost/nero-os:1.0.0` (or override `NERO_PREVIEW_IMAGE`) using `podman build -t localhost/nero-os:1.0.0 -f Containerfile .`. With Podman running, use `python scripts/console_preview.py start` from the repository root to launch an isolated sandbox preview on `http://127.0.0.1:8792/` (separate from the primary `:8000` stack). Use `status` to check the packaged UI, database, cache, policy service and administrative guard. Use `stop` to stop only this preview. Start reuses existing containers. A new image tag does not replace a previously created pod. Keep this checkout available for the read-only policy and Caddy mounts.
 
 The [launcher](scripts/console_preview.py) expects locally cached images and the Windows model bridges on 8081 and 11435. It shares local inference capacity with the primary stack. PostgreSQL, Valkey and OPA are private to the preview pod. Standard history is retained on stop/start in the preview's own database volume. Do not remove the pod or prune volumes containing wanted history. The preview has its own scheduler. Administrative routes are locked by an ephemeral token. No production credentials, GPU sensor, search service, vector store, tracing service or infrastructure connectors are configured. The [proxy](infrastructure/podman/preview.Caddyfile) exposes only the console, site and application API on host loopback. Use only on a trusted single-user workstation.
 

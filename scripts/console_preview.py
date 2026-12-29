@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ IMAGES = {
     "pg": "docker.io/pgvector/pgvector:pg19",
     "cache": "docker.io/valkey/valkey:9.1-alpine",
     "policy": "docker.io/openpolicyagent/opa:1.23.3-static",
-    "api": "localhost/nero-os:console-live-qa",
+    "api": os.environ.get("NERO_PREVIEW_IMAGE", "localhost/nero-os:1.0.0"),
     "web": "docker.io/library/caddy:2-alpine",
 }
 http = build_opener(ProxyHandler({}))
