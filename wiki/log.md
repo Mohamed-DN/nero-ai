@@ -31,3 +31,19 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
 
 - Added the [private dispatch matrix](audits/private-tool-dispatch.md) and a control-plane regression test. Persistent SQL and remote exporters need separate verification.
 - Peer review replaced a time-series assertion with hook counters, a standard-mode control and policy audit measurements. Ghost search adds one in-memory decision.
+
+## [2026-12-29] ship | v0.8.1 Closed P0 PostgreSQL 19.0 Persistence & Ghost Zero-Audit Leak
+- Integrated `codex-rls` commits `bd545ec` + `1e93d76` into `main` and closed the Ghost `+1` policy audit & Valkey publish leak via `ToolGateway::evaluate_with_audit(..., persist_audit)`.
+- Implemented `crates/nero-control-plane/src/pg_store.rs` (`tokio-postgres`) hydrating and writing through `memory.items` (`FORCE RLS`), `tasks.missions`, `goals.items`, and `security.audit_events` to live PostgreSQL 19.0 with `GET /api/v1/persistence/status`.
+- Upgraded CI `e2e-rust-live` with live `pgvector/pgvector:pg19` asserting 0 SQL writes in Ghost/Blackbox and positive persistence in `Standard` mode.
+
+## [2026-12-29] ship | v0.9.0 Pure-Rust Hermes × DeepSeek `dsh` × Best-of-Agent-Harnesses Synthesis
+- Studied `NousResearch/hermes-agent`, `deepseek-ai/deepseek-harness` (`dsh`), and `ryanalberts/best-of-agent-harnesses` and compiled architecture decision in `wiki/concepts/hermes-deepseek-harness-synthesis.md`.
+- Rewrote 7 proven harness patterns natively in pure Rust (zero Node.js/Electron/Python runtime bloat):
+  1. **3-Tier KV-Cacheable Prompt Compiler** (`crates/nero-harness/src/prompt_compiler.rs` + `SOUL.md`, deterministic `stable_prefix_sha256`, stripped completely in Blackbox mode).
+  2. **DeepSeek `reasoning_content` + `reasoning_effort` passthrough** across multi-turn tool-calling rounds (`crates/nero-model-router/src/lib.rs`, `agent_loop.rs`).
+  3. **Append-Only Session Log, Fork, Middle-Window Compaction & ShareGPT Export** (`crates/nero-harness/src/session_log.rs`, `/api/v1/harness/sessions/*`).
+  4. **Autonomous Skill Creation (`skill_create`, 12th real tool)** writing validated `skills/learned/<slug>/SKILL.md` with hot-reload and Ghost/Blackbox PreToolUse hard-block (`skills_loader.rs`, `tools.rs`, `hooks.rs`).
+  5. **Parallel Read-Only Tool Fan-Out (`tokio::task::JoinSet`)** + **Runaway Duplicate-Call Guard** (`agent_loop.rs`, inspired by `best-of-agent-harnesses`).
+  6. **Native Rust Cron Scheduler** (`crates/nero-harness/src/scheduler.rs`, `/api/v1/harness/schedules/*`, opt-in disabled templates).
+  7. **Machine-Readable `/llms.txt` Discovery** (`llms.txt`, served at `GET /llms.txt`).

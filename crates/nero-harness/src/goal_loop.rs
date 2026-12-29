@@ -165,12 +165,12 @@ impl GoalHarnessEngine {
     pub async fn step_once(
         &self,
         run_id: &str,
-        hooks: &HookEngine,
+        hooks: &Arc<HookEngine>,
         gateway: &Arc<ToolGateway>,
-        executor: &ToolExecutor,
+        executor: &Arc<ToolExecutor>,
         router: &Arc<ModelRouter>,
-        memory: &PermanentMemoryEngine,
-        skills: &SkillCatalog,
+        memory: &Arc<PermanentMemoryEngine>,
+        skills: &Arc<SkillCatalog>,
         satisfied_criterion_ids: &[String],
     ) -> Option<GoalRun> {
         let mut run = self
@@ -220,13 +220,15 @@ impl GoalHarnessEngine {
                 routed_agent: &format!("goal-harness:{}", run.profile),
                 message: &prompt,
                 history: &[],
+                compacted_summary: None,
                 memory_mode: run.memory_mode,
                 enable_tools: run.enable_tools,
                 active_skills: &[],
+                reasoning_effort: Some("medium"),
                 temperature: Some(0.2),
                 max_tokens: Some(768),
                 max_tool_rounds: 3,
-                version: "0.8.0",
+                version: "0.9.0",
             },
             router,
             hooks,
@@ -355,12 +357,12 @@ mod tests {
     #[tokio::test]
     async fn goal_loop_blocks_premature_stop_and_respects_secret_readonly_mode() {
         let harness = GoalHarnessEngine::new();
-        let hooks = HookEngine::new();
+        let hooks = Arc::new(HookEngine::new());
         let gateway = Arc::new(ToolGateway::new());
-        let executor = ToolExecutor::from_env();
+        let executor = Arc::new(ToolExecutor::from_env());
         let router = Arc::new(ModelRouter::with_default_nero_profiles());
-        let mem = PermanentMemoryEngine::new(true);
-        let skills = SkillCatalog::from_env_or_default();
+        let mem = Arc::new(PermanentMemoryEngine::new(true));
+        let skills = Arc::new(SkillCatalog::from_env_or_default());
         let initial_mem_len = mem.list_items().len();
 
         let created = harness.create_run(&StartGoalRequest {

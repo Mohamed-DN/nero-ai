@@ -1,0 +1,340 @@
+//! Append-Only Session Event Log, Branching Fork, Hermes Middle-Window Compaction
+//! & ShareGPT Trajectory Exporter (synthesizing DeepSeek `dsh` SessionStore +
+//! Nous Hermes `context_compressor.py` & `trajectory.py`).
+//!
+//! **Privacy Invariant:** Only `MemoryMode::Standard` turns may ever be appended here.
+//! `Ghost` (`secret_readonly`) and `Blackbox` (`detached`) sessions NEVER touch `SessionLogStore`.
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::RwLock;
+use uuid::Uuid;
+
+/// Single immutable event in an append-only session log (preserving raw `reasoning_content` & `tool_calls`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionEvent {
+    pub seq: u64,
+    pub role: String,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+    pub recorded_at: Timestamp,
+}
+
+/// Append-only durable session with fork lineage and compaction summary.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HarnessSession {
+    pub id: String,
+    pub title: String,
+    pub profile: String,
+    pub parent_session_id: Option<String>,
+    pub forked_at_seq: Option<u64>,
+    pub compacted_summary: Option<String>,
+    pub compacted_up_to_seq: u64,
+    pub events: Vec<SessionEvent>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+/// Summary view returned by `GET /api/v1/harness/sessions`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionSummary {
+    pub id: String,
+    pub title: String,
+    pub profile: String,
+    pub parent_session_id: Option<String>,
+    pub forked_at_seq: Option<u64>,
+    pub event_count: usize,
+    pub compacted_up_to_seq: u64,
+    pub updated_at: Timestamp,
+}
+
+/// Result of compacting middle turns (Hermes head/middle/tail compression).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompactionReport {
+    pub session_id: String,
+    pub events_compacted: usize,
+    pub events_remaining: usize,
+    pub chars_saved: usize,
+    pub compacted_summary: String,
+}
+
+/// Input draft for appending a single event to a `SessionLogStore`.
+#[derive(Debug, Clone, Default)]
+pub struct SessionEventInput {
+    pub role: String,
+    pub content: String,
+    pub reasoning_content: Option<String>,
+    pub tool_calls: Option<serde_json::Value>,
+    pub tool_call_id: Option<String>,
+    pub tool_name: Option<String>,
+}
+
+/// Thread-safe append-only Session Log Store.
+pub struct SessionLogStore {
+    sessions: RwLock<HashMap<String, HarnessSession>>,
+}
+
+impl SessionLogStore {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            sessions: RwLock::new(HashMap::new()),
+        }
+    }
+
+    pub fn create(&self, title: impl Into<String>, profile: impl Into<String>) -> HarnessSession {
+        let now = Timestamp::now();
+        let sess = HarnessSession {
+            id: Uuid::new_v4().to_string(),
+            title: title.into(),
+            profile: profile.into(),
+            parent_session_id: None,
+            forked_at_seq: None,
+            compacted_summary: None,
+            compacted_up_to_seq: 0,
+            events: Vec::new(),
+            created_at: now,
+            updated_at: now,
+        };
+        self.sessions
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(sess.id.clone(), sess.clone());
+        sess
+    }
+
+    /// Appends a raw event (preserving `reasoning_content` and `tool_calls` verbatim for DeepSeek thinking-in-tool-use).
+    pub fn append(&self, session_id: &str, input: SessionEventInput) -> Option<SessionEvent> {
+        let mut guard = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let sess = guard.get_mut(session_id)?;
+        let next_seq = sess.events.last().map_or(1, |e| e.seq + 1);
+        let now = Timestamp::now();
+        let ev = SessionEvent {
+            seq: next_seq,
+            role: input.role,
+            content: input.content,
+            reasoning_content: input.reasoning_content,
+            tool_calls: input.tool_calls,
+            tool_call_id: input.tool_call_id,
+            tool_name: input.tool_name,
+            recorded_at: now,
+        };
+        sess.events.push(ev.clone());
+        sess.updated_at = now;
+        Some(ev)
+    }
+
+    /// DeepSeek `dsh`-style non-destructive session fork at a specific sequence number (or latest).
+    pub fn fork(
+        &self,
+        parent_id: &str,
+        at_seq: Option<u64>,
+        new_title: Option<String>,
+    ) -> Option<HarnessSession> {
+        let mut guard = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let parent = guard.get(parent_id)?.clone();
+        let max_seq = parent.events.last().map_or(0, |e| e.seq);
+        let cut = at_seq.unwrap_or(max_seq).min(max_seq);
+        let now = Timestamp::now();
+        let forked = HarnessSession {
+            id: Uuid::new_v4().to_string(),
+            title: new_title.unwrap_or_else(|| format!("{} (fork @{cut})", parent.title)),
+            profile: parent.profile.clone(),
+            parent_session_id: Some(parent.id),
+            forked_at_seq: Some(cut),
+            compacted_summary: parent.compacted_summary,
+            compacted_up_to_seq: parent.compacted_up_to_seq.min(cut),
+            events: parent.events.into_iter().filter(|e| e.seq <= cut).collect(),
+            created_at: now,
+            updated_at: now,
+        };
+        guard.insert(forked.id.clone(), forked.clone());
+        Some(forked)
+    }
+
+    /// Hermes-style middle-window compaction: folds older turns into a structured summary
+    /// and discards stale `reasoning_content` from older events while keeping the latest `keep_tail`
+    /// events intact so KV cache fits comfortably on a 16 GB RTX 5070 Ti.
+    pub fn compact(&self, session_id: &str, keep_tail: usize) -> Option<CompactionReport> {
+        let mut guard = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let sess = guard.get_mut(session_id)?;
+        let keep = keep_tail.clamp(2, 32);
+        if sess.events.len() <= keep {
+            return Some(CompactionReport {
+                session_id: sess.id.clone(),
+                events_compacted: 0,
+                events_remaining: sess.events.len(),
+                chars_saved: 0,
+                compacted_summary: sess.compacted_summary.clone().unwrap_or_default(),
+            });
+        }
+
+        let split_at = sess.events.len() - keep;
+        let drained: Vec<SessionEvent> = sess.events.drain(0..split_at).collect();
+        let mut raw_chars = 0usize;
+        let mut digest_lines = Vec::new();
+        if let Some(prev) = sess.compacted_summary.take() {
+            if !prev.trim().is_empty() {
+                digest_lines.push(prev);
+            }
+        }
+        let mut last_seq = sess.compacted_up_to_seq;
+        for ev in &drained {
+            last_seq = ev.seq;
+            raw_chars += ev.content.len() + ev.reasoning_content.as_ref().map_or(0, String::len);
+            let snippet: String = ev.content.chars().take(80).collect();
+            let tool_tag = ev
+                .tool_name
+                .as_deref()
+                .map(|t| format!(" [{t}]"))
+                .unwrap_or_default();
+            digest_lines.push(format!(
+                "- #{}{} ({}): {}",
+                ev.seq, tool_tag, ev.role, snippet
+            ));
+        }
+
+        let summary = digest_lines.join("\n");
+        let summary_chars = summary.len();
+        sess.compacted_summary = Some(summary.clone());
+        sess.compacted_up_to_seq = last_seq;
+        sess.updated_at = Timestamp::now();
+
+        Some(CompactionReport {
+            session_id: sess.id.clone(),
+            events_compacted: drained.len(),
+            events_remaining: sess.events.len(),
+            chars_saved: raw_chars.saturating_sub(summary_chars),
+            compacted_summary: summary,
+        })
+    }
+
+    /// Exports a session in ShareGPT trajectory JSON format (compatible with Hermes / Atropos / LoRA SFT).
+    #[must_use]
+    pub fn export_sharegpt(&self, session_id: &str) -> Option<serde_json::Value> {
+        let guard = self.sessions.read().unwrap_or_else(|e| e.into_inner());
+        let sess = guard.get(session_id)?;
+        let mut conversations = Vec::new();
+        if let Some(ref summary) = sess.compacted_summary {
+            conversations.push(serde_json::json!({
+                "from": "system",
+                "value": format!("Compacted prior context:\n{summary}")
+            }));
+        }
+        for ev in &sess.events {
+            let from = match ev.role.as_str() {
+                "user" => "human",
+                "assistant" => "gpt",
+                "tool" => "tool",
+                _ => "system",
+            };
+            let mut val = ev.content.clone();
+            if let Some(ref rc) = ev.reasoning_content {
+                if !rc.trim().is_empty() {
+                    val = format!("<think>\n{rc}\n</think>\n{val}");
+                }
+            }
+            conversations.push(serde_json::json!({
+                "from": from,
+                "value": val,
+                "tool_name": ev.tool_name,
+            }));
+        }
+        Some(serde_json::json!({
+            "format": "sharegpt-nero-v1",
+            "session_id": sess.id,
+            "title": sess.title,
+            "profile": sess.profile,
+            "parent_session_id": sess.parent_session_id,
+            "conversations": conversations,
+        }))
+    }
+
+    #[must_use]
+    pub fn get(&self, session_id: &str) -> Option<HarnessSession> {
+        self.sessions
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(session_id)
+            .cloned()
+    }
+
+    #[must_use]
+    pub fn list(&self) -> Vec<SessionSummary> {
+        let mut out: Vec<SessionSummary> = self
+            .sessions
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .map(|s| SessionSummary {
+                id: s.id.clone(),
+                title: s.title.clone(),
+                profile: s.profile.clone(),
+                parent_session_id: s.parent_session_id.clone(),
+                forked_at_seq: s.forked_at_seq,
+                event_count: s.events.len(),
+                compacted_up_to_seq: s.compacted_up_to_seq,
+                updated_at: s.updated_at,
+            })
+            .collect();
+        out.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
+        out
+    }
+}
+
+impl Default for SessionLogStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_supports_append_fork_compaction_and_sharegpt_export() {
+        let store = SessionLogStore::new();
+        let s = store.create("Rust debug session", "coder");
+        for i in 1..=6 {
+            store.append(
+                &s.id,
+                SessionEventInput {
+                    role: if i % 2 == 1 { "user" } else { "assistant" }.to_string(),
+                    content: format!("turn content {i} {}", "x".repeat(220)),
+                    reasoning_content: if i % 2 == 0 {
+                        Some(format!("internal chain-of-thought step {i}"))
+                    } else {
+                        None
+                    },
+                    ..SessionEventInput::default()
+                },
+            );
+        }
+
+        // DeepSeek dsh-style fork at seq 3
+        let fork = store.fork(&s.id, Some(3), None).expect("fork");
+        assert_eq!(fork.parent_session_id.as_deref(), Some(s.id.as_str()));
+        assert_eq!(fork.forked_at_seq, Some(3));
+        assert_eq!(fork.events.len(), 3);
+
+        // Hermes-style compaction keeping last 2 turns
+        let rep = store.compact(&s.id, 2).expect("compact");
+        assert_eq!(rep.events_compacted, 4);
+        assert_eq!(rep.events_remaining, 2);
+        assert!(rep.chars_saved > 0);
+
+        // ShareGPT export preserves remaining reasoning in <think> tags + compacted summary
+        let exp = store.export_sharegpt(&s.id).expect("sharegpt");
+        assert_eq!(exp["format"], "sharegpt-nero-v1");
+        assert_eq!(exp["conversations"].as_array().expect("arr").len(), 3);
+    }
+}

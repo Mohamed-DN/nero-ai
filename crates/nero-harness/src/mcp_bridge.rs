@@ -216,7 +216,9 @@ async fn evaluate_pre_policy(
         payload_sha256,
     };
 
-    let policy = gateway.evaluate(&gw_req).await;
+    let policy = gateway
+        .evaluate_with_audit(&gw_req, memory_mode.allows_telemetry_persist())
+        .await;
     if policy.decision != PolicyDecisionKind::Allow {
         return (
             false,

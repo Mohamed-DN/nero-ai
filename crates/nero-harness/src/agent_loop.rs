@@ -1,13 +1,21 @@
-//! Real Multi-Turn ReAct / OpenAI Tool-Calling Agent Loop (`run_agent_turn`).
+//! Pure-Rust Multi-Turn ReAct Agent Loop (`run_agent_turn` v0.9.0).
 //!
-//! Connects Basalt STQ (`Muse-Glimmer-1.5-30B-Unbound` / `Qwen4-35B-A3B-Uncensored`)
-//! and Ollama failover to real NERO tools (`web_search`, `web_fetch`, `memory_search`,
-//! `memory_write`, `skills_*`, `mcp_*`, `sql_inspect`, `workspace_*`) while strictly
-//! enforcing `MemoryMode` (`Standard`, `SecretReadOnly`, `Detached`), Lifecycle Hooks,
-//! and the Zero-Trust `ToolGateway`.
+//! Synthesizes the strongest 2026 harness techniques directly in pure Rust:
+//! - **Nous Hermes (`prompt_builder.py` + `SOUL.md`):** 3-Tier Prompt Assembly
+//!   (`Stable [KV-cacheable prefix]` -> `Skills Context` -> `Volatile Memory/Summary`).
+//! - **DeepSeek Harness (`dsh` thinking-in-tool-use):** Preserves exact `reasoning_content`
+//!   and `tool_calls` across every multi-turn tool round (even when `content == ""`) and
+//!   forwards `reasoning_effort` (`none | low | medium | high`).
+//! - **Parallel Read-Only Tool Fan-Out:** Executes independent read-only tools concurrently
+//!   inside a round while serializing side-effecting write tools safely.
+//! - **Best-of-Agent-Harnesses `runaway-guard`:** Detects consecutive duplicate `(tool, args)`
+//!   calls and injects structured `is_error: true` recovery feedback instead of looping infinitely.
+//! - **Zero-Trust `MemoryMode` Isolation:** Strict `Standard`, `SecretReadOnly` (Ghost),
+//!   and `Detached` (Blackbox) enforcement end-to-end.
 
 use crate::hooks::HookEngine;
 use crate::mcp_bridge::{dispatch_and_execute_tool, ToolDispatchRequest};
+use crate::prompt_compiler::{CompiledPrompt, PromptCompiler};
 use crate::skills_loader::SkillCatalog;
 use crate::tools::ToolExecutor;
 use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryMode};
@@ -15,20 +23,26 @@ use nero_memory::PermanentMemoryEngine;
 use nero_model_router::{ChatCompletionRequest, ModelRouter};
 use nero_tool_gateway::ToolGateway;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::task::JoinSet;
 
 /// Volatile client-provided chat turn (used in Ghost / Blackbox sessions without server persistence).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EphemeralTurn {
     pub role: String,
     pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_content: Option<String>,
 }
 
 /// Trace record of every real tool call executed inside a single agent turn.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolTraceEntry {
     pub round: u8,
+    pub parallel: bool,
     pub tool_name: String,
     pub arguments: serde_json::Value,
     pub allowed: bool,
@@ -45,9 +59,11 @@ pub struct AgentTurnInput<'a> {
     pub routed_agent: &'a str,
     pub message: &'a str,
     pub history: &'a [EphemeralTurn],
+    pub compacted_summary: Option<&'a str>,
     pub memory_mode: MemoryMode,
     pub enable_tools: bool,
     pub active_skills: &'a [String],
+    pub reasoning_effort: Option<&'a str>,
     pub temperature: Option<f64>,
     pub max_tokens: Option<u32>,
     pub max_tool_rounds: u8,
@@ -57,8 +73,12 @@ pub struct AgentTurnInput<'a> {
 /// Output produced by `run_agent_turn`.
 pub struct AgentTurnOutput {
     pub reply: String,
+    pub reasoning_content: Option<String>,
+    pub prompt_tiers: CompiledPrompt,
     pub memory_citations: Vec<String>,
     pub tool_traces: Vec<ToolTraceEntry>,
+    pub parallel_batches: u8,
+    pub runaway_breaks: u8,
     pub raw_usage: serde_json::Value,
     pub timings_tps: Option<f64>,
     pub prompt_tokens: u64,
@@ -72,17 +92,18 @@ struct ParsedToolCall {
     arguments: serde_json::Value,
 }
 
-/// Executes an end-to-end grounded agent turn with optional real tool-calling rounds
-/// and strict `MemoryMode` isolation.
+/// Executes an end-to-end grounded agent turn with 3-tier KV-cacheable prompts,
+/// DeepSeek `reasoning_content` passthrough, parallel read-only tool fan-out,
+/// runaway duplicate-call guard, and strict `MemoryMode` isolation.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_agent_turn(
     input: AgentTurnInput<'_>,
     router: &Arc<ModelRouter>,
-    hooks: &HookEngine,
+    hooks: &Arc<HookEngine>,
     gateway: &Arc<ToolGateway>,
-    executor: &ToolExecutor,
-    memory: &PermanentMemoryEngine,
-    skills: &SkillCatalog,
+    executor: &Arc<ToolExecutor>,
+    memory: &Arc<PermanentMemoryEngine>,
+    skills: &Arc<SkillCatalog>,
 ) -> Result<AgentTurnOutput, (axum::http::StatusCode, String)> {
     // 1. Memory recall strictly gated by MemoryMode
     let (citations, mem_context) = if input.memory_mode.allows_memory_read() {
@@ -90,7 +111,7 @@ pub async fn run_agent_turn(
         let hits = memory.multi_hop_ppr_search(input.message, &scopes, false, 4);
         let cites: Vec<String> = hits.iter().map(|h| h.citation.clone()).collect();
         let ctx = if hits.is_empty() {
-            "No prior memory hits.".to_string()
+            String::new()
         } else {
             hits.iter()
                 .map(|h| format!("- {} ({}): {}", h.item.subject, h.citation, h.item.content))
@@ -102,35 +123,16 @@ pub async fn run_agent_turn(
         (Vec::new(), String::new())
     };
 
-    // 2. Skill prompt injection from disk-backed SkillCatalog
+    // 2. Compile 3-Tier Prompt (Hermes Stable -> Context -> Volatile)
     let skill_ctx = skills.render_prompt_context(input.active_skills);
-
-    // 3. Construct system prompt cleanly per MemoryMode
-    let mut system_prompt = match input.memory_mode {
-        MemoryMode::Standard => format!(
-            "You are NERO AI v{} (active agent: {}). Answer directly with real evidence. \
-             Retrieved 10D memory:\n{}",
-            input.version, input.routed_agent, mem_context
-        ),
-        MemoryMode::SecretReadOnly => format!(
-            "You are NERO AI v{} running in GHOST SECRET READ-ONLY MODE (active agent: {}). \
-             You may read user memory below to maintain context, but ZERO data from this session \
-             will ever be saved to memory, database, vector store, or traces.\n\
-             Retrieved 10D memory (read-only):\n{}",
-            input.version, input.routed_agent, mem_context
-        ),
-        MemoryMode::Detached => format!(
-            "You are a stateless local AI instance (NERO Blackbox v{}). \
-             You have ZERO access to user memory, profile, or history outside this single volatile window, \
-             and ZERO data will be persisted.",
-            input.version
-        ),
-    };
-
-    if !skill_ctx.is_empty() {
-        system_prompt.push_str("\n\nActive Skills:\n");
-        system_prompt.push_str(&skill_ctx);
-    }
+    let compiled = PromptCompiler::compile(
+        input.version,
+        input.routed_agent,
+        input.memory_mode,
+        &skill_ctx,
+        &mem_context,
+        input.compacted_summary,
+    );
 
     let tools_payload = if input.enable_tools {
         Some(executor.openai_tool_definitions(input.memory_mode))
@@ -138,23 +140,41 @@ pub async fn run_agent_turn(
         None
     };
 
-    // 4. Build initial messages including optional volatile client history (capped to 16 turns)
-    let mut messages = vec![serde_json::json!({ "role": "system", "content": system_prompt })];
+    // 3. Build messages preserving optional `reasoning_content` for DeepSeek thinking-in-tool-use
+    let mut messages =
+        vec![serde_json::json!({ "role": "system", "content": compiled.system_prompt })];
     let skip_hist = input.history.len().saturating_sub(16);
     for turn in input.history.iter().skip(skip_hist) {
         let role = match turn.role.as_str() {
             "user" | "assistant" => turn.role.as_str(),
             _ => continue,
         };
-        messages.push(serde_json::json!({ "role": role, "content": turn.content }));
+        let mut msg = serde_json::json!({ "role": role, "content": turn.content });
+        if role == "assistant" {
+            if let Some(ref rc) = turn.reasoning_content {
+                if !rc.trim().is_empty() {
+                    if let Some(obj) = msg.as_object_mut() {
+                        obj.insert(
+                            "reasoning_content".to_string(),
+                            serde_json::Value::String(rc.clone()),
+                        );
+                    }
+                }
+            }
+        }
+        messages.push(msg);
     }
     messages.push(serde_json::json!({ "role": "user", "content": input.message }));
 
     let mut tool_traces = Vec::new();
+    let mut seen_signatures: HashSet<String> = HashSet::new();
     let mut total_prompt_tokens = 0u64;
     let mut total_completion_tokens = 0u64;
     let mut last_usage = serde_json::json!({});
     let mut last_tps: Option<f64> = None;
+    let mut parallel_batches = 0u8;
+    let mut runaway_breaks = 0u8;
+
     let max_rounds = if input.enable_tools {
         input.max_tool_rounds.clamp(1, 6)
     } else {
@@ -162,8 +182,15 @@ pub async fn run_agent_turn(
     };
 
     let mut final_reply = String::new();
+    let mut last_reasoning: Option<String> = None;
 
     for round in 0..max_rounds {
+        let effort = input
+            .reasoning_effort
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "auto")
+            .map(ToString::to_string);
+
         let req = ChatCompletionRequest {
             model: input.profile.to_string(),
             messages: messages.clone(),
@@ -171,6 +198,7 @@ pub async fn run_agent_turn(
             max_tokens: input.max_tokens.or(Some(2048)),
             tools: tools_payload.clone(),
             tool_choice: tools_payload.as_ref().map(|_| serde_json::json!("auto")),
+            reasoning_effort: effort,
             no_cache: !input.memory_mode.allows_telemetry_persist(),
         };
 
@@ -190,6 +218,9 @@ pub async fn run_agent_turn(
             .as_str()
             .or_else(|| msg_obj["reasoning"].as_str())
             .unwrap_or_default();
+        if !reasoning_str.trim().is_empty() {
+            last_reasoning = Some(reasoning_str.to_string());
+        }
 
         let calls = if input.enable_tools && round + 1 < max_rounds {
             extract_tool_calls(msg_obj, content_str)
@@ -206,86 +237,151 @@ pub async fn run_agent_turn(
             break;
         }
 
-        // Append assistant message carrying tool calls
-        messages.push(msg_obj.clone());
-
-        // Execute EVERY requested tool through Hooks -> ToolGateway -> Real ToolExecutor -> PostToolUse
-        for (idx, call) in calls.into_iter().enumerate() {
-            let t0 = Instant::now();
-            let mut args_with_mode = call.arguments.clone();
-            if let Some(obj) = args_with_mode.as_object_mut() {
+        // DeepSeek Thinking-in-Tool-Use Rule:
+        // Echo the FULL assistant message verbatim INCLUDING `reasoning_content` + `tool_calls`
+        // (even when `content == ""`), preventing HTTP 400 and preserving thought continuity!
+        let mut assistant_msg = msg_obj.clone();
+        if let Some(obj) = assistant_msg.as_object_mut() {
+            obj.entry("role".to_string())
+                .or_insert_with(|| serde_json::Value::String("assistant".to_string()));
+            obj.entry("content".to_string())
+                .or_insert_with(|| serde_json::Value::String(String::new()));
+            if !reasoning_str.is_empty() && !obj.contains_key("reasoning_content") {
                 obj.insert(
-                    "_memory_mode".to_string(),
-                    serde_json::Value::String(input.memory_mode.as_str().to_string()),
+                    "reasoning_content".to_string(),
+                    serde_json::Value::String(reasoning_str.to_string()),
                 );
             }
+        }
+        messages.push(assistant_msg);
 
-            let dispatch_req = ToolDispatchRequest {
-                run_id: input.run_id.to_string(),
-                step_index: u32::from(round) * 10 + (idx as u32),
-                agent_name: input.routed_agent.to_string(),
-                autonomy: AutonomyLevel::L3,
-                model_variant: AlignmentVariant::Uncensored,
-                tool_name: call.name.clone(),
-                risk_class: ToolExecutor::risk_class_for(&call.name),
-                target_project: "nero-ai".to_string(),
-                target_environment: "sandbox".to_string(),
-                arguments: args_with_mode,
-                mcp_server_id: None,
-                mcp_descriptor_sha256: None,
-            };
-
-            let res = dispatch_and_execute_tool(
-                hooks,
-                gateway,
-                executor,
-                memory,
-                skills,
-                input.memory_mode,
-                &dispatch_req,
-            )
-            .await;
-
-            let dur_ms = t0.elapsed().as_millis() as u64;
-            let tool_json_str =
-                serde_json::to_string(&res.sanitized_output).unwrap_or_else(|_| "{}".to_string());
-            let preview: String = tool_json_str.chars().take(360).collect();
-
-            tool_traces.push(ToolTraceEntry {
-                round: round + 1,
-                tool_name: call.name.clone(),
-                arguments: call.arguments,
-                allowed: res.allowed,
-                blocked_by: res.blocked_by.clone(),
-                reason: res.reason.clone(),
-                duration_ms: dur_ms,
-                output_preview: preview,
-            });
-
-            let tool_msg_content = if res.allowed {
-                tool_json_str
-            } else {
-                serde_json::json!({
+        // Runaway-Guard: detect exact duplicate (tool_name, args) loops before execution!
+        let mut runnable = Vec::new();
+        for (idx, call) in calls.into_iter().enumerate() {
+            let sig = tool_call_signature(&call.name, &call.arguments);
+            if !seen_signatures.insert(sig) {
+                runaway_breaks = runaway_breaks.saturating_add(1);
+                let err_json = serde_json::json!({
                     "ok": false,
-                    "blocked_by": res.blocked_by,
-                    "reason": res.reason,
-                })
-                .to_string()
-            };
+                    "is_error": true,
+                    "blocked_by": "runaway_guard",
+                    "reason": "duplicate_tool_call_in_turn: pivot strategy or synthesize final answer"
+                });
+                tool_traces.push(ToolTraceEntry {
+                    round: round + 1,
+                    parallel: false,
+                    tool_name: call.name.clone(),
+                    arguments: call.arguments,
+                    allowed: false,
+                    blocked_by: Some("runaway_guard".to_string()),
+                    reason: "duplicate_tool_call_in_turn".to_string(),
+                    duration_ms: 0,
+                    output_preview: err_json.to_string(),
+                });
+                messages.push(serde_json::json!({
+                    "role": "tool",
+                    "tool_call_id": call.id,
+                    "name": call.name,
+                    "content": err_json.to_string(),
+                }));
+            } else {
+                runnable.push((idx, call));
+            }
+        }
 
-            messages.push(serde_json::json!({
-                "role": "tool",
-                "tool_call_id": call.id,
-                "name": call.name,
-                "content": tool_msg_content,
-            }));
+        if runnable.is_empty() {
+            continue;
+        }
+
+        // Parallel Fan-Out if ALL runnable calls in this round are safe read-only tools & count >= 2
+        let can_parallel = runnable.len() >= 2
+            && runnable
+                .iter()
+                .all(|(_, c)| ToolExecutor::is_read_only_tool(&c.name));
+
+        if can_parallel {
+            parallel_batches = parallel_batches.saturating_add(1);
+            let mut set = JoinSet::new();
+            for (idx, call) in runnable {
+                let hooks_c = Arc::clone(hooks);
+                let gw_c = Arc::clone(gateway);
+                let exec_c = Arc::clone(executor);
+                let mem_c = Arc::clone(memory);
+                let sk_c = Arc::clone(skills);
+                let run_id = input.run_id.to_string();
+                let agent = input.routed_agent.to_string();
+                let mode = input.memory_mode;
+                set.spawn(async move {
+                    let t0 = Instant::now();
+                    let req = build_dispatch_req(&run_id, round, idx, &agent, mode, &call);
+                    let res = dispatch_and_execute_tool(
+                        &hooks_c, &gw_c, &exec_c, &mem_c, &sk_c, mode, &req,
+                    )
+                    .await;
+                    (idx, call, res, t0.elapsed().as_millis() as u64)
+                });
+            }
+
+            let mut results = Vec::new();
+            while let Some(joined) = set.join_next().await {
+                if let Ok(item) = joined {
+                    results.push(item);
+                }
+            }
+            results.sort_by_key(|(idx, _, _, _)| *idx);
+            for (_, call, res, dur_ms) in results {
+                record_tool_result(
+                    round,
+                    true,
+                    call,
+                    res,
+                    dur_ms,
+                    &mut tool_traces,
+                    &mut messages,
+                );
+            }
+        } else {
+            for (idx, call) in runnable {
+                let t0 = Instant::now();
+                let req = build_dispatch_req(
+                    input.run_id,
+                    round,
+                    idx,
+                    input.routed_agent,
+                    input.memory_mode,
+                    &call,
+                );
+                let res = dispatch_and_execute_tool(
+                    hooks,
+                    gateway,
+                    executor,
+                    memory,
+                    skills,
+                    input.memory_mode,
+                    &req,
+                )
+                .await;
+                record_tool_result(
+                    round,
+                    false,
+                    call,
+                    res,
+                    t0.elapsed().as_millis() as u64,
+                    &mut tool_traces,
+                    &mut messages,
+                );
+            }
         }
     }
 
     Ok(AgentTurnOutput {
         reply: final_reply,
+        reasoning_content: last_reasoning,
+        prompt_tiers: compiled,
         memory_citations: citations,
         tool_traces,
+        parallel_batches,
+        runaway_breaks,
         raw_usage: last_usage,
         timings_tps: last_tps,
         prompt_tokens: total_prompt_tokens,
@@ -293,9 +389,92 @@ pub async fn run_agent_turn(
     })
 }
 
+fn build_dispatch_req(
+    run_id: &str,
+    round: u8,
+    idx: usize,
+    agent_name: &str,
+    mode: MemoryMode,
+    call: &ParsedToolCall,
+) -> ToolDispatchRequest {
+    let mut args_with_mode = call.arguments.clone();
+    if let Some(obj) = args_with_mode.as_object_mut() {
+        obj.insert(
+            "_memory_mode".to_string(),
+            serde_json::Value::String(mode.as_str().to_string()),
+        );
+    }
+    ToolDispatchRequest {
+        run_id: run_id.to_string(),
+        step_index: u32::from(round) * 10 + (idx as u32),
+        agent_name: agent_name.to_string(),
+        autonomy: AutonomyLevel::L3,
+        model_variant: AlignmentVariant::Uncensored,
+        tool_name: call.name.clone(),
+        risk_class: ToolExecutor::risk_class_for(&call.name),
+        target_project: "nero-ai".to_string(),
+        target_environment: "sandbox".to_string(),
+        arguments: args_with_mode,
+        mcp_server_id: None,
+        mcp_descriptor_sha256: None,
+    }
+}
+
+fn record_tool_result(
+    round: u8,
+    parallel: bool,
+    call: ParsedToolCall,
+    res: crate::mcp_bridge::ToolDispatchResult,
+    duration_ms: u64,
+    tool_traces: &mut Vec<ToolTraceEntry>,
+    messages: &mut Vec<serde_json::Value>,
+) {
+    let tool_json_str =
+        serde_json::to_string(&res.sanitized_output).unwrap_or_else(|_| "{}".to_string());
+    let preview: String = tool_json_str.chars().take(360).collect();
+
+    tool_traces.push(ToolTraceEntry {
+        round: round + 1,
+        parallel,
+        tool_name: call.name.clone(),
+        arguments: call.arguments,
+        allowed: res.allowed,
+        blocked_by: res.blocked_by.clone(),
+        reason: res.reason.clone(),
+        duration_ms,
+        output_preview: preview,
+    });
+
+    let tool_msg_content = if res.allowed {
+        tool_json_str
+    } else {
+        serde_json::json!({
+            "ok": false,
+            "is_error": true,
+            "blocked_by": res.blocked_by,
+            "reason": res.reason,
+        })
+        .to_string()
+    };
+
+    messages.push(serde_json::json!({
+        "role": "tool",
+        "tool_call_id": call.id,
+        "name": call.name,
+        "content": tool_msg_content,
+    }));
+}
+
+fn tool_call_signature(name: &str, args: &serde_json::Value) -> String {
+    let mut h = Sha256::new();
+    h.update(name.as_bytes());
+    h.update(b"|");
+    h.update(serde_json::to_string(args).unwrap_or_default().as_bytes());
+    hex::encode(h.finalize())
+}
+
 fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedToolCall> {
     let mut out = Vec::new();
-    // 1. Standard OpenAI `message.tool_calls`
     if let Some(arr) = msg_obj["tool_calls"].as_array() {
         for (i, tc) in arr.iter().enumerate() {
             let name = tc["function"]["name"]
@@ -327,7 +506,6 @@ fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedT
         return out;
     }
 
-    // 2. Fallback XML `<tool_call>{"name": "...", "arguments": {...}}</tool_call>` (Qwen/local models)
     let mut rest = content;
     let mut idx = 0usize;
     while let Some(start) = rest.find("<tool_call>") {

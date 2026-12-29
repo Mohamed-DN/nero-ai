@@ -487,6 +487,18 @@ impl ToolGateway {
     /// otherwise local 1:1 evaluator), records tamper-evident audit hash, and publishes
     /// high-signal denials to Valkey 9 Streams when connected.
     pub async fn evaluate(&self, req: &ToolCallRequest) -> PolicyEvaluation {
+        self.evaluate_with_audit(req, true).await
+    }
+
+    /// Evaluates a tool invocation with identical Zero-Trust policy enforcement (Kill-Switch,
+    /// OPA v1, Persistent Grants, MCP SHA-256 Pinning, CaMeL, R5 Lock), while optionally
+    /// suppressing audit-chain & Valkey Stream writes when `persist_audit` is `false`
+    /// (used strictly by `MemoryMode::SecretReadOnly` Ghost & `MemoryMode::Detached` Blackbox).
+    pub async fn evaluate_with_audit(
+        &self,
+        req: &ToolCallRequest,
+        persist_audit: bool,
+    ) -> PolicyEvaluation {
         let (local_decision, local_reason, matched_grant_id) = self.decide_pure(req);
 
         let (decision, reason) = if let Some(ref opa) = self.opa {
@@ -512,6 +524,16 @@ impl ToolGateway {
         } else {
             (local_decision, local_reason)
         };
+
+        if !persist_audit {
+            return PolicyEvaluation {
+                decision,
+                reason,
+                matched_grant_id,
+                audit_seq_id: 0,
+                audit_event_hash: "ephemeral-no-audit".to_string(),
+            };
+        }
 
         self.eval_total.fetch_add(1, Ordering::Relaxed);
         if decision == PolicyDecisionKind::Deny {

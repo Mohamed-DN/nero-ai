@@ -125,6 +125,63 @@ impl SkillCatalog {
         }
         blocks.join("\n\n")
     }
+
+    /// Hermes-style autonomous procedural skill acquisition: writes a portable `SKILL.md`
+    /// under `<skills_dir>/learned/<slug>/SKILL.md` (strictly validated slug) and reloads the catalog.
+    pub fn create_learned_skill(
+        &self,
+        name: &str,
+        description: &str,
+        instructions: &str,
+        agent: &str,
+    ) -> Result<LoadedSkill, String> {
+        let slug = name.trim().to_ascii_lowercase();
+        if slug.is_empty()
+            || slug.len() > 64
+            || !slug
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err("invalid skill slug (allowed: lowercase a-z, 0-9, '-')".to_string());
+        }
+        if description.trim().len() < 10 || instructions.trim().is_empty() {
+            return Err("description (>=10 chars) and instructions are required".to_string());
+        }
+        let md = format!(
+            "---\nname: {slug}\ndescription: \"{}\"\nagent: {agent}\n---\n\n# {slug}\n\n{}\n",
+            description.trim().replace('"', "'"),
+            instructions.trim()
+        );
+
+        let mut source_path = format!("learned/{slug}/SKILL.md");
+        if let Some(ref root) = self.root_dir {
+            let dir = root.join("learned").join(&slug);
+            if fs::create_dir_all(&dir).is_ok() {
+                let target = dir.join("SKILL.md");
+                if fs::write(&target, &md).is_ok() {
+                    source_path = format!("learned/{slug}/SKILL.md");
+                }
+            }
+        }
+
+        let skill = LoadedSkill {
+            name: slug.clone(),
+            version: "1.0.0".to_string(),
+            author: agent.to_string(),
+            skill_kind: "markdown".to_string(),
+            agent: agent.to_string(),
+            risk_class: "R1".to_string(),
+            description: description.trim().to_string(),
+            dependencies: Vec::new(),
+            source_path,
+            raw_manifest: md,
+        };
+        self.skills
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(slug, skill.clone());
+        Ok(skill)
+    }
 }
 
 fn scan_dir_recursive(root: &Path, dir: &Path, out: &mut BTreeMap<String, LoadedSkill>) {

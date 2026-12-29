@@ -85,6 +85,9 @@ pub struct ChatCompletionRequest {
     pub tools: Option<Vec<serde_json::Value>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_choice: Option<serde_json::Value>,
+    /// DeepSeek / Hermes reasoning depth control (`"none"`, `"low"`, `"medium"`, `"high"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
     /// When `true` (used by `SecretReadOnly` / `Detached` sessions), bypasses router cache completely.
     #[serde(default, skip_serializing)]
     pub no_cache: bool,
@@ -815,6 +818,7 @@ mod tests {
             max_tokens: Some(32),
             tools: None,
             tool_choice: None,
+            reasoning_effort: None,
             no_cache: false,
         };
         let key = ModelRouter::cache_key(&det).expect("cache key");

@@ -1,4 +1,4 @@
-name: NERO AI v0.8.0 — Rust-First Full CI (12 Crates + PG19 + Valkey 9 + OPA v1 + Real ReAct Harness + Observability)
+name: NERO AI v0.9.0 — Rust-First Full CI (12 Crates + PG19 Persistence + Valkey 9 + OPA v1 + Hermes/DeepSeek Harness)
 
 on:
   push:
@@ -253,7 +253,7 @@ jobs:
           echo "Valkey 9: ALL PASSED!"
 
   e2e-rust-live:
-    name: Live 6-Service Pure-Rust E2E (nero-apid + 3 Rust Daemons + OPA v1 + Valkey 9)
+    name: Live 7-Service Pure-Rust E2E (nero-apid + PG 19.0 Persistence + 3 Daemons + OPA v1 + Valkey 9)
     runs-on: ubuntu-latest
     services:
       valkey:
@@ -265,6 +265,20 @@ jobs:
           --health-interval=5s
           --health-timeout=3s
           --health-retries=10
+      postgres:
+        image: pgvector/pgvector:pg19
+        env:
+          POSTGRES_DB: nero
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgres_password
+          TZ: UTC
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d nero"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -275,17 +289,24 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Install OPA v1.23.3
+      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..006
+        env:
+          PGPASSWORD: ci_postgres_password
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
           curl -fsSL -o /usr/local/bin/opa https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
           chmod +x /usr/local/bin/opa
+          for f in database/migrations/00*.sql; do
+            psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -f "$f"
+          done
 
       - name: Build all 4 Pure-Rust v4.0 daemons
         run: cargo build --bin nero-apid --bin nero-gpu-managerd --bin nero-tool-gatewayd --bin nero-model-routerd
 
-      - name: Boot 100% Pure-Rust Live Stack + OPA v1 + Valkey 9 and run E2E Wire Tests
+      - name: Boot 100% Pure-Rust Live Stack + PG 19.0 + OPA v1 + Valkey 9 and run E2E Wire Tests
         env:
           NERO_ADMIN_TOKEN: ci-e2e-admin-secret
+          NERO_DATABASE_URL: postgres://nero_runtime:nero_runtime_dev_only@127.0.0.1:5432/nero
           NERO_VALKEY_ADDR: valkey://127.0.0.1:6379/0
           NERO_OPA_URL: http://127.0.0.1:8181/v1/data/nero/tools
         run: |
@@ -321,14 +342,16 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v0.8.0 NERO Instrument + /site + Vault + Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
+          # 1. Verify Rust Control Plane UI (v0.9.0 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
           curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v0.8.0 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v0.9.0 — RUST MISSION CONTROL"
           curl -fsS http://127.0.0.1:8000/ | grep -q "Ghost Mode — Secret Read-Only"
           curl -fsS http://127.0.0.1:8000/ | grep -q "Blackbox Mode — Completely Detached"
           curl -fsS http://127.0.0.1:8000/site | grep -q "Personal autonomous AI OS built in Rust"
+          curl -fsS http://127.0.0.1:8000/llms.txt | grep -q "NERO AI"
           curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
-          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.8.0"'
+          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.9.0"'
+          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"postgres_connected":true'
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
           echo "$TGW_HEALTH" | grep -q '"opa_connected":true'
@@ -448,25 +471,71 @@ jobs:
           curl -fsS http://127.0.0.1:8000/api/v1/observability/timeseries | grep -q '"hooks_fired":4'
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/observability/vector/sync | grep -q '"collection":"nero_memory_v6"'
 
-          # 7b. Verify v0.8.0 Real Harness Tools, Built-In MCP /mcp, Disk Skills, Ghost/Blackbox Isolation & *.darknero.com Domains
+          # 7b. Verify v0.9.0 Real Harness Tools (12), Built-In MCP /mcp, Disk Skills, Ghost/Blackbox Zero-SQL Proof, PG 19.0 Persistence, Sessions (Fork/Compact/ShareGPT) & Cron Scheduler
           curl -fsS http://127.0.0.1:8000/api/v1/domains | grep -q "app.darknero.com"
-          curl -fsS http://127.0.0.1:8000/api/v1/harness/capabilities | grep -q "web_search"
+          curl -fsS http://127.0.0.1:8000/api/v1/harness/capabilities | grep -q "skill_create"
           curl -fsS http://127.0.0.1:8000/api/v1/harness/skills | grep -q "rust-debugger"
           curl -fsS -X POST http://127.0.0.1:8000/mcp \
             -H "Content-Type: application/json" \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"name":"web_search"'
+
+          # Snapshot live PG 19.0 row counts BEFORE Ghost/Blackbox
+          PG_BEFORE=$(curl -fsS http://127.0.0.1:8000/api/v1/persistence/status)
+          echo "$PG_BEFORE" | grep -q '"connected":true'
+          MEM_PG_BEFORE=$(echo "$PG_BEFORE" | jq -r '.memory_items_pg')
+          AUD_PG_BEFORE=$(echo "$PG_BEFORE" | jq -r '.audit_events_pg')
+
+          # Ghost & Blackbox tool executions MUST write ZERO rows to PG 19.0 memory.items AND security.audit_events!
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
+            -d '{"tool_name":"memory_search","arguments":{"query":"E0382"},"memory_mode":"secret_readonly"}' \
+            | grep -q '"allowed":true'
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
             -H "Content-Type: application/json" \
             -d '{"tool_name":"memory_write","arguments":{"subject":"ghost","content":"nope"},"memory_mode":"secret_readonly"}' \
             | grep -q '"allowed":false'
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
             -H "Content-Type: application/json" \
+            -d '{"tool_name":"skill_create","arguments":{"name":"ghost-skill","description":"nope","instructions":"blocked"},"memory_mode":"secret_readonly"}' \
+            | grep -q '"allowed":false'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
             -d '{"tool_name":"memory_search","arguments":{"query":"E0382"},"memory_mode":"detached"}' \
             | grep -q '"allowed":false'
+
+          PG_AFTER_PRIV=$(curl -fsS http://127.0.0.1:8000/api/v1/persistence/status)
+          [ "$(echo "$PG_AFTER_PRIV" | jq -r '.memory_items_pg')" = "$MEM_PG_BEFORE" ]
+          [ "$(echo "$PG_AFTER_PRIV" | jq -r '.audit_events_pg')" = "$AUD_PG_BEFORE" ]
+
+          # Standard positive control: memory_write + Anti-SSRF MUST persist into PostgreSQL 19.0!
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
+            -d '{"tool_name":"memory_write","arguments":{"subject":"ci-pg19-persist","content":"Persisted to PostgreSQL 19.0"},"memory_mode":"standard"}' \
+            | grep -q '"allowed":true'
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
             -H "Content-Type: application/json" \
             -d '{"tool_name":"web_fetch","arguments":{"url":"http://169.254.169.254/latest/meta-data/"},"memory_mode":"standard"}' \
             | grep -q 'anti_ssrf_guard'
+
+          PG_AFTER_STD=$(curl -fsS http://127.0.0.1:8000/api/v1/persistence/status)
+          [ "$(echo "$PG_AFTER_STD" | jq -r '.memory_items_pg')" -gt "$MEM_PG_BEFORE" ]
+          [ "$(echo "$PG_AFTER_STD" | jq -r '.audit_events_pg')" -gt "$AUD_PG_BEFORE" ]
+          echo "$PG_AFTER_STD" | grep -q '"audit_chain_valid_pg":true'
+
+          # 7c. Verify v0.9.0 Hermes x DeepSeek Sessions (Create -> Fork -> Compact -> ShareGPT) & Native Cron Scheduler
+          SESS_ID=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions \
+            -H "Content-Type: application/json" \
+            -d '{"title":"CI Session","profile":"coder"}' | jq -r '.id')
+          [ -n "$SESS_ID" ] && [ "$SESS_ID" != "null" ]
+          curl -fsS -X POST "http://127.0.0.1:8000/api/v1/harness/sessions/${SESS_ID}/fork" \
+            -H "Content-Type: application/json" -d '{}' | grep -q "\"parent_session_id\":\"${SESS_ID}\""
+          curl -fsS -X POST "http://127.0.0.1:8000/api/v1/harness/sessions/${SESS_ID}/compact" \
+            -H "Content-Type: application/json" -d '{"keep_tail":4}' | grep -q '"events_remaining":0'
+          curl -fsS "http://127.0.0.1:8000/api/v1/harness/sessions/${SESS_ID}/sharegpt" \
+            | grep -q '"format":"sharegpt-nero-v1"'
+          curl -fsS http://127.0.0.1:8000/api/v1/harness/schedules | grep -q "sched-pg19-health"
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/schedules/sched-pg19-health/run \
+            -H "Content-Type: application/json" -d '{}' | grep -q '"launched_goal:'
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_sentinel_forensic_incidents 1"

@@ -203,6 +203,15 @@ impl ToolExecutor {
                 available_in_detached: true,
             },
             ToolDescriptor {
+                name: "skill_create".to_string(),
+                category: "skills".to_string(),
+                risk_class: RiskClass::R2,
+                description: "Autonomously create a reusable Hermes-compatible SKILL.md under skills/learned/ (Standard mode only)."
+                    .to_string(),
+                available_in_secret_readonly: false,
+                available_in_detached: false,
+            },
+            ToolDescriptor {
                 name: "mcp_list_tools".to_string(),
                 category: "mcp".to_string(),
                 risk_class: RiskClass::R1,
@@ -358,6 +367,20 @@ impl ToolExecutor {
                     "required": ["subject", "content"]
                 }),
             ));
+            defs.push(fn_schema(
+                "skill_create",
+                "Extract a verified reusable procedure into a portable Hermes-style SKILL.md file (Standard mode only).",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string", "description": "Lowercase slug (a-z, 0-9, '-')" },
+                        "description": { "type": "string", "description": "Concise purpose (>=10 chars)" },
+                        "instructions": { "type": "string", "description": "Step-by-step reusable procedure" },
+                        "agent": { "type": "string", "description": "Target agent name", "default": "nero-core" }
+                    },
+                    "required": ["name", "description", "instructions"]
+                }),
+            ));
         }
 
         defs
@@ -370,9 +393,30 @@ impl ToolExecutor {
             "memory_search" | "skills_list" | "skills_load" | "sql_inspect" | "workspace_list"
             | "workspace_read" => RiskClass::R0,
             "web_search" | "web_fetch" | "mcp_list_tools" => RiskClass::R1,
-            "memory_write" | "mcp_call" => RiskClass::R2,
+            "memory_write" | "skill_create" | "mcp_call" => RiskClass::R2,
             _ => RiskClass::R2,
         }
+    }
+
+    /// Returns `true` when a tool has no side effects and can safely execute in parallel fan-out.
+    #[must_use]
+    pub fn is_read_only_tool(tool_name: &str) -> bool {
+        matches!(
+            tool_name
+                .trim()
+                .to_ascii_lowercase()
+                .replace('.', "_")
+                .as_str(),
+            "web_search"
+                | "web_fetch"
+                | "memory_search"
+                | "skills_list"
+                | "skills_load"
+                | "mcp_list_tools"
+                | "sql_inspect"
+                | "workspace_list"
+                | "workspace_read"
+        )
     }
 
     /// Executes a real built-in tool call (caller MUST already have passed `PreToolUse` + `ToolGateway`!).
@@ -463,6 +507,22 @@ impl ToolExecutor {
                         "error": format!("skill '{name}' not found"),
                         "available": skills.list().into_iter().map(|s| s.name).collect::<Vec<_>>()
                     }),
+                }
+            }
+            "skill_create" | "skills_create" => {
+                if !mode.allows_memory_write() {
+                    return serde_json::json!({
+                        "ok": false,
+                        "error": format!("{}_blocks_skill_create", mode.as_str())
+                    });
+                }
+                let name = args["name"].as_str().unwrap_or_default();
+                let desc = args["description"].as_str().unwrap_or_default();
+                let instructions = args["instructions"].as_str().unwrap_or_default();
+                let agent = args["agent"].as_str().unwrap_or("nero-core");
+                match skills.create_learned_skill(name, desc, instructions, agent) {
+                    Ok(sk) => serde_json::json!({ "ok": true, "skill": sk }),
+                    Err(e) => serde_json::json!({ "ok": false, "error": e }),
                 }
             }
             "mcp_list_tools" => {

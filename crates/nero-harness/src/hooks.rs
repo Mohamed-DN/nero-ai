@@ -232,11 +232,14 @@ impl HookEngine {
                             | "memory.delete"
                             | "memory.sync"
                             | "qdrant.upsert"
+                            | "skill.create"
+                            | "skills.create"
                     ) || tool_norm.starts_with("dreaming.");
                     let is_any_mem = tool_norm.starts_with("memory.")
                         || tool_norm.starts_with("qdrant.")
                         || tool_norm.starts_with("dreaming.")
-                        || tool_norm.starts_with("world.");
+                        || tool_norm.starts_with("world.")
+                        || matches!(tool_norm.as_str(), "skill.create" | "skills.create");
 
                     if mode == "secret_readonly" && is_mem_write {
                         verdict = HookVerdictKind::Deny;

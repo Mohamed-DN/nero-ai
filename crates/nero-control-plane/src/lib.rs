@@ -8,11 +8,13 @@
 //! - World Model + Persistent Goals + Bounded Spawner + MAST Guard + 11-Stage RSI + Dreaming + Arenas
 
 pub mod observability;
+pub mod pg_store;
 
 use crate::observability::{
     AiTelemetryPoint, ObservabilityEngine, OpenInferenceSpan, PortalEndpointStatus,
     VectorSearchReq, VectorSyncReport,
 };
+use crate::pg_store::{PgPersistenceStatus, PgStore};
 use axum::{
     extract::{Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
@@ -27,7 +29,9 @@ use nero_cognitive::{
     MastRuntimeGuard, MissionBudget, ReflexDecision, ReflexRouter, SpawnParams, WorldModel,
     WorldNode, WorldNodeType,
 };
-use nero_contracts::{AutonomyLevel, McpToolPin, MemoryMode, PersistentGrant, RiskClass};
+use nero_contracts::{
+    AutonomyLevel, McpToolPin, MemoryMode, PersistentGrant, PolicyDecisionKind, RiskClass,
+};
 use nero_evolution::{
     DreamingEngine, DreamingSession, DreamingTrigger, IndependentEvaluator, ModelArena,
     RecursiveSelfImprovementEngine, SkillFactory,
@@ -35,9 +39,10 @@ use nero_evolution::{
 use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
 use nero_harness::{
     compute_descriptor_sha256, dispatch_and_execute_tool, dispatch_tool_with_hooks, run_agent_turn,
-    AgentTurnInput, EphemeralTurn, GoalRun, HookEvaluation, HookInvocation, HookSpec,
-    HookVerdictKind, McpServerConfig, NeroHarness, StartGoalRequest, ToolDispatchRequest,
-    ToolDispatchResult, ToolExecutor,
+    AgentTurnInput, CompactionReport, CreateScheduleRequest, EphemeralTurn, GoalRun,
+    HarnessSession, HookEvaluation, HookInvocation, HookSpec, HookVerdictKind, McpServerConfig,
+    NeroHarness, ScheduledJob, SessionEventInput, SessionSummary, StartGoalRequest,
+    ToolDispatchRequest, ToolDispatchResult, ToolExecutor,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -67,7 +72,8 @@ use uuid::Uuid;
 
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
 const PUBLIC_SITE_HTML: &str = include_str!("../../../site/index.html");
-pub const VERSION: &str = "0.8.0";
+const LLMS_TXT: &str = include_str!("../../../llms.txt");
+pub const VERSION: &str = "0.9.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -100,7 +106,7 @@ pub struct NeroControlPlane {
     pub gateway: Arc<ToolGateway>,
     pub gpu: Arc<GpuResourceManager>,
     pub router: Arc<ModelRouter>,
-    pub memory: PermanentMemoryEngine,
+    pub memory: Arc<PermanentMemoryEngine>,
     pub artifacts: ClaimCheckStore,
     pub world: WorldModel,
     pub goals: GoalManager,
@@ -114,6 +120,7 @@ pub struct NeroControlPlane {
     pub sentinel: NeroSentinelEngine,
     pub harness: NeroHarness,
     pub observability: ObservabilityEngine,
+    pub pg: PgStore,
     database_addr: Option<String>,
     missions: RwLock<HashMap<String, Mission>>,
     http_requests_total: AtomicU64,
@@ -134,7 +141,7 @@ impl NeroControlPlane {
             gateway,
             gpu,
             router,
-            memory: PermanentMemoryEngine::new(true),
+            memory: Arc::new(PermanentMemoryEngine::new(true)),
             artifacts: ClaimCheckStore::default(),
             world: WorldModel::new(),
             goals: GoalManager::new(),
@@ -148,6 +155,7 @@ impl NeroControlPlane {
             sentinel: NeroSentinelEngine::new(),
             harness: NeroHarness::new(),
             observability: ObservabilityEngine::from_env(),
+            pg: PgStore::from_env(),
             database_addr,
             missions: RwLock::new(HashMap::new()),
             http_requests_total: AtomicU64::new(0),
@@ -156,8 +164,46 @@ impl NeroControlPlane {
         state
     }
 
-    /// Checks live TCP reachability of the configured PostgreSQL 18 datastore.
+    /// Hydrates persisted memory items, missions, and goals from PostgreSQL 19.0 on startup.
+    /// Returns `(memories_loaded, missions_loaded, goals_loaded)`.
+    pub async fn hydrate_from_pg(&self) -> (usize, usize, usize) {
+        if !self.pg.is_configured() {
+            return (0, 0, 0);
+        }
+        let mut mem_n = 0usize;
+        if let Ok(items) = self.pg.load_memory_items().await {
+            for item in items {
+                let _ = self.memory.ingest(item);
+                mem_n += 1;
+            }
+        }
+        let mut mis_n = 0usize;
+        if let Ok(missions) = self.pg.load_missions().await {
+            let mut g = self.missions.write().unwrap_or_else(|e| e.into_inner());
+            for m in missions {
+                g.insert(m.id.clone(), m);
+                mis_n += 1;
+            }
+        }
+        let mut goal_n = 0usize;
+        if let Ok(goals) = self.pg.load_goals().await {
+            let existing_ids: std::collections::HashSet<String> =
+                self.goals.list_goals().into_iter().map(|g| g.id).collect();
+            for goal in goals {
+                if !existing_ids.contains(&goal.id) {
+                    let _ = self.goals.create_goal(goal);
+                    goal_n += 1;
+                }
+            }
+        }
+        (mem_n, mis_n, goal_n)
+    }
+
+    /// Checks live reachability of the configured PostgreSQL 19.0 datastore.
     pub async fn check_postgres_reachable(&self) -> bool {
+        if self.pg.ping().await {
+            return true;
+        }
         let Some(ref addr) = self.database_addr else {
             return false;
         };
@@ -475,10 +521,46 @@ struct NeroChatReq {
     /// Optional skill names from `skills/` to inject into the system prompt.
     #[serde(default)]
     active_skills: Vec<String>,
+    /// Optional durable append-only session ID (`Standard` mode only; ignored in Ghost & Blackbox).
+    #[serde(default)]
+    session_id: Option<String>,
+    /// DeepSeek / Hermes reasoning effort (`"auto"`, `"none"`, `"low"`, `"medium"`, `"high"`).
+    #[serde(default)]
+    reasoning_effort: Option<String>,
     #[serde(default)]
     temperature: Option<f64>,
     #[serde(default)]
     max_tokens: Option<u32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CreateSessionReq {
+    title: String,
+    #[serde(default = "default_chat_profile")]
+    profile: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ForkSessionReq {
+    #[serde(default)]
+    at_seq: Option<u64>,
+    #[serde(default)]
+    title: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct CompactSessionReq {
+    #[serde(default = "default_keep_tail")]
+    keep_tail: usize,
+}
+
+const fn default_keep_tail() -> usize {
+    4
+}
+
+#[derive(Debug, Deserialize)]
+struct ToggleScheduleReq {
+    enabled: bool,
 }
 
 const fn default_true_flag() -> bool {
@@ -530,10 +612,12 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
     Router::new()
         .route("/", get(ui_handler))
         .route("/site", get(public_site_handler))
+        .route("/llms.txt", get(llms_txt_handler))
         .route("/mcp", post(mcp_jsonrpc_handler))
         .route("/metrics", get(metrics_handler))
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/overview", get(overview_handler))
+        .route("/api/v1/persistence/status", get(persistence_status))
         .route("/api/v1/domains", get(local_domains_handler))
         .route("/api/v1/events/stream", get(sse_handler))
         .route("/api/v1/missions", get(list_missions).post(create_mission))
@@ -609,6 +693,35 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/harness/goals/{id}", get(harness_get_goal))
         .route("/api/v1/harness/goals/{id}/step", post(harness_step_goal))
         .route("/api/v1/harness/goals/{id}/stop", post(harness_stop_goal))
+        .route(
+            "/api/v1/harness/sessions",
+            get(harness_list_sessions).post(harness_create_session),
+        )
+        .route("/api/v1/harness/sessions/{id}", get(harness_get_session))
+        .route(
+            "/api/v1/harness/sessions/{id}/fork",
+            post(harness_fork_session),
+        )
+        .route(
+            "/api/v1/harness/sessions/{id}/compact",
+            post(harness_compact_session),
+        )
+        .route(
+            "/api/v1/harness/sessions/{id}/sharegpt",
+            get(harness_export_sharegpt),
+        )
+        .route(
+            "/api/v1/harness/schedules",
+            get(harness_list_schedules).post(harness_create_schedule),
+        )
+        .route(
+            "/api/v1/harness/schedules/{id}",
+            patch(harness_toggle_schedule).delete(harness_delete_schedule),
+        )
+        .route(
+            "/api/v1/harness/schedules/{id}/run",
+            post(harness_run_schedule),
+        )
         .route("/api/v1/observability/portals", get(observability_portals))
         .route(
             "/api/v1/observability/timeseries",
@@ -662,6 +775,13 @@ async fn ui_handler() -> Html<&'static str> {
 
 async fn public_site_handler() -> Html<&'static str> {
     Html(PUBLIC_SITE_HTML)
+}
+
+async fn llms_txt_handler() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        LLMS_TXT,
+    )
 }
 
 async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
@@ -787,11 +907,13 @@ async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde
         "models": models,
         "sentinel": st.sentinel.summary_json(),
         "harness": {
-            "name": "NERO Native Rust Harness",
+            "name": "NERO Native Rust Harness (Hermes x DeepSeek Synthesis)",
             "hooks_registered": st.harness.hooks.list().len(),
             "tools_registered": st.harness.tools.list_tool_descriptors().len(),
             "disk_skills_loaded": st.harness.skills.list().len(),
             "mcp_servers": st.harness.tools.list_mcp_servers().len(),
+            "sessions": st.harness.sessions.list().len(),
+            "schedules": st.harness.scheduler.list().len(),
             "goal_runs": st.harness.goals.list_runs().len(),
         },
     }))
@@ -832,6 +954,7 @@ async fn create_mission(
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .insert(mission.id.clone(), mission.clone());
+    let _ = st.pg.upsert_mission(&mission).await;
     (StatusCode::CREATED, Json(mission))
 }
 
@@ -845,11 +968,15 @@ async fn control_mission(
         "cancel" => MissionStatus::Cancelled,
         _ => return Err(StatusCode::BAD_REQUEST),
     };
-    let mut g = st.missions.write().unwrap_or_else(|e| e.into_inner());
-    let m = g.get_mut(&id).ok_or(StatusCode::NOT_FOUND)?;
-    m.status = next_status;
-    m.updated_at = Timestamp::now();
-    Ok(Json(m.clone()))
+    let updated = {
+        let mut g = st.missions.write().unwrap_or_else(|e| e.into_inner());
+        let m = g.get_mut(&id).ok_or(StatusCode::NOT_FOUND)?;
+        m.status = next_status;
+        m.updated_at = Timestamp::now();
+        m.clone()
+    };
+    let _ = st.pg.upsert_mission(&updated).await;
+    Ok(Json(updated))
 }
 
 async fn reprioritize_mission(
@@ -857,11 +984,15 @@ async fn reprioritize_mission(
     Path(id): Path<String>,
     Json(req): Json<PriorityReq>,
 ) -> Result<Json<Mission>, StatusCode> {
-    let mut g = st.missions.write().unwrap_or_else(|e| e.into_inner());
-    let m = g.get_mut(&id).ok_or(StatusCode::NOT_FOUND)?;
-    m.priority = req.priority.clamp(1, 10);
-    m.updated_at = Timestamp::now();
-    Ok(Json(m.clone()))
+    let updated = {
+        let mut g = st.missions.write().unwrap_or_else(|e| e.into_inner());
+        let m = g.get_mut(&id).ok_or(StatusCode::NOT_FOUND)?;
+        m.priority = req.priority.clamp(1, 10);
+        m.updated_at = Timestamp::now();
+        m.clone()
+    };
+    let _ = st.pg.upsert_mission(&updated).await;
+    Ok(Json(updated))
 }
 
 async fn list_goals(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<Goal>> {
@@ -872,7 +1003,9 @@ async fn create_goal(
     State(st): State<Arc<NeroControlPlane>>,
     Json(goal): Json<Goal>,
 ) -> (StatusCode, Json<Goal>) {
-    (StatusCode::CREATED, Json(st.goals.create_goal(goal)))
+    let created = st.goals.create_goal(goal);
+    let _ = st.pg.upsert_goal(&created).await;
+    (StatusCode::CREATED, Json(created))
 }
 
 async fn authorize_goal(
@@ -884,10 +1017,12 @@ async fn authorize_goal(
     if !st.gateway.verify_admin_headers(&headers) {
         return Err(StatusCode::UNAUTHORIZED);
     }
-    st.goals
+    let updated = st
+        .goals
         .authorize_goal(&id, "admin", req.initiative_policy)
-        .map(Json)
-        .map_err(|_| StatusCode::NOT_FOUND)
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let _ = st.pg.upsert_goal(&updated).await;
+    Ok(Json(updated))
 }
 
 async fn list_world_nodes(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<WorldNode>> {
@@ -915,11 +1050,17 @@ async fn list_memory(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<Memory
     Json(st.memory.list_items())
 }
 
+async fn persistence_status(State(st): State<Arc<NeroControlPlane>>) -> Json<PgPersistenceStatus> {
+    Json(st.pg.status_snapshot().await)
+}
+
 async fn ingest_memory(
     State(st): State<Arc<NeroControlPlane>>,
     Json(item): Json<MemoryItem>,
 ) -> (StatusCode, Json<MemoryItem>) {
-    (StatusCode::CREATED, Json(st.memory.ingest(item)))
+    let saved = st.memory.ingest(item);
+    let _ = st.pg.persist_memory_item(&saved).await;
+    (StatusCode::CREATED, Json(saved))
 }
 
 async fn search_memory(
@@ -1044,6 +1185,32 @@ async fn autonomous_chat(
         req.profile.clone()
     };
 
+    // Hydrate session history & compacted summary ONLY in Standard mode (Ghost/Blackbox stay strictly stateless/volatile!)
+    let mut effective_history = req.history.clone();
+    let mut compacted_summary: Option<String> = None;
+    let active_session_id = if req.memory_mode.allows_memory_write() {
+        req.session_id.clone()
+    } else {
+        None
+    };
+    if let Some(ref sid) = active_session_id {
+        if let Some(sess) = st.harness.sessions.get(sid) {
+            compacted_summary = sess.compacted_summary;
+            if effective_history.is_empty() {
+                effective_history = sess
+                    .events
+                    .into_iter()
+                    .filter(|e| e.role == "user" || e.role == "assistant")
+                    .map(|e| EphemeralTurn {
+                        role: e.role,
+                        content: e.content,
+                        reasoning_content: e.reasoning_content,
+                    })
+                    .collect();
+            }
+        }
+    }
+
     let run_id = Uuid::new_v4().to_string();
     let turn = run_agent_turn(
         AgentTurnInput {
@@ -1051,10 +1218,12 @@ async fn autonomous_chat(
             profile: &profile,
             routed_agent: &reflex.target_agent,
             message: &req.message,
-            history: &req.history,
+            history: &effective_history,
+            compacted_summary: compacted_summary.as_deref(),
             memory_mode: req.memory_mode,
             enable_tools: req.enable_tools,
             active_skills: &req.active_skills,
+            reasoning_effort: req.reasoning_effort.as_deref(),
             temperature: req.temperature,
             max_tokens: req.max_tokens,
             max_tool_rounds: 4,
@@ -1080,10 +1249,29 @@ async fn autonomous_chat(
     let tps_rounded = (tps * 100.0).round() / 100.0;
 
     // STRICT MEMORY ISOLATION ENFORCEMENT:
-    // Only `MemoryMode::Standard` persists episodes, AI telemetry ring buffer, and Phoenix OTLP traces!
-    // `SecretReadOnly` ("Ghost") & `Detached` ("Blackbox") leave ZERO server-side traces or memory writes.
+    // Only `MemoryMode::Standard` persists episodes, SessionLogStore, PG19, telemetry, and Phoenix OTLP traces!
+    // `SecretReadOnly` ("Ghost") & `Detached` ("Blackbox") leave ZERO server-side traces or writes.
     let persisted = req.memory_mode.allows_memory_write();
     if persisted {
+        if let Some(ref sid) = active_session_id {
+            let _ = st.harness.sessions.append(
+                sid,
+                SessionEventInput {
+                    role: "user".to_string(),
+                    content: req.message.clone(),
+                    ..SessionEventInput::default()
+                },
+            );
+            let _ = st.harness.sessions.append(
+                sid,
+                SessionEventInput {
+                    role: "assistant".to_string(),
+                    content: turn.reply.clone(),
+                    reasoning_content: turn.reasoning_content.clone(),
+                    ..SessionEventInput::default()
+                },
+            );
+        }
         let mut episode = MemoryItem::new(
             MemoryKind::Episode,
             format!("chat:{profile}"),
@@ -1096,7 +1284,8 @@ async fn autonomous_chat(
         );
         episode.source_type = "chat".to_string();
         episode.source_ref = format!("agent:{}", reflex.target_agent);
-        let _ = st.memory.ingest(episode);
+        let saved_ep = st.memory.ingest(episode);
+        let _ = st.pg.persist_memory_item(&saved_ep).await;
 
         st.observability.record_ai_sample(AiTelemetryPoint {
             recorded_at: Timestamp::now(),
@@ -1134,7 +1323,11 @@ async fn autonomous_chat(
         "memory_persisted": persisted,
         "memory_count_after": st.memory.list_items().len(),
         "memory_citations": turn.memory_citations,
+        "prompt_tiers": turn.prompt_tiers,
+        "parallel_batches": turn.parallel_batches,
+        "runaway_breaks": turn.runaway_breaks,
         "tool_traces": turn.tool_traces,
+        "session_id": active_session_id,
         "latency_ms": latency_ms,
         "tokens_per_sec": tps_rounded,
         "usage": turn.raw_usage,
@@ -1190,9 +1383,18 @@ async fn local_domains_handler() -> Json<serde_json::Value> {
 async fn harness_capabilities(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
     let searxng_reachable = st.harness.tools.probe_searxng().await;
     Json(serde_json::json!({
-        "name": "NERO Native Rust Autonomous Harness",
+        "name": "NERO Native Rust Harness (Hermes x DeepSeek x Best-of-Harnesses Synthesis)",
         "version": VERSION,
-        "architecture": "Pure-Rust ReAct OpenAI Tool Loop + 9 Lifecycle Hooks + Zero-Trust ToolGateway (OPA v1 + Valkey 9 + Anti-SSRF) + MCP Streamable HTTP JSON-RPC 2.0 + Disk SkillCatalog + Non-Stop /goal Loop",
+        "architecture": "3-Tier KV-Cacheable Prompt Compiler (SOUL.md) + DeepSeek reasoning_content Passthrough & Effort Control + Parallel Read-Only Tool Fan-Out + Runaway Guard + Append-Only Session Fork/Compact/ShareGPT + Hermes Autonomous skill_create + 9 Hooks + Zero-Trust OPA/PG19/Valkey + Cron Scheduler",
+        "synthesis_features": [
+            "hermes:3_tier_prompt_compiler_soul_md",
+            "hermes:autonomous_skill_create_and_compaction",
+            "hermes:sharegpt_trajectory_export_and_cron",
+            "deepseek_dsh:interleaved_reasoning_content_and_effort",
+            "deepseek_dsh:append_only_session_log_and_fork",
+            "best_of_harnesses:parallel_ro_tools_runaway_guard_and_llms_txt",
+            "nero_os:pg19_force_rls_and_ghost_blackbox_zero_audit"
+        ],
         "memory_modes": [
             { "id": "standard", "label": "Standard", "reads_memory": true, "writes_memory": true, "emits_traces": true },
             { "id": "secret_readonly", "label": "Ghost (Secret Read-Only)", "reads_memory": true, "writes_memory": false, "emits_traces": false },
@@ -1203,13 +1405,16 @@ async fn harness_capabilities(State(st): State<Arc<NeroControlPlane>>) -> Json<s
             "searxng_url": st.harness.tools.searxng_url(),
             "searxng_reachable": searxng_reachable,
             "fallback_search": "Wikipedia HTTPS API when SearXNG offline",
-            "browser_automation": "not_running_in_container (external Playwright optional)"
+            "browser_automation": "not_running_in_container (external Playwright MCP optional)"
         },
         "tools": st.harness.tools.list_tool_descriptors(),
         "hooks": st.harness.hooks.list(),
         "skills": st.harness.skills.list(),
         "mcp_servers": st.harness.tools.list_mcp_servers(),
-        "builtin_mcp_endpoint": "/mcp"
+        "sessions": st.harness.sessions.list(),
+        "schedules": st.harness.scheduler.list(),
+        "builtin_mcp_endpoint": "/mcp",
+        "llms_txt_endpoint": "/llms.txt"
     }))
 }
 
@@ -1272,6 +1477,34 @@ async fn harness_execute_tool(
 
     if req.memory_mode.allows_telemetry_persist() {
         st.observability.record_hook_eval(!res.allowed);
+        let dec = if res.allowed {
+            PolicyDecisionKind::Allow
+        } else {
+            PolicyDecisionKind::Deny
+        };
+        let _ = st
+            .pg
+            .append_audit_event(
+                &format!("agent:{}", dispatch_req.agent_name),
+                &dispatch_req.run_id,
+                &dispatch_req.tool_name,
+                dispatch_req.risk_class,
+                false,
+                dec,
+                &res.reason,
+                "harness-exec",
+            )
+            .await;
+        if res.allowed
+            && dispatch_req.tool_name.replace('.', "_") == "memory_write"
+            && res.sanitized_output["ok"] == true
+        {
+            if let Some(new_id) = res.sanitized_output["id"].as_str() {
+                if let Some(item) = st.memory.list_items().into_iter().find(|i| i.id == new_id) {
+                    let _ = st.pg.persist_memory_item(&item).await;
+                }
+            }
+        }
     }
     Json(res)
 }
@@ -1711,6 +1944,130 @@ async fn harness_stop_goal(
         .ok_or(StatusCode::NOT_FOUND)
 }
 
+async fn harness_list_sessions(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<Vec<SessionSummary>> {
+    Json(st.harness.sessions.list())
+}
+
+async fn harness_create_session(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<CreateSessionReq>,
+) -> (StatusCode, Json<HarnessSession>) {
+    (
+        StatusCode::CREATED,
+        Json(st.harness.sessions.create(req.title, req.profile)),
+    )
+}
+
+async fn harness_get_session(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+) -> Result<Json<HarnessSession>, StatusCode> {
+    st.harness
+        .sessions
+        .get(&id)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn harness_fork_session(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+    Json(req): Json<ForkSessionReq>,
+) -> Result<(StatusCode, Json<HarnessSession>), StatusCode> {
+    st.harness
+        .sessions
+        .fork(&id, req.at_seq, req.title)
+        .map(|s| (StatusCode::CREATED, Json(s)))
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn harness_compact_session(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+    Json(req): Json<CompactSessionReq>,
+) -> Result<Json<CompactionReport>, StatusCode> {
+    st.harness
+        .sessions
+        .compact(&id, req.keep_tail)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn harness_export_sharegpt(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    st.harness
+        .sessions
+        .export_sharegpt(&id)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn harness_list_schedules(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<Vec<ScheduledJob>> {
+    Json(st.harness.scheduler.list())
+}
+
+async fn harness_create_schedule(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<CreateScheduleRequest>,
+) -> (StatusCode, Json<ScheduledJob>) {
+    (StatusCode::CREATED, Json(st.harness.scheduler.create(req)))
+}
+
+async fn harness_toggle_schedule(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+    Json(req): Json<ToggleScheduleReq>,
+) -> Result<Json<ScheduledJob>, StatusCode> {
+    st.harness
+        .scheduler
+        .toggle(&id, req.enabled)
+        .map(Json)
+        .ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn harness_delete_schedule(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if st.harness.scheduler.delete(&id) {
+        Ok(Json(serde_json::json!({ "deleted": id })))
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
+async fn harness_run_schedule(
+    State(st): State<Arc<NeroControlPlane>>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    if st.gateway.kill_switch_enabled() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let job = st.harness.scheduler.get(&id).ok_or(StatusCode::NOT_FOUND)?;
+    let run = st.harness.goals.create_run(&StartGoalRequest {
+        objective: format!("[Schedule: {}] {}", job.name, job.prompt),
+        profile: job.profile.clone(),
+        max_iterations: 4,
+        memory_mode: MemoryMode::Standard,
+        enable_tools: true,
+        acceptance_criteria: vec!["schedule_objective_verified".to_string()],
+    });
+    let updated = st
+        .harness
+        .scheduler
+        .record_run(&id, format!("launched_goal:{}", run.id));
+    Ok(Json(serde_json::json!({
+        "schedule": updated,
+        "goal_run": run,
+    })))
+}
+
 async fn observability_portals(
     State(st): State<Arc<NeroControlPlane>>,
 ) -> Json<Vec<PortalEndpointStatus>> {
@@ -1844,12 +2201,15 @@ mod tests {
                 assert!(result.0.sanitized_output["results"]
                     .to_string()
                     .contains("E0382"));
-                // Characterize the current in-memory policy log separately from hook telemetry.
-                assert_eq!(audit_after.checked_rows, audit_before.checked_rows + 1);
-            } else {
-                assert_eq!(audit_after, audit_before);
             }
+            // Fixed after peer review #319/#321: ALL 4 Ghost & Blackbox cases leave the
+            // policy audit chain completely unchanged (zero audit rows, zero Valkey events).
+            assert_eq!(
+                audit_after, audit_before,
+                "{mode:?} {tool} must leave audit unchanged"
+            );
         }
+        let audit_before_std = cp.gateway.verify_audit().await;
         let standard = harness_execute_tool(
             State(Arc::clone(&cp)),
             Json(ExecuteToolReq {
@@ -1863,6 +2223,13 @@ mod tests {
         assert!(standard.0.allowed);
         assert!(counts().1 > baseline.1);
         assert_eq!(counts().2, baseline.2 + 1);
+        let audit_after_std = cp.gateway.verify_audit().await;
+        assert!(audit_after_std.valid);
+        assert_eq!(
+            audit_after_std.checked_rows,
+            audit_before_std.checked_rows + 1,
+            "Standard mode positive control must record policy audit"
+        );
     }
 
     #[tokio::test]

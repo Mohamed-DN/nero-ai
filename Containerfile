@@ -9,7 +9,7 @@ FROM docker.io/library/rust:1-slim-trixie AS builder
 
 ENV CARGO_HTTP_MULTIPLEXING=false
 WORKDIR /src
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock* SOUL.md llms.txt ./
 COPY crates ./crates
 COPY evaluations ./evaluations
 COPY site ./site
@@ -30,7 +30,8 @@ COPY --from=builder /src/target/release/nero-gpu-managerd /usr/local/bin/nero-gp
 COPY --from=builder /src/target/release/nero-model-routerd /usr/local/bin/nero-model-routerd
 COPY --from=builder /src/target/release/nero-cli /usr/local/bin/nero
 COPY --from=builder /src/target/release/nero-rust-arena /usr/local/bin/nero-rust-arena
-COPY skills /app/skills
+COPY --chown=10001:10001 skills /app/skills
+RUN mkdir -p /app/skills/learned && chown -R 10001:10001 /app/skills
 
 ENV NERO_SKILLS_DIR=/app/skills
 

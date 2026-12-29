@@ -6,7 +6,7 @@
 //! - `NERO_VALKEY_ADDR` (live Valkey 9 address e.g. `valkey://127.0.0.1:6379/0`)
 //! - `NERO_OPA_URL` (live OPA v1 PDP URL e.g. `http://127.0.0.1:8181/v1/data/nero/tools`)
 
-use nero_control_plane::{build_router, NeroControlPlane};
+use nero_control_plane::{build_router, NeroControlPlane, VERSION};
 use nero_gpu_manager::GpuResourceManager;
 use nero_model_router::ModelRouter;
 use nero_tool_gateway::{opa::OpaHttpClient, valkey::ValkeyClient, ToolGateway};
@@ -40,11 +40,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let gpu = Arc::new(GpuResourceManager::for_rtx_5070_ti(true));
     let router = Arc::new(ModelRouter::from_env());
     let control_plane = Arc::new(NeroControlPlane::new(Arc::new(gw), gpu, router));
+    let (h_mem, h_mis, h_goals) = control_plane.hydrate_from_pg().await;
 
     let app = build_router(control_plane);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     println!(
-        "nero-apid v0.7.0 (100% Rust Control Plane + Harness + Observability + PG19 + Basalt/Ollama) listening on http://{bind_addr}"
+        "nero-apid v{VERSION} (PG19 hydrated: {h_mem} memories, {h_mis} missions, {h_goals} goals) listening on http://{bind_addr}"
     );
 
     axum::serve(listener, app)
