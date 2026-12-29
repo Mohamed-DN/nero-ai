@@ -1,0 +1,124 @@
+"""Offline browser contract. Run python tests/test_console_ui.py with Playwright Chromium installed."""
+
+import json
+import unittest
+from pathlib import Path
+from urllib.parse import urlsplit
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    sync_playwright = None
+
+HTML = Path(__file__).resolve().parents[1] / "crates/nero-control-plane/src/static/index.html"
+
+
+@unittest.skipIf(sync_playwright is None, "optional Playwright browser checks")
+class ConsoleTests(unittest.TestCase):
+    def test_workspace(self):
+        requests = []
+        errors = []
+        session = {"id": "test", "title": "L'API <em>test</em>", "profile": "coder", "event_count": 2}
+        events = [
+            {"role": "user", "content": "first"},
+            {"role": "assistant", "content": "**answer**", "reasoning_content": "private reasoning"},
+            {"role": "tool", "content": "private metadata"},
+        ]
+
+        def respond(route):
+            req = route.request
+            url = urlsplit(req.url)
+            if url.hostname != "localhost":
+                route.abort()
+                return
+            path = url.path
+            requests.append((path, req.post_data_json if req.post_data else None))
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/sessions"):
+                route.fulfill(json=[session] if req.method == "GET" else {"id": "fresh", "title": "New"})
+            elif path.endswith("/sessions/test"):
+                route.fulfill(json={**session, "events": events})
+            elif path.endswith("/chat/stream"):
+                payload = {
+                    "reply": "```rust\nlet a = 1;\n```",
+                    "profile": "coder",
+                    "routed_agent": "agent",
+                    "tokens_per_sec": 12,
+                    "latency_ms": 32,
+                }
+                route.fulfill(
+                    content_type="text/event-stream",
+                    body='event: delta\ndata: {"text":"Hi"}\n\nevent: done\ndata: '
+                    + json.dumps(payload)
+                    + "\n\n",
+                )
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT")
+            page.set_default_timeout(3500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.fill("#chatInput", "pending draft")
+            page.click("#recents button")
+            page.wait_for_selector("#chatLog strong")
+            self.assertNotIn("private", page.inner_text("#chatLog"))
+            self.assertEqual(page.locator("#activeSessionBar em").count(), 0)
+            page.fill("#chatInput", "continue")
+            page.press("#chatInput", "Shift+Enter")
+            self.assertEqual(page.input_value("#chatInput"), "continue\n")
+            page.press("#chatInput", "Enter")
+            page.wait_for_selector("#chatLog pre")
+            page.click(".new-chat")
+            self.assertEqual(page.inner_text("#chatLog"), "")
+            self.assertEqual(page.input_value("#chatInput"), "pending draft")
+            page.fill("#chatInput", "")
+            page.click(".suggest button:first-child")
+            page.click("#options")
+            page.uncheck("#chatToolsToggle")
+            page.click("#send")
+            page.wait_for_selector("#chatLog pre")
+            calls = [body for path, body in requests if path.endswith("/chat/stream")]
+            self.assertEqual([body["session_id"] for body in calls], ["test", "fresh"])
+            self.assertFalse(calls[-1]["enable_tools"])
+            self.assertEqual(calls[-1]["profile"], "coder")
+            page.evaluate("""() => {
+                const original=window.fetch;
+                window.fetch=(url,options)=>url.endsWith('/stream')
+                    ? new Promise((_,reject)=>options.signal.onabort=()=>reject(options.signal.reason))
+                    : original(url,options);
+            }""")
+            page.fill("#chatInput", "hold")
+            page.click("#send")
+            page.click("#disconnect")
+            page.wait_for_selector("#send:enabled")
+            self.assertIn("interrotta", page.inner_text("#chatMeta"))
+            self.assertEqual(page.input_value("#chatInput"), "hold")
+            page.click(".new-chat")
+            page.click(".suggest button:nth-child(2)")
+            self.assertTrue(page.locator("#goalObjInput").is_visible())
+            self.assertFalse(page.locator("#toolExecArgs").is_visible())
+            page.click("#langEn")
+            page.click("#themeBtn")
+            page.keyboard.press("Control+k")
+            page.fill("#paletteQuery", "dashboard")
+            page.keyboard.press("ArrowDown")
+            page.keyboard.press("Enter")
+            page.wait_for_selector("#view-dashboard.active")
+            self.assertIn("Offline", page.inner_text("#syncState"))
+            for width in (320, 390, 768, 1360):
+                page.set_viewport_size({"width": width, "height": 820})
+                for view in ("console", "dashboard", "vault", "harness", "observability", "governance"):
+                    page.evaluate("name=>switchView(name)", view)
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, view)
+            self.assertFalse(any("proxmox" in path for path, _ in requests))
+            self.assertEqual(errors, [])
+            browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

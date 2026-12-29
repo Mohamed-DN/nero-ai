@@ -9,6 +9,14 @@ This document is the single entry point for **any AI agent** (Claude Code, Codex
 
 ---
 
+## Console update after v1.0.0 (local, unreleased)
+
+The [console](crates/nero-control-plane/src/static/index.html) opens in chat. Standard sends create a harness session on the first message and include its ID on subsequent requests. Titles use the first 60 characters of the normalized message. The sidebar lists the ten most recent sessions. Ctrl/Cmd+K searches all session titles. Drafts are held only in the open page. Private modes retain their separate paths. Disconnecting an SSE reader cannot cancel work already running on the server.
+
+Dashboard holds telemetry, Governance holds administrative controls and Sentinel requires an explicit refresh to query Proxmox status. Harness tabs separate goals, tool execution, sessions, schedules, inventory and hooks. Rebuild the embedded HTML with the API binary for release. No migration is needed. The release and CI badges above refer to the prior build.
+
+Run `python tests/test_console_ui.py` with Playwright and its Chromium binary installed. The browser contract uses simulated streams and offline fixtures. Local read-only checks covered the running API via a separate preview server. Real inference, live writes, mobile hardware and release packaging still need validation. Roll back by reverting the console commit and rebuilding the previous API image.
+
 ## 1. Copy-Paste Bootstrap Prompt for Any AI Agent
 
 Share this block verbatim when starting a new session on any AI platform:

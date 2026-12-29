@@ -279,55 +279,164 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { animation: none !important; transition: none !important; }
     }
+    /* Chat workspace */
+    [hidden] {display:none!important}
+    .shell {grid-template-columns:236px minmax(0,1fr)}
+    .ico {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+    .mark {width:25px;color:var(--vermilion)}
+    .brand {border:0;margin:0;padding:4px 8px 24px}
+    .brand-left {font-size:17px;letter-spacing:.04em}
+    .rail {gap:24px;scrollbar-width:thin}
+    .rail .nav-btn,.new-chat,.bare,.suggest button {display:flex;align-items:center;gap:11px;font-size:14px;font-weight:500;justify-content:flex-start;background:none;border-color:transparent;padding:9px 10px;color:var(--ink)}
+    .rail .nav-btn:not(.active) {color:color-mix(in srgb,var(--ink) 80%,var(--muted))}
+    .nav-btn .ico {color:var(--muted)}
+    .rail .nav-btn.active,.rail button:hover,.bare:hover,.suggest button:hover {background:var(--surface-raised)}
+    .nav-btn.active .ico {color:var(--vermilion)}
+    .nav-count,kbd {margin-left:auto;color:var(--muted);font:11px var(--font-mono)}
+    .new-chat {width:100%;border:1px solid var(--hairline-strong);background:var(--surface-raised);margin-bottom:5px;border-radius:9px}
+    .new-chat .ico {color:var(--vermilion)}
+    .rail-section-label {padding:24px 10px 9px}
+    #recents {font-size:13px;color:var(--muted);padding:0 10px;overflow:hidden}
+    #recents button {display:block;text-align:left;width:100%;padding:8px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:none;background:none;color:inherit}
+    #recents button:is(:hover,[aria-current=true]) {color:var(--ink)}
+    .shade {display:none}
+    .workspace .topbar {flex-wrap:nowrap;gap:6px;padding:12px 20px;min-height:62px;background:var(--canvas);border:0}
+    .topbar strong {font:600 16px var(--font-display)}
+    .workspace .topbar {justify-content:flex-start}
+    #activeSessionBar[hidden]+#safety {margin-left:auto}
+    #activeSessionBar[hidden]+#safety[hidden]+button {margin-left:auto}
+    #chatProfile {field-sizing:content}
+    #view-dashboard h2 {font:600 16px var(--font-display);margin:0}
+    #view-dashboard .pill {max-width:100%;overflow:hidden;text-overflow:ellipsis}
+    #view-dashboard .kpi-cell {min-width:0;overflow-wrap:anywhere}
+    #view-dashboard .sys-row {gap:12px}
+    #view-dashboard .sys-row span:last-child {text-align:right}
+    #trend {margin:14px 0}
+    .tabline {display:flex;gap:8px;overflow-x:auto;border-bottom:1px solid var(--hairline);margin-bottom:20px}
+    .tabline button {border:0;border-bottom:2px solid transparent;border-radius:0;padding:12px;background:none;color:var(--muted)}
+    .tabline button[aria-pressed=true] {border-color:var(--vermilion);color:var(--ink)}
+    #view-harness>.grid-even {display:contents}
+    #view-harness .panel {margin:0 auto 18px;overflow-wrap:anywhere}
+    #view-harness .row {flex-wrap:wrap}
+    #view-harness .code-out {white-space:pre-wrap;overflow-wrap:anywhere}
+    .rail:has(~main #view-vault.active) #recents,.rail:has(~main #view-vault.active) .rail-section-label:has(+ #recents) {display:none}
+    .nav-count:empty {display:none}
+    #chatLog .msg {flex-shrink:0}
+    .welcome .mark,.brand .mark {flex-shrink:0}
+    #view-console:not(.empty) .compose {margin-top:auto}
+    #activeSessionBar {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);margin-left:8px}
+    #safety {color:var(--danger)}
+    .bare {padding:8px;color:var(--muted);gap:3px}
+    .content {margin:0 auto}
+    .content:has(#view-console.active) {padding:0 min(4vw,36px);width:100%;max-width:856px}
+    #view-console.active {height:calc(100dvh - 62px);display:flex;flex-direction:column;justify-content:center;position:relative;padding-bottom:44px}
+    .welcome,.suggest {display:none}
+    .empty .welcome {display:flex;align-items:center;justify-content:center;gap:16px;margin-bottom:32px}
+    .welcome .mark {width:43px}
+    h1 {font:600 clamp(28px,3vw,40px)/1.15 var(--font-display);letter-spacing:-.04em;margin:0}
+    .compose {background:var(--surface-raised);border:1px solid var(--hairline-strong);padding:18px 16px 13px;border-radius:22px;position:relative;transition:border-color 150ms var(--ease-out)}
+    .compose:focus-within {border-color:color-mix(in srgb,var(--ink) 33%,transparent)}
+    #chatInput {width:100%;resize:none;background:none;border:none;color:var(--ink);font:16px/1.6 var(--font-body);padding:0 5px;outline:none;min-height:64px;max-height:24dvh;box-shadow:none}
+    #chatInput::placeholder {color:var(--muted)}
+    .command-row,.empty .suggest {display:flex;align-items:center;gap:8px}
+    .command-row select {background:transparent;color:var(--ink);width:auto;max-width:35%;border:0;font:500 13px var(--font-body);text-overflow:ellipsis;padding:7px 3px;cursor:pointer}
+    option {background:var(--surface);color:var(--ink)}
+    #chatEffort {color:var(--muted)}
+    #options,.suggest button {border:1px solid var(--hairline-strong);border-radius:24px}
+    #options[aria-expanded=true],#skillCount {color:var(--vermilion)}
+    #skills {position:absolute;bottom:55px;left:12px;padding:16px;background:var(--surface);border:1px solid var(--hairline-strong);border-radius:12px;max-width:94%;max-height:32dvh;overflow:auto;z-index:5}
+    #skills input {width:auto;accent-color:var(--vermilion)}
+    #activeSkillChips {margin:10px 0 0}
+    #send {margin-left:auto;height:38px;width:38px;border:0;border-radius:50%;display:grid;place-items:center;padding:0;flex:none}
+    #send .ico {stroke-width:2.2;width:21px;height:21px}
+    #send:disabled {opacity:.5;cursor:wait}
+    #disconnect {margin-left:auto;border-radius:50%;width:38px;height:38px;display:grid;place-items:center}
+    #disconnect::after {content:"";width:12px;height:12px;background:var(--ink);border-radius:2px}
+    .empty .suggest {margin:20px auto 0;justify-content:center;flex-wrap:wrap}
+    .suggest button {font-size:13px;color:color-mix(in srgb,var(--ink) 80%,var(--muted));gap:7px;padding:9px 14px}
+    .suggest .ico {color:var(--muted);width:16px}
+    .footnote {position:absolute;bottom:13px;left:0;right:0;text-align:center;color:var(--muted);font-size:12px}
+    #chatLog {flex:1;height:auto;min-height:0;max-height:none;background:none;border:0;padding:20px 6px;gap:26px;margin:0 0 12px;overflow-y:auto;scrollbar-width:thin}
+    .empty #chatLog {display:none}
+    #chatLog .msg.user {padding:12px 18px;border-radius:18px;max-width:85%}
+    #chatLog .user .msg-meta {display:none}
+    #chatLog .assistant {border:0;background:none;max-width:100%;padding:0}
+    #chatLog .msg-body {font-size:16px;line-height:1.65}
+    #chatLog .msg-meta {margin-bottom:10px}
+    #chatLog pre {padding:16px;background:var(--surface);overflow:auto;border-radius:10px;font-size:14px}
+    .copy {font-size:12px;margin-top:8px;color:var(--muted)}
+    #view-dashboard h1 {font-size:28px}
+    #view-dashboard .panel,#view-dashboard .row>div,.grid-2>* {min-width:0;overflow-wrap:anywhere}
+    #view-dashboard .sys-list {gap:14px;padding:18px 0 28px}
+    #view-dashboard .kpi-val {font-size:clamp(16px,1.4vw,24px);overflow-wrap:anywhere}
+    #syncState {color:var(--muted)}
+    #trend svg {width:100%;height:auto}
+    .palette-item:focus-visible {outline:1px solid var(--vermilion)}
+    @media(min-width:961px) {
+      .compact .shell {grid-template-columns:1fr}
+      .compact .rail {display:none}
+    }
+    @media(max-width:960px) {
+      .shell {grid-template-columns:100%}
+      aside.rail {display:none;position:fixed;inset:0 auto 0 0;width:254px;height:100dvh;z-index:50}
+      .rail-open .rail,.rail-open .shade {display:flex}
+      .rail-open .shade {position:fixed;inset:0;background:#0007;z-index:49}
+      .workspace .topbar {padding:10px}
+      .content {padding:14px}
+      .panel,.kpi-cell,.row,.top-actions {min-width:0;overflow-wrap:anywhere}
+      .row,.top-actions,.form-inline {flex-wrap:wrap}
+      .grid-2,.grid-3 {grid-template-columns:minmax(0,1fr)}
+    }
+    @media(max-width:560px) {
+      .panel-head>div,.row>div {flex-wrap:wrap;max-width:100%;min-width:0}
+      .panel .pill {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+      .panel :is(input,select,button) {max-width:100%;white-space:normal}
+      .sys-row {flex-wrap:wrap}
+      #view-dashboard .row>div {width:100%}
+      #view-dashboard .panel {padding:14px}
+      #view-dashboard .grid-2 {gap:14px}
+      #view-dashboard .kpi-cell {padding:12px}
+      #view-dashboard h1 {font-size:23px}
+      #chatEffort {max-width:27%}
+      .empty .welcome {flex-direction:column;gap:14px;margin-bottom:24px}
+      .empty .suggest {display:grid;grid-template-columns:1fr 1fr}
+      .compose {padding:14px 10px 10px}
+      .command-row {gap:3px}
+      .command-row select {max-width:31%;font-size:12px}
+      .kpi-strip {grid-template-columns:1fr 1fr}
+      .topbar strong {font-size:14px}
+      .footnote {font-size:11px}
+    }
+    @media(max-height:560px) {
+      .empty .welcome,.empty .suggest {display:none}
+      #view-console.active {overflow:auto;justify-content:flex-start}
+      #chatLog {min-height:80px}
+      .footnote {position:static;margin-top:8px}
+    }
+
   </style>
 </head>
 <body>
   <div class="shell">
     <aside class="rail">
       <div>
-        <div class="brand">
-          <div class="brand-left"><span class="brand-dot"></span>NERO AI</div>
-          <span class="ver" id="verTag">v1.0.0</span>
-        </div>
 
-        <nav class="nav-group" aria-label="Workspaces">
-          <button class="nav-btn active" data-view="console" onclick="switchView('console', this)">
-            <span data-i18n="nav_console">Console &amp; Chat</span>
-            <span class="nav-count" id="navChatCount">0</span>
-          </button>
-          <button class="nav-btn" data-view="vault" onclick="switchView('vault', this)">
-            <span data-i18n="nav_vault">Private Vault</span>
-            <span class="nav-count" style="color:var(--vermilion);">2 modes</span>
-          </button>
-          <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)">
-            <span data-i18n="nav_harness">Harness, Tools &amp; /goal</span>
-            <span class="nav-count" id="navToolsCount">14</span>
-          </button>
-          <button class="nav-btn" data-view="observability" onclick="switchView('observability', this)">
-            <span data-i18n="nav_obs">Observability &amp; Vector</span>
-            <span class="nav-count" id="navSpansCount">0</span>
-          </button>
-          <button class="nav-btn" data-view="sentinel" onclick="switchView('sentinel', this)">
-            <span data-i18n="nav_sentinel">Sentinel DBA Fleet</span>
-            <span class="nav-count" id="navFleetCount">0</span>
-          </button>
-          <button class="nav-btn" data-view="governance" onclick="switchView('governance', this)">
-            <span data-i18n="nav_gov">Governance &amp; Audit</span>
-            <span class="nav-count" id="navGrantsCount">0</span>
-          </button>
+        <div class="brand"><div class="brand-left"><svg class="mark" viewBox="0 0 48 44" aria-hidden="true"><path fill="currentColor" d="M1 40V4h9l21 24V4h6v36h-7L7 14v26zM11 40V24l6 7v9zM41 4h6v36h-6z"/></svg>NERO AI</div><span class="ver" id="verTag">v1.0.0</span></div>
+        <button class="new-chat" onclick="selectSession(null,'')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="fresh"></span></button>
+        <button class="nav-btn search" onclick="openPalette()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 0-14 0 7 7 0 1 0 14 0m-2 5 6 6"/></svg><span data-i18n="commands"></span><kbd>Ctrl K</kbd></button>
+        <div class="rail-section-label" data-i18n="workspace"></div>
+        <nav class="nav-group" aria-label="Workspace">
+          <button class="nav-btn" data-view="console" onclick="switchView('console', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a5 5 0 0 1-5 5H8l-5 3V8a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5z"/></svg><span data-i18n="page_console">Chat</span><span class="nav-count" id="navChatCount"></span></button>
+          <button class="nav-btn" data-view="dashboard" onclick="switchView('dashboard', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z"/></svg><span data-i18n="page_dashboard">Dashboard</span></button>
+          <button class="nav-btn" data-view="vault" onclick="switchView('vault', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span data-i18n="page_vault">Private</span></button>
+          <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M7 9l3 3-3 3m6 0h4"/></svg><span data-i18n="page_harness">Harness</span><span class="nav-count" id="navToolsCount"></span></button>
+          <button class="nav-btn" data-view="observability" onclick="switchView('observability', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg><span data-i18n="page_observability">Telemetry</span><span class="nav-count" id="navSpansCount"></span></button>
+          <button class="nav-btn" data-view="sentinel" onclick="switchView('sentinel', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0"/></svg><span data-i18n="page_sentinel">Sentinel DBA</span><span class="nav-count" id="navFleetCount"></span></button>
+          <button class="nav-btn" data-view="governance" onclick="switchView('governance', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5z M9 12l2 2 4-5"/></svg><span data-i18n="page_governance">Governance</span><span class="nav-count" id="navGrantsCount"></span></button>
         </nav>
-
-        <div class="rail-section-label" data-i18n="rail_status">Live Runtime</div>
-        <div class="sys-list" id="sysList">
-          <div class="sys-row"><span><span class="dot" id="dotPg"></span>PG19</span><span class="mono muted" id="lblPg">...</span></div>
-          <div class="sys-row"><span><span class="dot" id="dotVk"></span>Valkey 9</span><span class="mono muted" id="lblVk">...</span></div>
-          <div class="sys-row"><span><span class="dot" id="dotOpa"></span>OPA v1</span><span class="mono muted" id="lblOpa">...</span></div>
-          <div class="sys-row"><span><span class="dot" id="dotBas"></span>Basalt STQ</span><span class="mono muted" id="lblBas">...</span></div>
-          <div class="sys-row"><span><span class="dot" id="dotSx"></span>SearXNG</span><span class="mono muted" id="lblSx">...</span></div>
-          <div class="sys-row"><span><span class="dot ok" id="dotCron"></span>Cron Worker</span><span class="mono muted" id="lblCron">30s</span></div>
-        </div>
+        <div class="rail-section-label" data-i18n="recent"></div>
+        <div id="recents"></div>
       </div>
-
       <div class="rail-footer">
         <div class="rail-tools">
           <div class="seg" role="group" aria-label="Language">
@@ -337,98 +446,92 @@
           <button id="themeBtn" onclick="toggleTheme()">Light</button>
         </div>
         <div class="rail-tools">
-          <button style="flex:1;" onclick="openPalette()">Cmd+K</button>
           <a id="siteLink" class="btn-link" href="/site" target="_blank" style="flex:1;" data-i18n="btn_site">Site / Wiki</a>
         </div>
       </div>
     </aside>
 
+    <button class="shade" aria-label="Close" onclick="toggleRail(false)"></button>
     <main class="workspace">
       <header class="topbar">
-        <div>
-          <div class="top-title" id="topViewTitle">NERO AI v1.0.0 — RUST MISSION CONTROL</div>
-          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · Full PG19 Durability + Valkey 9 + OPA v1 + wasmi 2.0 Sandbox · SSE Stream + 14-Tool Harness</div>
-        </div>
-        <div class="top-actions">
-          <input id="adminTokenInput" type="password" placeholder="Admin Token" data-i18n-ph="ph_admin" style="width: 148px;" />
-          <select id="autonomySelect" onchange="setAutonomy(this.value)" aria-label="Autonomy ceiling">
-            <option value="L0">L0</option>
-            <option value="L1">L1</option>
-            <option value="L2">L2</option>
-            <option value="L3">L3</option>
-            <option value="L4" selected>L4</option>
-          </select>
-          <button id="killBtn" class="danger" onclick="toggleKillSwitch()">KILL SWITCH: OFF</button>
-          <button class="primary" onclick="refreshAll()" data-i18n="btn_refresh">Refresh</button>
-        </div>
+        <button class="bare" onclick="toggleRail()" aria-label="Menu"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM9 4v16"/></svg></button>
+        <strong id="topViewTitle"></strong>
+        <span id="activeSessionBar"></span>
+        <button id="safety" onclick="switchView('governance')" hidden></button>
+        <button class="bare" onclick="switchView('vault')" data-label="page_vault"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></button>
+        <button class="bare" onclick="switchView('dashboard')" data-label="page_dashboard"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z"/></svg></button>
       </header>
-
       <div class="content">
-        <!-- VIEW 1: STANDARD CONSOLE & CHAT -->
-        <section id="view-console" class="view active">
-          <div class="kpi-strip">
-            <div class="kpi-cell">
-              <div class="kpi-label" data-i18n="kpi_speed">Last Decode Speed</div>
-              <div class="kpi-val" id="kpiTps">0 tok/s</div>
-              <div class="kpi-sub" id="kpiLatency">Latency: 0 ms</div>
-            </div>
-            <div class="kpi-cell">
-              <div class="kpi-label" data-i18n="kpi_gpu">RTX 5070 Ti Lease</div>
-              <div class="kpi-val" id="kpiGpu">Idle</div>
-              <div class="kpi-sub" id="kpiGpuSub">0 / 14,800 MiB</div>
-            </div>
-            <div class="kpi-cell">
-              <div class="kpi-label" data-i18n="kpi_mem">10D Memory + Vectors</div>
-              <div class="kpi-val" id="kpiMem">0</div>
-              <div class="kpi-sub" id="kpiVecSub">Qdrant: 0 synced</div>
-            </div>
-            <div class="kpi-cell">
-              <div class="kpi-label" data-i18n="kpi_audit">Audit Chain &amp; Hooks</div>
-              <div class="kpi-val" id="kpiAudit">OK</div>
-              <div class="kpi-sub" id="kpiHooksSub">0 blocked / 0 fired</div>
-            </div>
-          </div>
-
-          <div class="grid-2">
-            <div class="panel">
-              <div class="panel-head">
-                <h2 data-i18n="chat_title">Standard Chat (Memory Read+Write + Live Tools)</h2>
-                <div style="display:flex;gap:8px;align-items:center;">
-                  <label class="muted mono" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
-                    <input type="checkbox" id="chatToolsToggle" checked style="padding:0;width:auto;" />
-                    <span data-i18n="lbl_tools">Tools (Web/MCP/Skills)</span>
-                  </label>
-                  <span id="chatMeta" class="pill ok">ready</span>
-                </div>
-              </div>
-              <div class="chip-row" id="activeSkillChips"></div>
-              <div id="chatLog" class="chat-log">
-                <div class="muted" data-i18n="chat_empty">Ask NERO AI in English or Italian. Grounded in 10D memory with real web_search, web_fetch, MCP JSON-RPC 2.0, skills, and SQL Guard tools.</div>
-              </div>
-              <div class="form-inline" style="margin-bottom:0;">
-                <select id="chatProfile" style="width: 162px;">
-                  <option value="auto">Auto Reflex</option>
+        <section id="view-console" class="view active empty">
+          <div class="welcome"><svg class="mark" viewBox="0 0 48 44" aria-hidden="true"><path fill="currentColor" d="M1 40V4h9l21 24V4h6v36h-7L7 14v26zM11 40V24l6 7v9zM41 4h6v36h-6z"/></svg><h1 data-i18n="greeting"></h1></div>
+          <div id="chatLog" class="chat-log" role="log"></div>
+          <div class="compose">
+            <textarea rows="2" id="chatInput" data-i18n-ph="ask" data-label="ask"></textarea>
+            <div class="command-row">
+              <button class="bare" id="options" aria-expanded="false" aria-controls="skills" data-label="options"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 0-4 0 2 2 0 1 0 4 0m8 10a2 2 0 1 0-4 0 2 2 0 1 0 4 0"/></svg><span id="skillCount"></span></button>
+              <select id="chatProfile" aria-label="Model">
+                  <option value="auto">Auto</option>
                   <option value="general">Core · Qwen4 35B STQ</option>
                   <option value="coder">Engineer · Muse 30B</option>
                   <option value="reflex">Reflex · Qwen3 4B</option>
                 </select>
-                <select id="chatEffort" style="width: 112px;" aria-label="Reasoning effort">
+                <select id="chatEffort" aria-label="Reasoning effort">
                   <option value="">Effort: Auto</option>
                   <option value="low">Effort: Low</option>
                   <option value="medium">Effort: Med</option>
                   <option value="high">Effort: High</option>
                 </select>
-                <input id="chatInput" placeholder="Ask NERO AI..." data-i18n-ph="ph_chat" onkeydown="if(event.key==='Enter') sendStandardChat()" />
-                <button class="primary" onclick="sendStandardChat()" data-i18n="btn_send">Send</button>
-              </div>
-              <div id="activeSessionBar" class="muted mono" style="margin-top:8px;font-size:0.73rem;display:none;"></div>
-            </div>
 
+              <button id="send" class="primary" data-label="btn_send" onclick="sendStandardChat()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+              <button id="disconnect" hidden data-label="disconnect" onclick="streamRequest?.abort()"></button>
+            </div>
+            <div id="skills" hidden>
+              <label><input type="checkbox" id="chatToolsToggle" checked/> <span data-i18n="lbl_tools"></span></label>
+              <div id="activeSkillChips" class="chip-row"></div>
+            </div>
+          </div>
+          <div class="suggest">
+            <button onclick="codePrompt()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-i18n="code"></span></button>
+            <button onclick="jump('goalObjInput')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4 9-9m0 0v4m0-4h-4"/></svg><span data-i18n="goal"></span></button>
+            <button onclick="jump('toolExecName')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M7 9l3 3-3 3m6 0h4"/></svg><span data-i18n="tools"></span></button>
+            <button onclick="jump('schedNameInput')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0M12 7v5l3 2"/></svg><span data-i18n="plan"></span></button>
+          </div>
+          <div class="footnote"><span data-i18n="saved"></span> · <span id="chatMeta" role="status">ready</span></div>
+        </section>
+
+        <section id="view-dashboard" class="view">
+          <div class="panel-head"><h1 data-i18n="overview"></h1><button onclick="refreshAll()" data-i18n="btn_refresh"></button></div>
+          <p id="syncState" role="status"></p>
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_speed">Last Decode Speed</div>
+              <div class="kpi-val" id="kpiTps">—</div>
+              <div class="kpi-sub" id="kpiLatency">—</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_gpu">RTX 5070 Ti Lease</div>
+              <div class="kpi-val" id="kpiGpu">—</div>
+              <div class="kpi-sub" id="kpiGpuSub">—</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_mem">10D Memory + Vectors</div>
+              <div class="kpi-val" id="kpiMem">—</div>
+              <div class="kpi-sub" id="kpiVecSub">—</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_audit">Audit Chain &amp; Hooks</div>
+              <div class="kpi-val" id="kpiAudit">—</div>
+              <div class="kpi-sub" id="kpiHooksSub">—</div>
+            </div>
+          </div>
+
+
+          <div class="grid-2">
             <div style="display:flex;flex-direction:column;gap:18px;">
               <div class="panel">
                 <div class="panel-head">
                   <h2 data-i18n="routes_title">Model Router Profiles</h2>
-                  <span class="pill" id="modelCount">0</span>
+                  <span class="pill" id="modelCount">—</span>
                 </div>
                 <div id="modelsList" class="muted">Loading routes...</div>
               </div>
@@ -436,12 +539,26 @@
               <div class="panel">
                 <div class="panel-head">
                   <h2 data-i18n="gpu_title">GPU Budget &amp; Sensor</h2>
-                  <span class="pill ok" id="gpuState">idle</span>
+                  <span class="pill" id="gpuState">—</span>
                 </div>
                 <div id="gpuPanel" class="muted">Loading GPU lease state...</div>
                 <div class="bar"><div id="vramBar" style="width:0%"></div></div>
                 <div id="gpuDetails" class="muted mono" style="font-size:0.75rem;"></div>
               </div>
+            </div>
+            <div class="panel">
+              <h2 data-i18n="rail_status"></h2>
+              <div class="sys-list" id="sysList">
+          <div class="sys-row"><span><span class="dot" id="dotPg"></span>PG19</span><span class="mono muted" id="lblPg">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotVk"></span>Valkey 9</span><span class="mono muted" id="lblVk">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotOpa"></span>OPA v1</span><span class="mono muted" id="lblOpa">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotBas"></span>Basalt STQ</span><span class="mono muted" id="lblBas">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotSx"></span>SearXNG</span><span class="mono muted" id="lblSx">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotCron"></span>Cron Worker</span><span class="mono muted" id="lblCron">—</span></div>
+        </div>
+              <h2 data-i18n="performance"></h2>
+              <div id="trend"></div>
+              <button onclick="switchView('observability')" data-i18n="page_observability"></button>
             </div>
           </div>
         </section>
@@ -511,6 +628,14 @@
 
         <!-- VIEW 3: HARNESS, REAL TOOLS, SKILLS, MCP & /GOAL -->
         <section id="view-harness" class="view">
+          <div class="tabline" id="harnessTabs">
+            <button data-panel="goalObjInput" data-i18n="goals"></button>
+            <button data-panel="toolExecName" data-i18n="tools"></button>
+            <button data-panel="sessionTitleInput" data-i18n="sessions"></button>
+            <button data-panel="schedNameInput" data-i18n="plan"></button>
+            <button data-panel="harSummary" data-i18n="inventory"></button>
+            <button data-panel="hookTestOut">Hooks</button>
+          </div>
           <div class="panel" style="margin-bottom:18px;">
             <div class="panel-head">
               <h2 data-i18n="har_cap_title">NERO Native Rust Harness — Live Capabilities (Real Tools, Hooks, MCP, Skills)</h2>
@@ -563,7 +688,7 @@
           <div class="grid-even">
             <div class="panel">
               <div class="panel-head">
-                <h2>Non-Stop /goal Harness &amp; Stop Gate</h2>
+                <h2 data-i18n="goals"></h2>
                 <span class="pill ok" id="hooksBadge">0 hooks</span>
               </div>
               <div class="form-inline">
@@ -699,9 +824,9 @@
               <div class="panel">
                 <div class="panel-head">
                   <h2 data-i18n="pve_title">Proxmox VE API v2 Status</h2>
-                  <span class="pill" id="pveBadge">...</span>
+                  <button onclick="probePve()" id="pveBadge" data-i18n="btn_refresh"></button>
                 </div>
-                <div id="pveOut" class="muted">Probing...</div>
+                <div id="pveOut" class="muted">—</div>
               </div>
             </div>
           </div>
@@ -709,6 +834,16 @@
 
         <!-- VIEW 6: GOVERNANCE & AUDIT -->
         <section id="view-governance" class="view">
+          <div class="panel-head"><h2 data-i18n="page_governance"></h2><div class="top-actions"><input id="adminTokenInput" type="password" placeholder="Admin Token" data-i18n-ph="ph_admin" style="width: 148px;" />
+          <select id="autonomySelect" onchange="setAutonomy(this.value)" aria-label="Autonomy ceiling">
+            <option value="L0">L0</option>
+            <option value="L1">L1</option>
+            <option value="L2">L2</option>
+            <option value="L3">L3</option>
+            <option value="L4" selected>L4</option>
+          </select>
+          <button id="killBtn" class="danger" onclick="toggleKillSwitch()">KILL SWITCH: OFF</button>
+          </div></div>
           <div class="grid-even">
             <div class="panel">
               <div class="panel-head">
@@ -848,7 +983,7 @@
       }
     };
 
-    let currentLang = localStorage.getItem('nero_lang') || 'en';
+    let currentLang = localStorage.getItem('nero_lang') || (navigator.language.startsWith('it') ? 'it' : 'en');
     let killSwitchEnabled = false;
     let activeLetter = '';
     let chatTurns = 0;
@@ -864,10 +999,200 @@
       return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
 
+    const el = id => document.getElementById(id);
+    Object.assign(I18N.en, {
+      disconnect:'Disconnect stream. The server may continue working.',stopped:'Disconnected · Check the session before retrying',
+      goals:'Goals',sessions:'Sessions',inventory:'Skills & MCP',lookup:'Search chats and commands',
+      kpi_gpu:'GPU',kpi_speed:'Decoding',kpi_mem:'Memory',kpi_audit:'Audit',
+      routes_title:'Model profiles',gpu_title:'GPU memory',rail_status:'Services',
+      har_cap_title:'Tools, skills & MCP',tool_play_title:'Run a tool',sess_title:'Sessions',sched_title:'Scheduled jobs',
+      noGoals:'No active goals',noJobs:'No scheduled jobs',ph_goal:'What should the agent accomplish?',
+      page_console:'Chat',page_dashboard:'Dashboard',page_vault:'Private chat',page_harness:'Harness & tools',
+      page_observability:'Observability',page_sentinel:'Sentinel DBA',page_governance:'Governance',
+      fresh:'New chat', commands:'Search', workspace:'Workspace', recent:'Recent chats', greeting:'What shall we build?',
+      ask:'Ask NERO AI or describe a task…',options:'Tools and skills',code:'Write code', goal:'Set a goal',
+      tools:'Run a tool',plan:'Schedule',saved:'Standard chat · History enabled',overview:'System overview',
+      performance:'Inference', emptyHistory:'No conversations yet', failed:'Service unavailable',copy:'Copy',
+      copied:'Copied',prompt:'Help me implement ',lastSync:'Last update', streaming:'Receiving…', interrupted:'Incomplete response',
+      offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
+    });
+    Object.assign(I18N.it, {
+      disconnect:'Interrompi la ricezione. Il server può continuare a lavorare.',stopped:'Ricezione interrotta · Verifica la sessione prima di riprovare',
+      goals:'Obiettivi',sessions:'Sessioni',inventory:'Skill e MCP',lookup:'Cerca chat e comandi',
+      kpi_gpu:'GPU',kpi_speed:'Generazione',kpi_mem:'Memoria',kpi_audit:'Audit',
+      routes_title:'Profili dei modelli',gpu_title:'Memoria GPU',rail_status:'Servizi',
+      har_cap_title:'Strumenti, skill e MCP',tool_play_title:'Usa uno strumento',sess_title:'Sessioni',sched_title:'Attività pianificate',
+      noGoals:'Nessun obiettivo attivo',noJobs:'Nessuna attività pianificata',ph_goal:'Quale obiettivo deve raggiungere l’agente?',
+      page_console:'Chat',page_dashboard:'Dashboard',page_vault:'Chat privata',page_harness:'Harness e strumenti',
+      page_observability:'Telemetria',page_sentinel:'Sentinel DBA',page_governance:'Controlli',
+      fresh:'Nuova chat',commands:'Cerca',workspace:'Spazio di lavoro',recent:'Chat recenti',greeting:'Da dove iniziamo?',
+      ask:'Chiedi a NERO AI o descrivi un’attività…',options:'Strumenti e competenze',code:'Scrivi codice',goal:'Crea obiettivo',
+      tools:'Usa strumento',plan:'Pianifica',saved:'Chat standard · Cronologia attiva',overview:'Stato del sistema',
+      performance:'Inferenza',emptyHistory:'Nessuna conversazione',failed:'Servizio non disponibile',copy:'Copia',
+      copied:'Copiato',prompt:'Aiutami a implementare ',lastSync:'Ultimo aggiornamento',streaming:'In ricezione…',interrupted:'Risposta incompleta',
+      offline:'Offline · Verifica la connessione',noData:'Nessun campione',locked:'Azioni sospese'
+    });
+    let busy = false, historyList = [], historyError = false, syncTime = null, disconnected = false;
+    let streamRequest=null;
+    const drafts=new Map();
+    function toggleRail(open) {
+      const cls = matchMedia('(max-width:960px)').matches ? 'rail-open' : 'compact';
+      document.body.classList.toggle(cls, open ?? !document.body.classList.contains(cls));
+    }
+    function syncLabels() {
+      el('paletteQuery').placeholder=t('lookup');
+      const view = document.querySelector('.view.active').id.slice(5);
+      el('topViewTitle').textContent = t('page_'+view);
+      el('activeSessionBar').hidden = view !== 'console';
+      el('safety').textContent = t('locked');
+      el('syncState').textContent = [disconnected ? t('offline') : '', syncTime ? t('lastSync')+' '+syncTime : ''].filter(Boolean).join(' · ');
+      document.querySelectorAll('[data-label]').forEach(node => {
+        node.title = t(node.dataset.label);
+        node.setAttribute('aria-label', node.title);
+      });
+      el('chatEffort').options[0].text = currentLang === 'it' ? 'Ragionamento' : 'Reasoning';
+      ['Basso','Medio','Alto'].forEach((v,i) => el('chatEffort').options[i+1].text = currentLang === 'it' ? v : ['Low','Medium','High'][i]);
+      renderRecents();
+    }
+    function selectPanel(id) {
+      for (const button of el('harnessTabs').children) {
+        const selected=button.dataset.panel===id;
+        button.setAttribute('aria-pressed',String(selected));
+        el(button.dataset.panel).closest('.panel').hidden=!selected;
+        if (selected) el('harnessTabs').scrollLeft=button.offsetLeft-el('harnessTabs').offsetLeft;
+      }
+    }
+    for (const button of el('harnessTabs').children) button.onclick=()=>selectPanel(button.dataset.panel);
+    selectPanel('goalObjInput');
+    function jump(id) {
+      switchView('harness');
+      selectPanel(id);
+      el(id).scrollIntoView({block:'center'});
+      el(id).focus();
+    }
+    function codePrompt() {
+      el('chatProfile').value='coder';
+      if (!el('chatInput').value) el('chatInput').value=t('prompt');
+      el('chatInput').focus();
+    }
+    function showOptions(open) {
+      el('skills').hidden = !open;
+      el('options').setAttribute('aria-expanded',String(open));
+    }
+    el('options').onclick = () => showOptions(el('skills').hidden);
+    document.addEventListener('click', e => { if (!e.target.closest('#options,#skills')) showOptions(false); });
+    el('chatInput').onkeydown = event => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        sendStandardChat();
+      }
+    };
+    el('chatInput').oninput = function() {
+      this.style.height = 'auto';
+      this.style.height = this.scrollHeight+'px';
+    };
+    function renderRecents() {
+      const list = el('recents');
+      list.replaceChildren();
+      if (!historyList.length) list.textContent = t(historyError ? 'failed' : 'emptyHistory');
+      for (const session of historyList.slice(0,10)) {
+        const button = document.createElement('button');
+        button.textContent = button.title = session.title;
+        button.disabled=busy;
+        button.setAttribute('aria-current',String(activeSessionId === session.id));
+        button.onclick = () => selectSession(session.id,session.title);
+        list.append(button);
+      }
+    }
+    function setBusy(value) {
+      busy=value;
+      el('send').disabled=value;
+      el('send').hidden=!!streamRequest;
+      el('disconnect').hidden=!streamRequest;
+      el('chatInput').readOnly=value;
+      document.querySelectorAll('.new-chat,#recents button,.suggest button').forEach(b=>b.disabled=value);
+    }
+    function formatReply(node) {
+      const raw=node.textContent;
+      node.replaceChildren();
+      raw.split('```').forEach((chunk,i)=>{
+        if (i%2) {
+          const pre=document.createElement('pre');
+          pre.textContent=chunk.replace(/^[\w+.-]*\r?\n/,'');
+          node.append(pre);
+        } else {
+          chunk.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).forEach((text,j)=>{
+            if (!(j%2)) {node.append(text); return;}
+            const bold=text.startsWith('*');
+            const inline=document.createElement(bold?'strong':'code');
+            inline.textContent=bold?text.slice(2,-2):text.slice(1,-1);
+            node.append(inline);
+          });
+        }
+      });
+      const copy=document.createElement('button');
+      copy.className='copy';
+      copy.textContent=t('copy');
+      copy.onclick=async()=>{
+        try {await navigator.clipboard.writeText(raw); copy.textContent=t('copied');}
+        catch { const r=document.createRange(); r.selectNodeContents(node); getSelection().removeAllRanges(); getSelection().addRange(r); }
+      };
+      node.after(copy);
+    }
+    async function selectSession(id, title) {
+      if (busy) return;
+      setBusy(true);
+      switchView('console');
+      try {
+        let events=[];
+        if (id) {
+          const response=await fetch('/api/v1/harness/sessions/'+encodeURIComponent(id));
+          if (!response.ok) throw Error();
+          const session=await response.json();
+          if (session.id !== id) throw Error();
+          events=session.events.filter(e=>['user','assistant'].includes(e.role));
+          if ([...el('chatProfile').options].some(o=>o.value===session.profile)) el('chatProfile').value=session.profile;
+        }
+        if (el('chatInput').value) drafts.set(activeSessionId,el('chatInput').value);
+        else drafts.delete(activeSessionId);
+        activeSessionId=id;
+        el('activeSessionBar').textContent=title;
+        el('chatInput').value=drafts.get(id)||'';
+        el('chatInput').oninput();
+        el('chatMeta').className='';
+        el('chatMeta').textContent=t('ready');
+        const log=el('chatLog');
+        log.replaceChildren();
+        for (const event of events) {
+          const msg=document.createElement('div');
+          msg.className='msg '+event.role;
+          const body=document.createElement('div');
+          body.className='msg-body';
+          body.textContent=event.content;
+          msg.append(body);
+          if (event.role==='assistant') formatReply(body);
+          log.append(msg);
+        }
+        chatTurns=events.length;
+        el('view-console').classList.toggle('empty', !chatTurns);
+        log.scrollTop=log.scrollHeight;
+        renderRecents();
+      } catch {
+        el('chatMeta').textContent=t('failed');
+      } finally {setBusy(false);el('chatInput').focus();}
+    }
+
+
     function switchView(name, btn) {
       document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
       const target = document.getElementById('view-' + name);
       if (target) target.classList.add('active');
+      document.body.classList.remove('rail-open');
+      syncLabels();
+      window.scrollTo(0,0);
+      if (name==='dashboard') refreshAll();
+      if (name==='sentinel') loadFleet().catch(()=>el('fleetList').textContent=t('failed'));
+      if (name==='observability') refreshObservability();
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
       else {
@@ -878,6 +1203,7 @@
 
     function setLang(lang) {
       currentLang = lang;
+      syncLabels();
       localStorage.setItem('nero_lang', lang);
       document.documentElement.lang = lang;
       document.getElementById('langEn').classList.toggle('active', lang === 'en');
@@ -938,7 +1264,12 @@
     function closePalette() { document.getElementById('paletteBackdrop').classList.remove('open'); }
     function renderPalette() {
       const q = document.getElementById('paletteQuery').value.toLowerCase();
-      const filtered = PALETTE_COMMANDS.filter(c => c.label.toLowerCase().includes(q));
+      const shortcuts = [
+        {label:t('fresh'),run:()=>selectSession(null,'')},
+        {label:t('page_dashboard'),run:()=>switchView('dashboard')},
+        ...(el('view-vault').classList.contains('active') ? [] : historyList.map(s=>({label:s.title,run:()=>selectSession(s.id,s.title)})))
+      ];
+      const filtered = shortcuts.concat(PALETTE_COMMANDS).filter(c => c.label.toLowerCase().includes(q));
       window._pal = filtered;
       document.getElementById('paletteItems').innerHTML = filtered.map((c, i) =>
         `<button class="palette-item" onclick="execPalette(${i})">${esc(c.label)}</button>`
@@ -947,7 +1278,15 @@
     function execPalette(i) { closePalette(); if (window._pal && window._pal[i]) window._pal[i].run(); }
     window.addEventListener('keydown', e => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
-      if (e.key === 'Escape') closePalette();
+      if (e.key === 'Escape') {closePalette();showOptions(false);document.body.classList.remove('rail-open');}
+      if (!el('paletteBackdrop').classList.contains('open')) return;
+      const items=[...document.querySelectorAll('.palette-item')];
+      if (e.key==='Enter' && e.target===el('paletteQuery') && items.length) items[0].click();
+      if (items.length && ['ArrowDown','ArrowUp'].includes(e.key)) {
+        e.preventDefault();
+        const i=items.indexOf(document.activeElement);
+        items[(i<0 ? e.key==='ArrowDown'?0:items.length-1 : (i+items.length+(e.key==='ArrowDown'?1:-1))%items.length)].focus();
+      }
     });
 
     function setDot(id, lblId, ok, textOk, textOff) {
@@ -958,27 +1297,36 @@
     function toggleSkillChip(name, el) {
       if (selectedSkills.has(name)) { selectedSkills.delete(name); el.classList.remove('selected'); }
       else { selectedSkills.add(name); el.classList.add('selected'); }
+      document.getElementById('skillCount').textContent=selectedSkills.size||'';
+    }
+
+    async function probePve() {
+      try {
+        const response=await fetch('/api/v1/sentinel/proxmox/status');
+        if (!response.ok) throw Error();
+        const pve=await response.json();
+        el('pveOut').textContent=pve.note || `${pve.nodes.length} nodes · ${pve.guests.length} guests`;
+      } catch {el('pveOut').textContent=t('failed');}
     }
 
     async function refreshAll() {
+      loadSessions();
       try {
-        const [ovRes, hwRes, pveRes, capRes, domRes, pgRes] = await Promise.all([
+        const [ovRes, hwRes, capRes, domRes, pgRes] = await Promise.all([
           fetch('/api/v1/overview'),
           fetch('/api/v1/gpu/hardware'),
-          fetch('/api/v1/sentinel/proxmox/status'),
           fetch('/api/v1/harness/capabilities'),
           fetch('/api/v1/domains'),
           fetch('/api/v1/persistence/status')
         ]);
+        if (![ovRes,hwRes,capRes,domRes,pgRes].every(r=>r.ok)) throw Error();
         const data = await ovRes.json();
         const hw = await hwRes.json();
-        const pve = await pveRes.json();
         const cap = await capRes.json();
         const dom = await domRes.json();
         const pg = await pgRes.json();
 
         document.getElementById('verTag').textContent = 'v' + data.version;
-        document.getElementById('topViewTitle').textContent = `NERO AI v${data.version} — RUST MISSION CONTROL`;
         if (IS_DARKNERO) document.getElementById('siteLink').href = `http://darknero.com${window.location.port ? ':' + window.location.port : ''}`;
 
         killSwitchEnabled = data.governance.kill_switch;
@@ -1033,7 +1381,7 @@
           `<div class="row"><div><strong class="mono">MCP: ${esc(m.id)}</strong><div class="muted mono">${esc(m.endpoint_url)}</div></div><span class="pill ok">JSON-RPC 2.0</span></div>`
         ).join('');
         document.getElementById('activeSkillChips').innerHTML = diskSkills.map(s =>
-          `<span class="chip ${selectedSkills.has(s.name)?'selected':''}" onclick="toggleSkillChip('${esc(s.name)}', this)">+ skill:${esc(s.name)}</span>`
+          `<button class="chip ${selectedSkills.has(s.name)?'selected':''}" data-name="${esc(s.name)}" onclick="toggleSkillChip(this.dataset.name, this)">+ ${esc(s.name)}</button>`
         ).join('');
 
         // Local *.darknero.com Domains table
@@ -1061,13 +1409,17 @@
         const pins = data.mcp_pins || [];
         document.getElementById('mcpPinsList').textContent = `MCP SHA-256 Pinned Tools: ${pins.length}`;
 
-        // Proxmox
-        document.getElementById('pveBadge').textContent = pve.reachable ? 'ONLINE' : (pve.configured ? 'OFFLINE' : 'UNCONFIGURED');
-        document.getElementById('pveOut').textContent = pve.note || `${pve.nodes.length} nodes · ${pve.guests.length} guests`;
-
-        await Promise.all([loadFleet(), refreshObservability(), loadGoals(), loadSessions(), loadSchedules()]);
+        syncTime=new Date().toLocaleTimeString();
+        disconnected=false;
+        el('safety').hidden=!killSwitchEnabled;
+        syncLabels();
+        await Promise.allSettled([refreshObservability(), loadGoals(), loadSchedules()]);
       } catch (e) {
-        console.error(e);
+        disconnected=true;
+        if (!syncTime) {
+          for (const id of ['modelsList','gpuPanel','trend']) el(id).textContent='—';
+        }
+        syncLabels();
       }
     }
 
@@ -1097,7 +1449,7 @@
         }).join('');
 
         const s = ts.summary || {};
-        document.getElementById('kpiTps').textContent = `${s.last_tps || 0} tok/s`;
+        el('kpiTps').textContent = s.total_ai_requests ? `${s.last_tps ?? '—'} tok/s` : '—';
         document.getElementById('kpiLatency').textContent = `${t('lat_prefix')}: ${s.last_latency_ms || 0} ms · ${t('turns_prefix')}: ${s.total_ai_requests || 0}`;
         document.getElementById('kpiVecSub').textContent = `Qdrant: ${s.vector_points_synced || 0} ${t('qdrant_synced')}`;
         document.getElementById('kpiHooksSub').textContent = `${s.hooks_blocked || 0} ${t('blocked_lbl')} / ${s.hooks_fired || 0} ${t('fired_lbl')}`;
@@ -1108,6 +1460,8 @@
           `AI turns: ${s.total_ai_requests || 0} · Tokens: ${s.total_tokens || 0} · Speed: ${s.last_tps || 0} tok/s · Latency: ${s.last_latency_ms || 0} ms`;
 
         const pts = ts.points || [];
+        el('trend').textContent=t('noData');
+        el('aiSparkline').replaceChildren();
         if (pts.length > 0) {
           const maxTps = Math.max(10, ...pts.map(x => x.tokens_per_sec || 0));
           const maxLat = Math.max(500, ...pts.map(x => x.latency_ms || 0));
@@ -1119,8 +1473,11 @@
             `<polyline fill="none" stroke="#29A871" stroke-width="1.5" stroke-dasharray="4 3" points="${latPts}" />` +
             `<text x="14" y="16" fill="#D94E28" font-size="10" font-family="JetBrains Mono, monospace">tok/s (max ${maxTps.toFixed(0)})</text>` +
             `<text x="200" y="16" fill="#29A871" font-size="10" font-family="JetBrains Mono, monospace">latency ms (max ${maxLat})</text>`;
+          const chart=el('aiSparkline').cloneNode(true);
+          chart.removeAttribute('id');
+          el('trend').replaceChildren(chart);
         }
-      } catch (_) {}
+      } catch (_) {el('trend').textContent=t('failed');}
     }
 
     function renderToolTraces(traces) {
@@ -1133,18 +1490,39 @@
     async function sendStandardChat() {
       const inp = document.getElementById('chatInput');
       const msg = inp.value.trim();
-      if (!msg) return;
+      if (!msg || busy) return;
       const profile = document.getElementById('chatProfile').value;
       const effort = document.getElementById('chatEffort').value || null;
       const enableTools = document.getElementById('chatToolsToggle').checked;
       const log = document.getElementById('chatLog');
       const meta = document.getElementById('chatMeta');
-      if (chatTurns === 0) log.innerHTML = '';
+      setBusy(true);
+      showOptions(false);
+      if (!activeSessionId) {
+        try {
+          const created=await fetch('/api/v1/harness/sessions',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({title:Array.from(msg.replace(/\s+/g,' ')).slice(0,60).join(''),profile})
+          });
+          if (!created.ok) throw Error();
+          const session=await created.json();
+          if (!session.id) throw Error();
+          drafts.delete(null);
+          activeSessionId=session.id;
+          el('activeSessionBar').textContent=session.title;
+        } catch {
+          setBusy(false);
+          meta.textContent=t('failed');
+          return;
+        }
+      }
+      drafts.delete(activeSessionId);
+      el('view-console').classList.remove('empty');
       chatTurns++;
-
-      log.innerHTML += `<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(profile)} · standard${effort ? ' · ' + esc(effort) : ''}</span></div><div class="msg-body">${esc(msg)}</div></div>`;
+      log.insertAdjacentHTML('beforeend',`<div class="msg user"><div class="msg-body">${esc(msg)}</div></div>`);
+      inp.style.height='auto';
       inp.value = '';
-      meta.textContent = 'streaming...';
+      meta.textContent = t('streaming');
       meta.className = 'pill warn';
       const msgEl = document.createElement('div');
       msgEl.className = 'msg assistant';
@@ -1157,7 +1535,10 @@
       log.scrollTop = log.scrollHeight;
 
       try {
+        streamRequest=new AbortController();
+        setBusy(true);
         const res = await fetch('/api/v1/chat/stream', {
+          signal:streamRequest.signal,
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             message: msg,
@@ -1171,7 +1552,8 @@
         });
         if (!res.ok || !res.body) {
           meta.textContent = 'error'; meta.className = 'pill danger';
-          bodyEl.textContent = 'Backend stream error';
+          bodyEl.textContent = t('failed');
+          inp.value=msg;
           return;
         }
         const reader = res.body.getReader();
@@ -1194,8 +1576,9 @@
               let payload;
               try { payload = JSON.parse(raw); } catch { continue; }
               if (curEvent === 'delta' && payload.text) {
-                bodyEl.textContent += payload.text;
-                log.scrollTop = log.scrollHeight;
+                const following=log.scrollHeight-log.scrollTop-log.clientHeight<60;
+                bodyEl.append(payload.text);
+                if (following) log.scrollTop = log.scrollHeight;
               } else if (curEvent === 'tool_trace') {
                 tracesEl.innerHTML += renderToolTraces([payload]);
               } else if (curEvent === 'done') {
@@ -1217,11 +1600,21 @@
           statEl.textContent = `${finalData.tokens_per_sec || 0} tok/s · ${finalData.latency_ms} ms${pfx}${par}`;
           bodyEl.textContent = (finalData.reply || bodyEl.textContent) + cites;
           if (!tracesEl.innerHTML && finalData.tool_traces) tracesEl.innerHTML = renderToolTraces(finalData.tool_traces);
-          log.scrollTop = log.scrollHeight;
-          await refreshAll();
+          const following=log.scrollHeight-log.scrollTop-log.clientHeight<60;
+          formatReply(bodyEl);
+          if (following) log.scrollTop=log.scrollHeight;
+        } else {
+          statEl.textContent=meta.textContent=t('interrupted');
         }
       } catch (e) {
-        meta.textContent = 'offline'; meta.className = 'pill danger';
+        meta.textContent=t(e.name==='AbortError'?'stopped':'offline'); meta.className='pill danger';
+        if (!inp.value) inp.value=msg;
+      } finally {
+        streamRequest=null;
+        if (statEl.textContent==='SSE streaming...') statEl.textContent=t('interrupted');
+        setBusy(false);
+        loadSessions();
+        el('chatInput').focus();
       }
     }
 
@@ -1234,7 +1627,7 @@
       const profile = document.getElementById(isGhost ? 'ghostProfile' : 'blackboxProfile').value;
       const historyArr = isGhost ? ghostHistory : blackboxHistory;
       const msg = inp.value.trim();
-      if (!msg) return;
+      if (!msg || busy) return;
 
       const memBefore = document.getElementById('kpiMem').textContent;
       if (historyArr.length === 0) log.innerHTML = '';
@@ -1330,7 +1723,7 @@
       const res = await fetch('/api/v1/harness/goals');
       const runs = await res.json();
       const box = document.getElementById('goalRunsList');
-      if (!runs.length) { box.innerHTML = '<div class="muted">No active /goal runs yet.</div>'; return; }
+      if (!runs.length) { box.textContent = t('noGoals'); return; }
       box.innerHTML = runs.slice(0, 6).map(r => {
         const last = r.checkpoints && r.checkpoints.length ? r.checkpoints[r.checkpoints.length - 1] : null;
         return `<div class="row">
@@ -1372,31 +1765,28 @@
       await refreshAll();
     }
 
-    function selectSession(id, title) {
-      activeSessionId = id;
-      const bar = document.getElementById('activeSessionBar');
-      if (id) {
-        bar.style.display = 'block';
-        bar.innerHTML = `Active Session: <strong>${esc(title)}</strong> (${esc(id.slice(0,8))}) <button style="padding:2px 6px;margin-left:8px;font-size:0.7rem;" onclick="selectSession(null,'')">Detach</button>`;
-        switchView('console');
-      } else {
-        bar.style.display = 'none';
-      }
-    }
-
     async function loadSessions() {
-      const res = await fetch('/api/v1/harness/sessions');
-      const items = await res.json();
+      try {
+        const res = await fetch('/api/v1/harness/sessions');
+        if (!res.ok) throw Error();
+        historyList = await res.json();
+        historyError=false;
+      } catch {
+        historyError=true;
+        historyList=[];
+      }
+      renderRecents();
+      const items=historyList;
       document.getElementById('sessionsBadge').textContent = items.length;
       const box = document.getElementById('sessionsList');
-      if (!items.length) { box.innerHTML = '<div class="muted">No append-only sessions yet.</div>'; return; }
+      if (!items.length) { box.textContent = t(historyError?'failed':'emptyHistory'); return; }
       box.innerHTML = items.slice(0, 6).map(s => `<div class="row">
         <div>
           <strong>${esc(s.title)}</strong>
           <div class="muted mono">${esc(s.profile)} · ${s.event_count} events${s.parent_session_id ? ' · forked@' + s.forked_at_seq : ''}</div>
         </div>
         <div style="display:flex;gap:4px;flex-wrap:wrap;">
-          <button onclick="selectSession('${esc(s.id)}','${esc(s.title)}')">Use</button>
+          <button data-id="${esc(s.id)}" data-title="${esc(s.title)}" onclick="selectSession(this.dataset.id,this.dataset.title)">Use</button>
           <button onclick="forkHarnessSession('${esc(s.id)}')">Fork</button>
           <button onclick="compactHarnessSession('${esc(s.id)}')">Compact</button>
           <button onclick="exportSessionSharegpt('${esc(s.id)}')">ShareGPT</button>
@@ -1443,7 +1833,7 @@
       const jobs = await res.json();
       document.getElementById('schedulesBadge').textContent = jobs.length;
       const box = document.getElementById('schedulesList');
-      if (!jobs.length) { box.innerHTML = '<div class="muted">No scheduled jobs.</div>'; return; }
+      if (!jobs.length) { box.textContent = t('noJobs'); return; }
       box.innerHTML = jobs.map(j => `<div class="row">
         <div>
           <strong>${esc(j.name)}</strong> <span class="pill ${j.enabled?'ok':'warn'}">${j.enabled?'ON':'OFF'}</span>
@@ -1619,7 +2009,10 @@
     }
     setLang(currentLang);
     refreshAll();
-    setInterval(refreshObservability, 8000);
+    switchView('console');
+    setInterval(() => {
+      if (!document.hidden && document.querySelector('#view-dashboard.active, #view-observability.active')) refreshObservability();
+    }, 8000);
   </script>
 </body>
 </html>
