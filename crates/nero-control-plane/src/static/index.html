@@ -2022,8 +2022,9 @@
       el('goalNotice').textContent='…';
       let result;
       try {
+        const hdrs = body?.operator_signoff ? adminHeaders() : {'Content-Type':'application/json'};
         const response=await fetch(goalsUrl+(id?'/'+encodeURIComponent(id)+'/'+action:''), {
-          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+          method:'POST',headers:hdrs,body:JSON.stringify(body)
         });
         if (!response.ok) throw Error();
         const run=await response.json();
@@ -2125,9 +2126,16 @@
       renderLibrary();
     }
 
-    async function sessionRequest(path,payload) {
+    function newIdempotencyKey(prefix) {
+      if (window.crypto?.randomUUID) return `${prefix}-${window.crypto.randomUUID()}`;
+      return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+
+    async function sessionRequest(path,payload,idemKey) {
+      const headers = {'Content-Type':'application/json'};
+      if (idemKey) headers['Idempotency-Key'] = idemKey;
       const response=await fetch(sessionsUrl+path,payload===undefined?{}:{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
+        method:'POST',headers,body:JSON.stringify(payload)
       });
       if (!response.ok) throw Error();
       return response.json();
@@ -2164,15 +2172,15 @@
           if (session.id!==source.id) throw Error();
           downloadConversation(session);
         } else if (action==='create') {
-          created=await sessionRequest('',{title:input.value.trim()||t('fresh'),profile:el('chatProfile').value});
+          created=await sessionRequest('',{title:input.value.trim()||t('fresh'),profile:el('chatProfile').value},newIdempotencyKey('sess-create'));
           if (!created.id) throw Error();
           input.value='';
         } else {
           const label=action==='compact'?t('condensed'):t('branch');
-          created=await sessionRequest('/'+encodeURIComponent(source.id)+'/fork',{title:label+' · '+source.title});
+          created=await sessionRequest('/'+encodeURIComponent(source.id)+'/fork',{title:label+' · '+source.title},newIdempotencyKey('sess-fork'));
           if (!created.id || created.id===source.id || created.parent_session_id!==source.id) throw Error();
           if (action==='compact') {
-            const report=await sessionRequest('/'+encodeURIComponent(created.id)+'/compact',{keep_tail:4});
+            const report=await sessionRequest('/'+encodeURIComponent(created.id)+'/compact',{keep_tail:4},newIdempotencyKey('sess-compact'));
             if (report.session_id!==created.id) throw Error();
           }
         }

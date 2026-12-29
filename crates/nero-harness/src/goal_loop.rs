@@ -101,6 +101,7 @@ const fn default_true() -> bool {
 /// Thread-safe manager for autonomous non-stop `/goal` runs.
 pub struct GoalHarnessEngine {
     runs: RwLock<HashMap<String, GoalRun>>,
+    run_locks: RwLock<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     mast: MastRuntimeGuard,
 }
 
@@ -109,12 +110,27 @@ impl GoalHarnessEngine {
     pub fn new() -> Self {
         Self {
             runs: RwLock::new(HashMap::new()),
+            run_locks: RwLock::new(HashMap::new()),
             mast: MastRuntimeGuard::new(3),
         }
     }
 
-    /// Creates a new checkpointed `/goal` run with explicit acceptance criteria.
-    pub fn create_run(&self, req: &StartGoalRequest) -> GoalRun {
+    /// Acquires an exclusive async lock for a single goal run so concurrent steps never race.
+    pub async fn lock_run(&self, run_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let mutex = {
+            let mut locks = self.run_locks.write().unwrap_or_else(|e| e.into_inner());
+            Arc::clone(
+                locks
+                    .entry(run_id.to_string())
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+            )
+        };
+        mutex.lock_owned().await
+    }
+
+    /// Constructs a new checkpointed `/goal` run WITHOUT publishing it into RAM yet (persist-first).
+    #[must_use]
+    pub fn prepare_run(&self, req: &StartGoalRequest) -> GoalRun {
         let reflex = ReflexRouter::classify(&req.objective);
         let profile = if req.profile.trim().is_empty() || req.profile == "auto" {
             if reflex.target_agent == "nero-rust-engineer" {
@@ -149,7 +165,7 @@ impl GoalHarnessEngine {
         };
 
         let now = Timestamp::now();
-        let run = GoalRun {
+        GoalRun {
             id: Uuid::new_v4().to_string(),
             objective: req.objective.clone(),
             profile,
@@ -163,11 +179,18 @@ impl GoalHarnessEngine {
             final_summary: None,
             created_at: now,
             updated_at: now,
-        };
-        self.runs
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(run.id.clone(), run.clone());
+        }
+    }
+
+    /// Publishes a prepared `/goal` run into RAM after durable storage commits.
+    pub fn commit_run(&self, run: GoalRun) {
+        self.save_run(run);
+    }
+
+    /// Creates a new checkpointed `/goal` run with explicit acceptance criteria.
+    pub fn create_run(&self, req: &StartGoalRequest) -> GoalRun {
+        let run = self.prepare_run(req);
+        self.commit_run(run.clone());
         run
     }
 
@@ -236,6 +259,7 @@ impl GoalHarnessEngine {
                 temperature: Some(0.2),
                 max_tokens: Some(768),
                 max_tool_rounds: 3,
+                initial_tainted: false,
                 version: "1.0.0",
             },
             router,

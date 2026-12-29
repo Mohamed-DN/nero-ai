@@ -64,7 +64,8 @@ impl ToolExecutor {
     pub fn from_env_with_sessions(sessions: Arc<SessionLogStore>) -> Self {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(12))
-            .user_agent("NERO-AI-Harness/0.10 (+https://github.com/Mohamed-DN/nero-ai)")
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent("NERO-AI-Harness/1.0 (+https://github.com/Mohamed-DN/nero-ai)")
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -849,6 +850,22 @@ impl ToolExecutor {
         match self.http.get(url).send().await {
             Ok(resp) => {
                 let status = resp.status().as_u16();
+                if (300..400).contains(&status) {
+                    let location = resp
+                        .headers()
+                        .get(reqwest::header::LOCATION)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default()
+                        .to_string();
+                    return serde_json::json!({
+                        "ok": false,
+                        "blocked_by": "anti_ssrf_redirect_guard",
+                        "url": url,
+                        "http_status": status,
+                        "location": location,
+                        "error": "http_redirect_not_followed_anti_ssrf"
+                    });
+                }
                 let content_type = resp
                     .headers()
                     .get(reqwest::header::CONTENT_TYPE)

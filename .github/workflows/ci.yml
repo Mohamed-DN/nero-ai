@@ -580,11 +580,20 @@ jobs:
           # Unpinned mcp_call MUST fail closed via mcp_pin_guard
           grep -q '"blocked_by":"mcp_pin_guard"' <<< "$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute -H "Content-Type: application/json" -d '{"tool_name":"mcp_call","arguments":{"server_id":"untrusted","tool_name":"drop_db"},"memory_mode":"standard"}')"
 
+          # Anonymous operator_signoff MUST fail closed with HTTP 401
+          SIGNOFF_GOAL=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/goals -H "Content-Type: application/json" -d '{"objective":"Verify admin signoff","profile":"general","max_iterations":2,"acceptance_criteria":["c1"]}' | jq -r '.id')
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:8000/api/v1/harness/goals/${SIGNOFF_GOAL}/step" -H "Content-Type: application/json" -d '{"satisfied_criterion_ids":["crit-1"],"operator_signoff":true}')" = "401" ]
+
+          # Idempotency-Key deduplicates retries without creating duplicate sessions
+          IDEM_1=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"CI Idempotent","profile":"general"}' | jq -r '.id')
+          IDEM_2=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"CI Idempotent","profile":"general"}' | jq -r '.id')
+          [ "$IDEM_1" = "$IDEM_2" ]
+
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)
           grep -q "nero_sentinel_forensic_incidents 1" <<< "$APID_METRICS"
           grep -q "nero_pg_write_errors_total 0" <<< "$APID_METRICS"
-          grep -q "nero_harness_hooks_blocked_total 3" <<< "$APID_METRICS"
+          grep -q "nero_harness_hooks_blocked_total 4" <<< "$APID_METRICS"
           grep -q "nero_api_requests_total" <<< "$APID_METRICS"
           grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1" <<< "$(curl -fsS http://127.0.0.1:8092/metrics)"
           grep -q "nero_gpu_vram_budget_mb 14800" <<< "$(curl -fsS http://127.0.0.1:8091/metrics)"

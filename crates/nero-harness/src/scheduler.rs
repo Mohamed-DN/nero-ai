@@ -231,10 +231,11 @@ impl HarnessScheduler {
             .insert(job.id.clone(), job);
     }
 
-    /// Creates a new scheduled job after validating its 5-field cron expression.
-    pub fn create(&self, req: CreateScheduleRequest) -> Result<ScheduledJob, String> {
+    /// Validates a 5-field cron expression and builds a `ScheduledJob` WITHOUT inserting it
+    /// into RAM yet (persist-first).
+    pub fn prepare_create(&self, req: CreateScheduleRequest) -> Result<ScheduledJob, String> {
         validate_cron_expr(&req.cron_expr)?;
-        let job = ScheduledJob {
+        Ok(ScheduledJob {
             id: format!("sched-{}", &Uuid::new_v4().simple().to_string()[..8]),
             name: req.name,
             cron_expr: req.cron_expr.trim().to_string(),
@@ -246,11 +247,21 @@ impl HarnessScheduler {
             last_run_at: None,
             last_status: if req.enabled { "armed" } else { "paused" }.to_string(),
             created_at: Timestamp::now(),
-        };
+        })
+    }
+
+    /// Publishes a prepared `ScheduledJob` into RAM after durable storage commits.
+    pub fn commit_job(&self, job: ScheduledJob) {
         self.jobs
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(job.id.clone(), job.clone());
+            .insert(job.id.clone(), job);
+    }
+
+    /// Creates a new scheduled job after validating its 5-field cron expression.
+    pub fn create(&self, req: CreateScheduleRequest) -> Result<ScheduledJob, String> {
+        let job = self.prepare_create(req)?;
+        self.commit_job(job.clone());
         Ok(job)
     }
 

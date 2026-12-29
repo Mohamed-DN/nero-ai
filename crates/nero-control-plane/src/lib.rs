@@ -45,8 +45,8 @@ use nero_harness::{
     execute_wasm_sandbox, next_matching_utc, run_agent_turn, AgentTurnInput, CompactionReport,
     CreateScheduleRequest, CriterionProof, EphemeralTurn, GoalRun, HarnessSession, HookEvaluation,
     HookInvocation, HookSpec, HookVerdictKind, McpServerConfig, NeroHarness, ScheduledJob,
-    SessionEventInput, SessionSummary, StartGoalRequest, ToolDispatchRequest, ToolDispatchResult,
-    ToolExecutor, WasmExecRequest, WasmExecResult,
+    SessionEventInput, SessionLogStore, SessionSummary, StartGoalRequest, ToolDispatchRequest,
+    ToolDispatchResult, ToolExecutor, WasmExecRequest, WasmExecResult,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -118,6 +118,65 @@ pub struct Mission {
     pub updated_at: Timestamp,
 }
 
+const MAX_IDEMPOTENCY_ENTRIES: usize = 2048;
+
+/// Bounded per-key serialized cache preventing duplicate resource creation on client retries.
+/// Only caches committed `2xx` responses; failed (`503`) writes are never cached so retries succeed.
+struct IdempotencyCache {
+    entries: RwLock<HashMap<String, (StatusCode, serde_json::Value)>>,
+    locks: RwLock<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl IdempotencyCache {
+    fn new() -> Self {
+        Self {
+            entries: RwLock::new(HashMap::new()),
+            locks: RwLock::new(HashMap::new()),
+        }
+    }
+
+    async fn lock_key(&self, key: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let mutex = {
+            let mut g = self.locks.write().unwrap_or_else(|e| e.into_inner());
+            if g.len() >= MAX_IDEMPOTENCY_ENTRIES {
+                g.retain(|_, m| Arc::strong_count(m) > 1);
+            }
+            Arc::clone(
+                g.entry(key.to_string())
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+            )
+        };
+        mutex.lock_owned().await
+    }
+
+    fn get(&self, key: &str) -> Option<(StatusCode, serde_json::Value)> {
+        self.entries
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .cloned()
+    }
+
+    fn put(&self, key: String, status: StatusCode, body: serde_json::Value) {
+        let mut g = self.entries.write().unwrap_or_else(|e| e.into_inner());
+        if g.len() >= MAX_IDEMPOTENCY_ENTRIES {
+            g.clear();
+        }
+        g.insert(key, (status, body));
+    }
+}
+
+fn extract_idempotency_key(headers: &HeaderMap, route: &str) -> Option<String> {
+    let raw = headers
+        .get("idempotency-key")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)?;
+    if raw.is_empty() || raw.len() > 128 || !raw.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+        return None;
+    }
+    Some(format!("{route}:{raw}"))
+}
+
 /// Unified Rust runtime state powering `nero-apid`.
 pub struct NeroControlPlane {
     pub gateway: Arc<ToolGateway>,
@@ -142,6 +201,8 @@ pub struct NeroControlPlane {
     gpu_manager_url: Option<String>,
     gpu_http: reqwest::Client,
     missions: RwLock<HashMap<String, Mission>>,
+    memory_write_lock: tokio::sync::Mutex<()>,
+    idempotency: IdempotencyCache,
     http_requests_total: AtomicU64,
 }
 
@@ -187,6 +248,8 @@ impl NeroControlPlane {
             gpu_manager_url,
             gpu_http,
             missions: RwLock::new(HashMap::new()),
+            memory_write_lock: tokio::sync::Mutex::new(()),
+            idempotency: IdempotencyCache::new(),
             http_requests_total: AtomicU64::new(0),
         };
         state.seed_bootstrap_state();
@@ -1083,7 +1146,7 @@ async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde
             "postgres_connected": pg_ok,
             "valkey_connected": st.gateway.has_valkey(),
             "opa_connected": st.gateway.has_opa(),
-            "admin_auth_enabled": !st.gateway.verify_admin_headers(&HeaderMap::new()),
+            "admin_auth_enabled": st.gateway.has_admin_token(),
         },
         "gpu": gpu,
         "counts": {
@@ -1131,8 +1194,21 @@ async fn list_missions(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec<Miss
 
 async fn create_mission(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Json(req): Json<CreateMissionReq>,
 ) -> Result<(StatusCode, Json<Mission>), (StatusCode, Json<serde_json::Value>)> {
+    let idem_key = extract_idempotency_key(&headers, "POST:/api/v1/missions");
+    let _idem_guard = match idem_key {
+        Some(ref k) => Some(st.idempotency.lock_key(k).await),
+        None => None,
+    };
+    if let Some(ref k) = idem_key {
+        if let Some((status, val)) = st.idempotency.get(k) {
+            if let Ok(cached) = serde_json::from_value::<Mission>(val) {
+                return Ok((status, Json(cached)));
+            }
+        }
+    }
     let routed = ReflexRouter::classify(&req.objective);
     let now = Timestamp::now();
     let mission = Mission {
@@ -1159,6 +1235,11 @@ async fn create_mission(
         .write()
         .unwrap_or_else(|e| e.into_inner())
         .insert(mission.id.clone(), mission.clone());
+    if let Some(k) = idem_key {
+        if let Ok(v) = serde_json::to_value(&mission) {
+            st.idempotency.put(k, StatusCode::CREATED, v);
+        }
+    }
     Ok((StatusCode::CREATED, Json(mission)))
 }
 
@@ -1330,6 +1411,18 @@ async fn ingest_memory(
     headers: HeaderMap,
     Json(mut item): Json<MemoryItem>,
 ) -> Result<(StatusCode, Json<MemoryItem>), (StatusCode, Json<serde_json::Value>)> {
+    let idem_key = extract_idempotency_key(&headers, "POST:/api/v1/memory/items");
+    let _idem_guard = match idem_key {
+        Some(ref k) => Some(st.idempotency.lock_key(k).await),
+        None => None,
+    };
+    if let Some(ref k) = idem_key {
+        if let Some((status, val)) = st.idempotency.get(k) {
+            if let Ok(cached) = serde_json::from_value::<MemoryItem>(val) {
+                return Ok((status, Json(cached)));
+            }
+        }
+    }
     // Anti-trust-spoofing without adding friction: non-admin callers can still write freely
     // on loopback, but cannot self-stamp privileged `User` or `Verified` trust levels.
     if !st.gateway.verify_admin_headers(&headers)
@@ -1337,16 +1430,25 @@ async fn ingest_memory(
     {
         item.trust = MemoryTrust::Internal;
     }
-    let saved = st.memory.ingest(item);
-    if let Err(e) = st
-        .pg
-        .record_write("ingest_memory", st.pg.persist_memory_item(&saved).await)
-    {
-        st.memory.remove_item(&saved.id);
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-        ));
+    // Persist-first under serialized memory lock: item is NEVER visible in RAM before PG commits.
+    let _mem_guard = st.memory_write_lock.lock().await;
+    let plan = st.memory.prepare_ingest(item);
+    st.pg
+        .record_write(
+            "ingest_memory",
+            st.pg.persist_memory_item(plan.item()).await,
+        )
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            )
+        })?;
+    let saved = st.memory.commit_prepared(plan);
+    if let Some(k) = idem_key {
+        if let Ok(v) = serde_json::to_value(&saved) {
+            st.idempotency.put(k, StatusCode::CREATED, v);
+        }
     }
     Ok((StatusCode::CREATED, Json(saved)))
 }
@@ -1474,9 +1576,11 @@ async fn autonomous_chat(
         req.profile.clone()
     };
 
-    // Hydrate session history & compacted summary ONLY in Standard mode (Ghost/Blackbox stay strictly stateless/volatile!)
+    // Hydrate session history, compacted summary & cross-turn taint ONLY in Standard mode
+    // (Ghost/Blackbox stay strictly stateless/volatile!)
     let mut effective_history = req.history.clone();
     let mut compacted_summary: Option<String> = None;
+    let mut session_initial_tainted = false;
     let active_session_id = if req.memory_mode.allows_memory_write() {
         req.session_id.clone()
     } else {
@@ -1484,6 +1588,7 @@ async fn autonomous_chat(
     };
     if let Some(ref sid) = active_session_id {
         if let Some(sess) = st.harness.sessions.get(sid) {
+            session_initial_tainted = sess.is_tainted();
             compacted_summary = sess.compacted_summary;
             if effective_history.is_empty() {
                 effective_history = sess
@@ -1516,6 +1621,7 @@ async fn autonomous_chat(
             temperature: req.temperature,
             max_tokens: req.max_tokens,
             max_tool_rounds: 4,
+            initial_tainted: session_initial_tainted,
             version: VERSION,
         },
         &st.router,
@@ -1537,32 +1643,43 @@ async fn autonomous_chat(
     let tps = turn.timings_tps.unwrap_or(fallback_tps);
     let tps_rounded = (tps * 100.0).round() / 100.0;
 
-    // STRICT MEMORY ISOLATION ENFORCEMENT:
+    // STRICT MEMORY ISOLATION & PERSIST-FIRST WRITE-THROUGH:
     // Only `MemoryMode::Standard` persists episodes, SessionLogStore, PG19, telemetry, and Phoenix OTLP traces!
+    // RAM is mutated ONLY AFTER PostgreSQL commits under a per-session / memory async lock.
     // `SecretReadOnly` ("Ghost") & `Detached` ("Blackbox") leave ZERO server-side traces or writes.
-    let persisted = req.memory_mode.allows_memory_write();
-    if persisted {
+    let mut session_storage = "not_requested";
+    let mut memory_persisted = false;
+    if req.memory_mode.allows_memory_write() {
         if let Some(ref sid) = active_session_id {
-            let _ = st.harness.sessions.append(
+            session_storage = "failed";
+            let _sess_lock = st.harness.sessions.lock_session(sid).await;
+            if let Some(next_sess) = st.harness.sessions.prepare_append_events(
                 sid,
-                SessionEventInput {
-                    role: "user".to_string(),
-                    content: req.message.clone(),
-                    ..SessionEventInput::default()
-                },
-            );
-            let _ = st.harness.sessions.append(
-                sid,
-                SessionEventInput {
-                    role: "assistant".to_string(),
-                    content: turn.reply.clone(),
-                    memory_citations: turn.memory_citations.clone(),
-                    reasoning_content: turn.reasoning_content.clone(),
-                    ..SessionEventInput::default()
-                },
-            );
-            if let Some(updated_sess) = st.harness.sessions.get(sid) {
-                let _ = st.pg.upsert_session(&updated_sess).await;
+                vec![
+                    SessionEventInput {
+                        role: "user".to_string(),
+                        content: req.message.clone(),
+                        ..SessionEventInput::default()
+                    },
+                    SessionEventInput {
+                        role: "assistant".to_string(),
+                        content: turn.reply.clone(),
+                        memory_citations: turn.memory_citations.clone(),
+                        reasoning_content: turn.reasoning_content.clone(),
+                        tainted: turn.tainted,
+                        ..SessionEventInput::default()
+                    },
+                ],
+            ) {
+                let write = st.pg.upsert_session(&next_sess).await;
+                if st.pg.record_write("chat_session", write).is_ok() {
+                    st.harness.sessions.commit(next_sess);
+                    session_storage = if st.pg.is_configured() {
+                        "postgres"
+                    } else {
+                        "volatile"
+                    };
+                }
             }
         }
         let mut episode = MemoryItem::new(
@@ -1577,8 +1694,15 @@ async fn autonomous_chat(
         );
         episode.source_type = "chat".to_string();
         episode.source_ref = format!("agent:{}", reflex.target_agent);
-        let saved_ep = st.memory.ingest(episode);
-        let _ = st.pg.persist_memory_item(&saved_ep).await;
+        {
+            let _mem_lock = st.memory_write_lock.lock().await;
+            let plan = st.memory.prepare_ingest(episode);
+            let write = st.pg.persist_memory_item(plan.item()).await;
+            if st.pg.record_write("chat_episode", write).is_ok() {
+                let _ = st.memory.commit_prepared(plan);
+                memory_persisted = true;
+            }
+        }
 
         st.observability.record_ai_sample(AiTelemetryPoint {
             recorded_at: Timestamp::now(),
@@ -1613,7 +1737,9 @@ async fn autonomous_chat(
         "routed_agent": reflex.target_agent,
         "memory_mode": req.memory_mode,
         "memory_read": req.memory_mode.allows_memory_read(),
-        "memory_persisted": persisted,
+        "memory_persisted": memory_persisted,
+        "session_storage": session_storage,
+        "tainted": turn.tainted,
         "memory_count_after": st.memory.list_items().len(),
         "memory_citations": turn.memory_citations,
         "prompt_tiers": turn.prompt_tiers,
@@ -1642,9 +1768,9 @@ async fn autonomous_chat(
     );
     hdrs.insert(
         "x-nero-memory-persisted",
-        HeaderValue::from_static(if persisted { "true" } else { "false" }),
+        HeaderValue::from_static(if memory_persisted { "true" } else { "false" }),
     );
-    if !persisted {
+    if !req.memory_mode.allows_memory_write() {
         hdrs.insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store, no-cache, max-age=0"),
@@ -1676,6 +1802,7 @@ async fn autonomous_chat_stream(
 
     let mut effective_history = req.history.clone();
     let mut compacted_summary: Option<String> = None;
+    let mut session_initial_tainted = false;
     let active_session_id = if req.memory_mode.allows_memory_write() {
         req.session_id.clone()
     } else {
@@ -1683,6 +1810,7 @@ async fn autonomous_chat_stream(
     };
     if let Some(ref sid) = active_session_id {
         if let Some(sess) = st.harness.sessions.get(sid) {
+            session_initial_tainted = sess.is_tainted();
             compacted_summary = sess.compacted_summary;
             if effective_history.is_empty() {
                 effective_history = sess
@@ -1742,6 +1870,7 @@ async fn autonomous_chat_stream(
                 temperature: temp_bg,
                 max_tokens: max_tok_bg,
                 max_tool_rounds: 4,
+                initial_tainted: session_initial_tainted,
                 version: VERSION,
             },
             &st_bg.router,
@@ -1768,36 +1897,35 @@ async fn autonomous_chat_stream(
                 if persisted {
                     if let Some(ref sid) = active_session_id {
                         session_storage = "failed";
-                        let prev_sess = st_bg.harness.sessions.get(sid);
-                        let _ = st_bg.harness.sessions.append(
+                        // Persist-first under per-session async lock: never visible in RAM before PG commits,
+                        // and concurrent appends/compactions on the same session never clobber each other.
+                        let _sess_lock = st_bg.harness.sessions.lock_session(sid).await;
+                        if let Some(next_sess) = st_bg.harness.sessions.prepare_append_events(
                             sid,
-                            SessionEventInput {
-                                role: "user".to_string(),
-                                content: msg_bg.clone(),
-                                ..SessionEventInput::default()
-                            },
-                        );
-                        let _ = st_bg.harness.sessions.append(
-                            sid,
-                            SessionEventInput {
-                                role: "assistant".to_string(),
-                                content: turn.reply.clone(),
-                                memory_citations: turn.memory_citations.clone(),
-                                reasoning_content: turn.reasoning_content.clone(),
-                                ..SessionEventInput::default()
-                            },
-                        );
-                        if let Some(updated_sess) = st_bg.harness.sessions.get(sid) {
-                            let write = st_bg.pg.upsert_session(&updated_sess).await;
+                            vec![
+                                SessionEventInput {
+                                    role: "user".to_string(),
+                                    content: msg_bg.clone(),
+                                    ..SessionEventInput::default()
+                                },
+                                SessionEventInput {
+                                    role: "assistant".to_string(),
+                                    content: turn.reply.clone(),
+                                    memory_citations: turn.memory_citations.clone(),
+                                    reasoning_content: turn.reasoning_content.clone(),
+                                    tainted: turn.tainted,
+                                    ..SessionEventInput::default()
+                                },
+                            ],
+                        ) {
+                            let write = st_bg.pg.upsert_session(&next_sess).await;
                             if st_bg.pg.record_write("stream_session", write).is_ok() {
+                                st_bg.harness.sessions.commit(next_sess);
                                 session_storage = if st_bg.pg.is_configured() {
                                     "postgres"
                                 } else {
                                     "volatile"
                                 };
-                            } else if let Some(prev) = prev_sess {
-                                // Atomic rollback: never leave unpersisted turns in RAM on PG failure
-                                st_bg.harness.sessions.restore(prev);
                             }
                         }
                     }
@@ -1813,10 +1941,15 @@ async fn autonomous_chat_stream(
                     );
                     episode.source_type = "chat".to_string();
                     episode.source_ref = format!("agent:{agent_bg}");
-                    let saved_ep = st_bg.memory.ingest(episode);
-                    let write = st_bg.pg.persist_memory_item(&saved_ep).await;
-                    memory_saved = st_bg.pg.record_write("stream_episode", write).is_ok()
-                        && st_bg.pg.is_configured();
+                    {
+                        let _mem_lock = st_bg.memory_write_lock.lock().await;
+                        let plan = st_bg.memory.prepare_ingest(episode);
+                        let write = st_bg.pg.persist_memory_item(plan.item()).await;
+                        if st_bg.pg.record_write("stream_episode", write).is_ok() {
+                            let _ = st_bg.memory.commit_prepared(plan);
+                            memory_saved = st_bg.pg.is_configured();
+                        }
+                    }
                     st_bg.observability.record_ai_sample(AiTelemetryPoint {
                         recorded_at: Timestamp::now(),
                         event_kind: "chat_stream".to_string(),
@@ -2528,19 +2661,36 @@ async fn harness_list_goals(State(st): State<Arc<NeroControlPlane>>) -> Json<Vec
 
 async fn harness_start_goal(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Json(req): Json<StartGoalRequest>,
 ) -> Result<(StatusCode, Json<GoalRun>), (StatusCode, Json<serde_json::Value>)> {
-    let run = st.harness.goals.create_run(&req);
+    let idem_key = extract_idempotency_key(&headers, "POST:/api/v1/harness/goals");
+    let _idem_guard = match idem_key {
+        Some(ref k) => Some(st.idempotency.lock_key(k).await),
+        None => None,
+    };
+    if let Some(ref k) = idem_key {
+        if let Some((status, val)) = st.idempotency.get(k) {
+            if let Ok(cached) = serde_json::from_value::<GoalRun>(val) {
+                return Ok((status, Json(cached)));
+            }
+        }
+    }
+    let run = st.harness.goals.prepare_run(&req);
     if run.memory_mode.allows_memory_write() {
-        if let Err(e) = st
-            .pg
+        st.pg
             .record_write("harness_start_goal", st.pg.upsert_goal_run(&run).await)
-        {
-            st.harness.goals.remove_run(&run.id);
-            return Err((
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-            ));
+            .map_err(|e| {
+                (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+                )
+            })?;
+    }
+    st.harness.goals.commit_run(run.clone());
+    if let Some(k) = idem_key {
+        if let Ok(v) = serde_json::to_value(&run) {
+            st.idempotency.put(k, StatusCode::CREATED, v);
         }
     }
     Ok((StatusCode::CREATED, Json(run)))
@@ -2559,9 +2709,15 @@ async fn harness_get_goal(
 
 async fn harness_step_goal(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(req): Json<GoalStepReq>,
 ) -> Result<Json<GoalRun>, StatusCode> {
+    // Prevent anonymous/agent self-certification: claiming `operator_signoff: true` requires admin auth.
+    if req.operator_signoff && !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let _goal_lock = st.harness.goals.lock_run(&id).await;
     let run = st
         .harness
         .goals
@@ -2591,6 +2747,7 @@ async fn harness_stop_goal(
     State(st): State<Arc<NeroControlPlane>>,
     Path(id): Path<String>,
 ) -> Result<Json<GoalRun>, StatusCode> {
+    let _goal_lock = st.harness.goals.lock_run(&id).await;
     let run = st
         .harness
         .goals
@@ -2612,18 +2769,35 @@ async fn harness_list_sessions(
 
 async fn harness_create_session(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Json(req): Json<CreateSessionReq>,
 ) -> Result<(StatusCode, Json<HarnessSession>), (StatusCode, Json<serde_json::Value>)> {
-    let sess = st.harness.sessions.create(req.title, req.profile);
-    if let Err(e) = st
-        .pg
+    let idem_key = extract_idempotency_key(&headers, "POST:/api/v1/harness/sessions");
+    let _idem_guard = match idem_key {
+        Some(ref k) => Some(st.idempotency.lock_key(k).await),
+        None => None,
+    };
+    if let Some(ref k) = idem_key {
+        if let Some((status, val)) = st.idempotency.get(k) {
+            if let Ok(cached) = serde_json::from_value::<HarnessSession>(val) {
+                return Ok((status, Json(cached)));
+            }
+        }
+    }
+    let sess = SessionLogStore::prepare_create(req.title, req.profile);
+    st.pg
         .record_write("harness_create_session", st.pg.upsert_session(&sess).await)
-    {
-        st.harness.sessions.remove(&sess.id);
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-        ));
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            )
+        })?;
+    st.harness.sessions.commit(sess.clone());
+    if let Some(k) = idem_key {
+        if let Ok(v) = serde_json::to_value(&sess) {
+            st.idempotency.put(k, StatusCode::CREATED, v);
+        }
     }
     Ok((StatusCode::CREATED, Json(sess)))
 }
@@ -2641,45 +2815,75 @@ async fn harness_get_session(
 
 async fn harness_fork_session(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(req): Json<ForkSessionReq>,
 ) -> Result<(StatusCode, Json<HarnessSession>), StatusCode> {
+    let route = format!("POST:/api/v1/harness/sessions/{id}/fork");
+    let idem_key = extract_idempotency_key(&headers, &route);
+    let _idem_guard = match idem_key {
+        Some(ref k) => Some(st.idempotency.lock_key(k).await),
+        None => None,
+    };
+    if let Some(ref k) = idem_key {
+        if let Some((status, val)) = st.idempotency.get(k) {
+            if let Ok(cached) = serde_json::from_value::<HarnessSession>(val) {
+                return Ok((status, Json(cached)));
+            }
+        }
+    }
     let forked = st
         .harness
         .sessions
-        .fork(&id, req.at_seq, req.title)
+        .prepare_fork(&id, req.at_seq, req.title)
         .ok_or(StatusCode::NOT_FOUND)?;
-    if st
-        .pg
+    st.pg
         .record_write("harness_fork_session", st.pg.upsert_session(&forked).await)
-        .is_err()
-    {
-        st.harness.sessions.remove(&forked.id);
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    st.harness.sessions.commit(forked.clone());
+    if let Some(k) = idem_key {
+        if let Ok(v) = serde_json::to_value(&forked) {
+            st.idempotency.put(k, StatusCode::CREATED, v);
+        }
     }
     Ok((StatusCode::CREATED, Json(forked)))
 }
 
 async fn harness_compact_session(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Path(id): Path<String>,
     Json(req): Json<CompactSessionReq>,
 ) -> Result<Json<CompactionReport>, StatusCode> {
-    let before = st.harness.sessions.get(&id).ok_or(StatusCode::NOT_FOUND)?;
-    let rep = st
+    let route = format!("POST:/api/v1/harness/sessions/{id}/compact");
+    let idem_key = extract_idempotency_key(&headers, &route);
+    let _idem_guard = match idem_key {
+        Some(ref k) => Some(st.idempotency.lock_key(k).await),
+        None => None,
+    };
+    if let Some(ref k) = idem_key {
+        if let Some((_, val)) = st.idempotency.get(k) {
+            if let Ok(cached) = serde_json::from_value::<CompactionReport>(val) {
+                return Ok(Json(cached));
+            }
+        }
+    }
+    // Persist-first under per-session lock: no dirty read during PG write, and no clobbering concurrent appends.
+    let _sess_lock = st.harness.sessions.lock_session(&id).await;
+    let (next_sess, rep) = st
         .harness
         .sessions
-        .compact(&id, req.keep_tail)
+        .prepare_compact(&id, req.keep_tail)
         .ok_or(StatusCode::NOT_FOUND)?;
-    let sess = st.harness.sessions.get(&id).ok_or(StatusCode::NOT_FOUND)?;
-    let write = st.pg.upsert_session(&sess).await;
-    if st
-        .pg
+    let write = st.pg.upsert_session(&next_sess).await;
+    st.pg
         .record_write("harness_compact_session", write)
-        .is_err()
-    {
-        st.harness.sessions.restore(before);
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    st.harness.sessions.commit(next_sess);
+    if let Some(k) = idem_key {
+        if let Ok(v) = serde_json::to_value(&rep) {
+            st.idempotency.put(k, StatusCode::OK, v);
+        }
     }
     Ok(Json(rep))
 }
@@ -2721,23 +2925,43 @@ async fn harness_list_schedules(
 
 async fn harness_create_schedule(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Json(req): Json<CreateScheduleRequest>,
 ) -> Result<(StatusCode, Json<ScheduledJob>), (StatusCode, Json<serde_json::Value>)> {
-    let job = st.harness.scheduler.create(req).map_err(|e| {
+    let idem_key = extract_idempotency_key(&headers, "POST:/api/v1/harness/schedules");
+    let _idem_guard = match idem_key {
+        Some(ref k) => Some(st.idempotency.lock_key(k).await),
+        None => None,
+    };
+    if let Some(ref k) = idem_key {
+        if let Some((status, val)) = st.idempotency.get(k) {
+            if let Ok(cached) = serde_json::from_value::<ScheduledJob>(val) {
+                return Ok((status, Json(cached)));
+            }
+        }
+    }
+    let job = st.harness.scheduler.prepare_create(req).map_err(|e| {
         (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": e })),
         )
     })?;
-    if let Err(e) = st.pg.record_write(
-        "harness_create_schedule",
-        st.pg.upsert_scheduled_job(&job).await,
-    ) {
-        let _ = st.harness.scheduler.delete(&job.id);
-        return Err((
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-        ));
+    st.pg
+        .record_write(
+            "harness_create_schedule",
+            st.pg.upsert_scheduled_job(&job).await,
+        )
+        .map_err(|e| {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            )
+        })?;
+    st.harness.scheduler.commit_job(job.clone());
+    if let Some(k) = idem_key {
+        if let Ok(v) = serde_json::to_value(&job) {
+            st.idempotency.put(k, StatusCode::CREATED, v);
+        }
     }
     Ok((StatusCode::CREATED, Json(job)))
 }
@@ -3066,6 +3290,53 @@ mod tests {
         )
         .await;
         assert!(chaos_unauth.is_err());
+
+        // Verify operator_signoff requires admin auth (prevents anonymous/agent self-certification)
+        let goal_run = cp.harness.goals.create_run(&StartGoalRequest {
+            objective: "verify admin signoff gate".to_string(),
+            profile: "general".to_string(),
+            max_iterations: 2,
+            memory_mode: MemoryMode::Standard,
+            enable_tools: false,
+            acceptance_criteria: vec!["crit-admin".to_string()],
+        });
+        let unauth_signoff = harness_step_goal(
+            State(Arc::clone(&cp)),
+            HeaderMap::new(),
+            Path(goal_run.id.clone()),
+            Json(GoalStepReq {
+                satisfied_criterion_ids: vec!["crit-1".to_string()],
+                criterion_proofs: vec![],
+                operator_signoff: true,
+            }),
+        )
+        .await;
+        assert_eq!(unauth_signoff.err(), Some(StatusCode::UNAUTHORIZED));
+
+        // Verify Idempotency-Key deduplicates session creation cleanly without creating duplicates
+        let mut idem_hdrs = HeaderMap::new();
+        idem_hdrs.insert("idempotency-key", HeaderValue::from_static("req-sess-001"));
+        let (_, s1) = harness_create_session(
+            State(Arc::clone(&cp)),
+            idem_hdrs.clone(),
+            Json(CreateSessionReq {
+                title: "Idempotent Session".to_string(),
+                profile: "general".to_string(),
+            }),
+        )
+        .await
+        .expect("first create");
+        let (_, s2) = harness_create_session(
+            State(Arc::clone(&cp)),
+            idem_hdrs,
+            Json(CreateSessionReq {
+                title: "Idempotent Session".to_string(),
+                profile: "general".to_string(),
+            }),
+        )
+        .await
+        .expect("idempotent retry");
+        assert_eq!(s1.0.id, s2.0.id);
 
         // Verify built-in MCP 2026-07-28 JSON-RPC 2.0 server (`Origin` 403, legacy session 400, `initialize`, `tools/list`, `tools/call`)
         let mut evil_hdrs = HeaderMap::new();

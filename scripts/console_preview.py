@@ -44,26 +44,80 @@ def exists(kind, name):
     return rc == 0
 
 
-def owned():
-    if not exists("pod", POD):
-        return False
+def _pod_info():
     info = json.loads(pod("pod", "inspect", POD))
     if isinstance(info, list):
         (info,) = info
-    if info.get("Labels", {}).get(OWNER) not in ("v1", "v2"):
+    return info
+
+
+def _container_info(name):
+    info = json.loads(pod("inspect", name))
+    if isinstance(info, list):
+        (info,) = info
+    return info
+
+
+def owned(require_v2=True):
+    if not exists("pod", POD):
+        return False
+    info = _pod_info()
+    version = info.get("Labels", {}).get(OWNER)
+    if version not in ("v1", "v2"):
         raise RuntimeError("Pod name already in use by another application")
+    if require_v2 and version != "v2":
+        raise RuntimeError(
+            "Existing preview pod uses legacy unhardened v1 layout. "
+            "Run 'python scripts/console_preview.py destroy' then 'start'."
+        )
     ports = info["InfraConfig"]["PortBindings"]
     if ports != {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8792"}]}:
         raise RuntimeError("Unexpected port mapping on preview pod")
     members = {c["Name"] for c in info["Containers"] if c["Id"] != info["InfraContainerID"]}
     if members != {POD + "-" + key for key in IMAGES}:
         raise RuntimeError("Unexpected pod membership. Inspect the preview before continuing.")
+    if require_v2:
+        for key in ("policy", "api", "web"):
+            hc = _container_info(POD + "-" + key).get("HostConfig", {})
+            sec = hc.get("SecurityOpt") or []
+            caps = hc.get("CapDrop") or []
+            if "no-new-privileges:true" not in sec and "no-new-privileges" not in sec:
+                raise RuntimeError(f"Preview container {key} missing no-new-privileges hardening")
+            if not caps:
+                raise RuntimeError(f"Preview container {key} missing dropped Linux capabilities")
     return True
 
 
+def inspect_network_sandbox():
+    """Returns (is_sandboxed_internal, network_names) by inspecting live Podman network config."""
+    info = _pod_info()
+    infra_id = info.get("InfraContainerID")
+    if not infra_id:
+        return False, []
+    infra = _container_info(infra_id)
+    nets = list((infra.get("NetworkSettings", {}).get("Networks") or {}).keys())
+    if not nets:
+        return False, []
+    all_internal = True
+    for net_name in nets:
+        net_data = json.loads(pod("network", "inspect", net_name))
+        if isinstance(net_data, list):
+            (net_data,) = net_data
+        if net_data.get("internal") is not True and net_data.get("Internal") is not True:
+            all_internal = False
+    return all_internal and nets == [NET_INTERNAL], nets
+
+
+def has_host_model_env():
+    env = _container_info(POD + "-api").get("Config", {}).get("Env") or []
+    return any(
+        e.startswith("NERO_BASALT_BASE_URL=") or e.startswith("NERO_LLM_BASE_URL=") for e in env
+    )
+
+
 def preview_token():
-    raw = pod("inspect", "--format", "{{json .Config.Env}}", POD + "-web")
-    for entry in json.loads(raw):
+    env = _container_info(POD + "-web").get("Config", {}).get("Env") or []
+    for entry in env:
         if entry.startswith("NERO_PREVIEW_TOKEN="):
             return entry.split("=", 1)[1]
     return ""
@@ -215,12 +269,34 @@ def ready():
         source = (ROOT / "crates/nero-control-plane/src/static/index.html").read_bytes()
         if response.read().replace(b"\r\n", b"\n") != source.replace(b"\r\n", b"\n"):
             raise RuntimeError("Preview HTML differs from this checkout")
-    print(f"Preview ready (authenticated + sandboxed): {URL}/?preview_token={token}")
+
+    sandboxed, nets = inspect_network_sandbox()
+    if sandboxed:
+        mode_desc = f"authenticated + network-sandboxed --internal ({','.join(nets)})"
+    else:
+        mode_desc = f"authenticated + host-egress enabled, NOT network-sandboxed ({','.join(nets) or 'default'})"
+    print(f"Preview ready ({mode_desc}): {URL}/?preview_token={token}")
 
 
 def start(allow_models=False):
-    if not owned():
+    if owned():
+        sandboxed, nets = inspect_network_sandbox()
+        models_env = has_host_model_env()
+        if not allow_models and (not sandboxed or models_env):
+            raise RuntimeError(
+                f"Existing preview pod has outbound/host-model egress enabled (networks={nets}, "
+                "allow_models=True), conflicting with default sandboxed start. "
+                "Run 'python scripts/console_preview.py destroy' first, or pass '--allow-models'."
+            )
+        if allow_models and (sandboxed or not models_env):
+            raise RuntimeError(
+                f"Existing preview pod is air-gapped on --internal network (networks={nets}), "
+                "conflicting with '--allow-models'. "
+                "Run 'python scripts/console_preview.py destroy' then 'start --allow-models'."
+            )
+    else:
         create(allow_models=allow_models)
+
     for key in IMAGES:
         name = POD + "-" + key
         if pod("inspect", "--format", "{{.State.Running}}", name) != "true":
@@ -269,7 +345,7 @@ if __name__ == "__main__":
     if args.action == "start":
         start(allow_models=args.allow_models)
     elif args.action == "destroy":
-        if owned():
+        if owned(require_v2=False):
             pod("pod", "rm", "--force", POD)
         if exists("network", NET_INTERNAL):
             pod("network", "rm", "--force", NET_INTERNAL)

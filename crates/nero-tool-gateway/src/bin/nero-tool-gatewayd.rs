@@ -24,6 +24,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut gw = ToolGateway::new();
     if !admin_token.is_empty() {
         gw = gw.with_admin_token(admin_token);
+    } else {
+        gw = gw.with_admin_token(ToolGateway::generate_ephemeral_admin_token());
+        eprintln!(
+            "nero-tool-gatewayd: NERO_ADMIN_TOKEN unset in {env_mode}; generated fail-closed ephemeral admin token"
+        );
     }
     if let Ok(valkey_addr) = std::env::var("NERO_VALKEY_ADDR") {
         if !valkey_addr.trim().is_empty() {

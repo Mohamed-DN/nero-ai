@@ -8,7 +8,8 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
 /// Single immutable event in an append-only session log (preserving raw `reasoning_content` & `tool_calls`).
@@ -28,6 +29,9 @@ pub struct SessionEvent {
     pub tool_call_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_name: Option<String>,
+    /// Persisted cross-turn dataflow taint marker (set when untrusted external input entered this turn).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tainted: bool,
     pub recorded_at: Timestamp,
 }
 
@@ -44,6 +48,14 @@ pub struct HarnessSession {
     pub events: Vec<SessionEvent>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+impl HarnessSession {
+    /// Returns `true` if any persisted event in this session carried untrusted external taint.
+    #[must_use]
+    pub fn is_tainted(&self) -> bool {
+        self.events.iter().any(|e| e.tainted)
+    }
 }
 
 /// Summary view returned by `GET /api/v1/harness/sessions`.
@@ -79,6 +91,7 @@ pub struct SessionEventInput {
     pub tool_calls: Option<serde_json::Value>,
     pub tool_call_id: Option<String>,
     pub tool_name: Option<String>,
+    pub tainted: bool,
 }
 
 /// Result of searching across persisted append-only sessions (Hermes `session_search`).
@@ -93,9 +106,11 @@ pub struct SessionSearchHit {
     pub score: f64,
 }
 
-/// Thread-safe append-only Session Log Store.
+/// Thread-safe append-only Session Log Store with per-session async serialization
+/// and persist-first (`prepare_*` -> PG commit -> `commit`) helpers.
 pub struct SessionLogStore {
     sessions: RwLock<HashMap<String, HarnessSession>>,
+    session_locks: RwLock<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl SessionLogStore {
@@ -103,12 +118,32 @@ impl SessionLogStore {
     pub fn new() -> Self {
         Self {
             sessions: RwLock::new(HashMap::new()),
+            session_locks: RwLock::new(HashMap::new()),
         }
     }
 
-    pub fn create(&self, title: impl Into<String>, profile: impl Into<String>) -> HarnessSession {
+    /// Acquires an exclusive async lock for a single session ID so concurrent appends
+    /// and compactions never race or overwrite each other across PG `.await` boundaries.
+    pub async fn lock_session(&self, session_id: &str) -> OwnedMutexGuard<()> {
+        let mutex = {
+            let mut locks = self
+                .session_locks
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            Arc::clone(
+                locks
+                    .entry(session_id.to_string())
+                    .or_insert_with(|| Arc::new(Mutex::new(()))),
+            )
+        };
+        mutex.lock_owned().await
+    }
+
+    /// Constructs a new `HarnessSession` without publishing it into RAM yet (persist-first).
+    #[must_use]
+    pub fn prepare_create(title: impl Into<String>, profile: impl Into<String>) -> HarnessSession {
         let now = Timestamp::now();
-        let sess = HarnessSession {
+        HarnessSession {
             id: Uuid::new_v4().to_string(),
             title: title.into(),
             profile: profile.into(),
@@ -119,21 +154,25 @@ impl SessionLogStore {
             events: Vec::new(),
             created_at: now,
             updated_at: now,
-        };
+        }
+    }
+
+    /// Publishes a persisted `HarnessSession` into in-memory RAM after durable storage commits.
+    pub fn commit(&self, session: HarnessSession) {
         self.sessions
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(sess.id.clone(), sess.clone());
+            .insert(session.id.clone(), session);
+    }
+
+    pub fn create(&self, title: impl Into<String>, profile: impl Into<String>) -> HarnessSession {
+        let sess = Self::prepare_create(title, profile);
+        self.commit(sess.clone());
         sess
     }
 
-    /// Appends a raw event (preserving `reasoning_content` and `tool_calls` verbatim for DeepSeek thinking-in-tool-use).
-    pub fn append(&self, session_id: &str, input: SessionEventInput) -> Option<SessionEvent> {
-        let mut guard = self.sessions.write().unwrap_or_else(|e| e.into_inner());
-        let sess = guard.get_mut(session_id)?;
-        let next_seq = sess.events.last().map_or(1, |e| e.seq + 1);
-        let now = Timestamp::now();
-        let ev = SessionEvent {
+    fn build_event(next_seq: u64, input: SessionEventInput, now: Timestamp) -> SessionEvent {
+        SessionEvent {
             seq: next_seq,
             role: input.role,
             content: input.content,
@@ -150,14 +189,42 @@ impl SessionLogStore {
             tool_calls: input.tool_calls,
             tool_call_id: input.tool_call_id,
             tool_name: input.tool_name,
+            tainted: input.tainted,
             recorded_at: now,
-        };
+        }
+    }
+
+    /// Computes a new session snapshot with `inputs` appended WITHOUT mutating RAM yet.
+    /// Caller should hold `lock_session(session_id)`, persist to PG, then call `commit(next)`.
+    #[must_use]
+    pub fn prepare_append_events(
+        &self,
+        session_id: &str,
+        inputs: Vec<SessionEventInput>,
+    ) -> Option<HarnessSession> {
+        let mut sess = self.get(session_id)?;
+        let now = Timestamp::now();
+        for input in inputs {
+            let next_seq = sess.events.last().map_or(1, |e| e.seq + 1);
+            sess.events.push(Self::build_event(next_seq, input, now));
+        }
+        sess.updated_at = now;
+        Some(sess)
+    }
+
+    /// Appends a raw event (preserving `reasoning_content` and `tool_calls` verbatim for DeepSeek thinking-in-tool-use).
+    pub fn append(&self, session_id: &str, input: SessionEventInput) -> Option<SessionEvent> {
+        let mut guard = self.sessions.write().unwrap_or_else(|e| e.into_inner());
+        let sess = guard.get_mut(session_id)?;
+        let next_seq = sess.events.last().map_or(1, |e| e.seq + 1);
+        let now = Timestamp::now();
+        let ev = Self::build_event(next_seq, input, now);
         sess.events.push(ev.clone());
         sess.updated_at = now;
         Some(ev)
     }
 
-    /// Removes a session from in-memory RAM (used for atomic rollback when PG persistence fails).
+    /// Removes a session from in-memory RAM.
     pub fn remove(&self, id: &str) -> Option<HarnessSession> {
         self.sessions
             .write()
@@ -165,19 +232,19 @@ impl SessionLogStore {
             .remove(id)
     }
 
-    /// DeepSeek `dsh`-style non-destructive session fork at a specific sequence number (or latest).
-    pub fn fork(
+    /// Constructs a forked `HarnessSession` WITHOUT publishing it into RAM yet (persist-first).
+    #[must_use]
+    pub fn prepare_fork(
         &self,
         parent_id: &str,
         at_seq: Option<u64>,
         new_title: Option<String>,
     ) -> Option<HarnessSession> {
-        let mut guard = self.sessions.write().unwrap_or_else(|e| e.into_inner());
-        let parent = guard.get(parent_id)?.clone();
+        let parent = self.get(parent_id)?;
         let max_seq = parent.events.last().map_or(0, |e| e.seq);
         let cut = at_seq.unwrap_or(max_seq).min(max_seq);
         let now = Timestamp::now();
-        let forked = HarnessSession {
+        Some(HarnessSession {
             id: Uuid::new_v4().to_string(),
             title: new_title.unwrap_or_else(|| format!("{} (fork @{cut})", parent.title)),
             profile: parent.profile.clone(),
@@ -188,30 +255,51 @@ impl SessionLogStore {
             events: parent.events.into_iter().filter(|e| e.seq <= cut).collect(),
             created_at: now,
             updated_at: now,
-        };
-        guard.insert(forked.id.clone(), forked.clone());
+        })
+    }
+
+    /// DeepSeek `dsh`-style non-destructive session fork at a specific sequence number (or latest).
+    pub fn fork(
+        &self,
+        parent_id: &str,
+        at_seq: Option<u64>,
+        new_title: Option<String>,
+    ) -> Option<HarnessSession> {
+        let forked = self.prepare_fork(parent_id, at_seq, new_title)?;
+        self.commit(forked.clone());
         Some(forked)
     }
 
-    /// Hermes-style middle-window compaction: folds older turns into a structured summary
-    /// and discards stale `reasoning_content` from older events while keeping the latest `keep_tail`
-    /// events intact so KV cache fits comfortably on a 16 GB RTX 5070 Ti.
-    pub fn compact(&self, session_id: &str, keep_tail: usize) -> Option<CompactionReport> {
-        let mut guard = self.sessions.write().unwrap_or_else(|e| e.into_inner());
-        let sess = guard.get_mut(session_id)?;
+    /// Computes a compacted session snapshot WITHOUT mutating RAM yet (persist-first).
+    /// Preserves cross-turn `tainted` state onto the earliest remaining event if any drained
+    /// event was tainted.
+    #[must_use]
+    pub fn prepare_compact(
+        &self,
+        session_id: &str,
+        keep_tail: usize,
+    ) -> Option<(HarnessSession, CompactionReport)> {
+        let mut sess = self.get(session_id)?;
         let keep = keep_tail.clamp(2, 32);
         if sess.events.len() <= keep {
-            return Some(CompactionReport {
+            let rep = CompactionReport {
                 session_id: sess.id.clone(),
                 events_compacted: 0,
                 events_remaining: sess.events.len(),
                 chars_saved: 0,
                 compacted_summary: sess.compacted_summary.clone().unwrap_or_default(),
-            });
+            };
+            return Some((sess, rep));
         }
 
         let split_at = sess.events.len() - keep;
         let drained: Vec<SessionEvent> = sess.events.drain(0..split_at).collect();
+        let drained_was_tainted = drained.iter().any(|e| e.tainted);
+        if drained_was_tainted {
+            if let Some(first_kept) = sess.events.first_mut() {
+                first_kept.tainted = true;
+            }
+        }
         let mut raw_chars = 0usize;
         let mut digest_lines = Vec::new();
         if let Some(prev) = sess.compacted_summary.take() {
@@ -241,13 +329,23 @@ impl SessionLogStore {
         sess.compacted_up_to_seq = last_seq;
         sess.updated_at = Timestamp::now();
 
-        Some(CompactionReport {
+        let rep = CompactionReport {
             session_id: sess.id.clone(),
             events_compacted: drained.len(),
             events_remaining: sess.events.len(),
             chars_saved: raw_chars.saturating_sub(summary_chars),
             compacted_summary: summary,
-        })
+        };
+        Some((sess, rep))
+    }
+
+    /// Hermes-style middle-window compaction: folds older turns into a structured summary
+    /// and discards stale `reasoning_content` from older events while keeping the latest `keep_tail`
+    /// events intact so KV cache fits comfortably on a 16 GB RTX 5070 Ti.
+    pub fn compact(&self, session_id: &str, keep_tail: usize) -> Option<CompactionReport> {
+        let (next, rep) = self.prepare_compact(session_id, keep_tail)?;
+        self.commit(next);
+        Some(rep)
     }
 
     /// Exports a session in ShareGPT trajectory JSON format (compatible with Hermes / Atropos / LoRA SFT).

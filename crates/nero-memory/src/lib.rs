@@ -230,6 +230,24 @@ struct InnerMemory {
     links: Vec<MemoryLink>,
 }
 
+/// Non-mutating ingest plan produced by [`PermanentMemoryEngine::prepare_ingest`]
+/// so callers can persist to PostgreSQL 19.0 BEFORE publishing into RAM.
+#[derive(Debug, Clone)]
+pub struct PreparedMemoryIngest {
+    item: MemoryItem,
+    dedup_existing_id: Option<String>,
+    superseded_ids: Vec<String>,
+    new_links: Vec<MemoryLink>,
+}
+
+impl PreparedMemoryIngest {
+    /// Returns the exact item snapshot to persist durably before committing to RAM.
+    #[must_use]
+    pub fn item(&self) -> &MemoryItem {
+        &self.item
+    }
+}
+
 /// Thread-safe 10-Dimension Bi-Temporal Permanent Memory Engine mirroring PG18 FORCE RLS semantics.
 #[derive(Debug)]
 pub struct PermanentMemoryEngine {
@@ -290,8 +308,12 @@ impl PermanentMemoryEngine {
         }
     }
 
-    /// Ingests a memory with quarantine anti-poisoning, deduplication, and bitemporal superseding.
-    pub fn ingest(&self, mut item: MemoryItem) -> MemoryItem {
+    /// Computes a full ingest plan (decay, quarantine status, semantic deduplication,
+    /// and superseding/contradiction edges) WITHOUT mutating RAM yet (persist-first).
+    /// Callers should serialize writes externally, persist `plan.item()` to PostgreSQL,
+    /// and only then call [`Self::commit_prepared`].
+    #[must_use]
+    pub fn prepare_ingest(&self, mut item: MemoryItem) -> PreparedMemoryIngest {
         if matches!(
             item.kind,
             MemoryKind::Autobiographical | MemoryKind::Preference
@@ -311,7 +333,7 @@ impl PermanentMemoryEngine {
             }
         };
 
-        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
         let same_ids: Vec<String> = guard
             .items
             .values()
@@ -328,33 +350,33 @@ impl PermanentMemoryEngine {
 
         let new_tokens = tokenize(&item.content);
         let now = Timestamp::now();
+        let mut superseded_ids = Vec::new();
+        let mut new_links = Vec::new();
 
         for existing_id in same_ids {
-            let overlap = guard
-                .items
-                .get(&existing_id)
-                .map_or(0.0, |e| jaccard(&new_tokens, &tokenize(&e.content)));
-
+            let Some(existing) = guard.items.get(&existing_id) else {
+                continue;
+            };
+            let overlap = jaccard(&new_tokens, &tokenize(&existing.content));
             if overlap >= 0.85 {
-                if let Some(existing) = guard.items.get_mut(&existing_id) {
-                    existing.confidence =
-                        (existing.confidence.max(item.confidence) + 0.05).min(1.0);
-                    existing.access_count += 1;
-                    existing.last_accessed_at = now;
-                    return existing.clone();
-                }
+                let mut merged = existing.clone();
+                merged.confidence = (merged.confidence.max(item.confidence) + 0.05).min(1.0);
+                merged.access_count += 1;
+                merged.last_accessed_at = now;
+                return PreparedMemoryIngest {
+                    item: merged,
+                    dedup_existing_id: Some(existing_id),
+                    superseded_ids: Vec::new(),
+                    new_links: Vec::new(),
+                };
             }
 
             if matches!(item.trust, MemoryTrust::User | MemoryTrust::Verified)
                 && item.status == MemoryStatus::Active
             {
-                if let Some(existing) = guard.items.get_mut(&existing_id) {
-                    existing.valid_to = Some(now);
-                    existing.status = MemoryStatus::Superseded;
-                    existing.superseded_by = Some(item.id.clone());
-                    item.version = existing.version + 1;
-                }
-                guard.links.push(MemoryLink {
+                item.version = existing.version + 1;
+                superseded_ids.push(existing_id.clone());
+                new_links.push(MemoryLink {
                     src_item_id: item.id.clone(),
                     dst_item_id: existing_id,
                     relation: "supersedes".to_string(),
@@ -362,7 +384,7 @@ impl PermanentMemoryEngine {
                 });
             } else {
                 item.status = MemoryStatus::Quarantined;
-                guard.links.push(MemoryLink {
+                new_links.push(MemoryLink {
                     src_item_id: item.id.clone(),
                     dst_item_id: existing_id,
                     relation: "contradicts".to_string(),
@@ -371,8 +393,38 @@ impl PermanentMemoryEngine {
             }
         }
 
-        guard.items.insert(item.id.clone(), item.clone());
-        item
+        PreparedMemoryIngest {
+            item,
+            dedup_existing_id: None,
+            superseded_ids,
+            new_links,
+        }
+    }
+
+    /// Commits a prepared ingest plan into in-memory RAM after durable storage succeeds.
+    pub fn commit_prepared(&self, plan: PreparedMemoryIngest) -> MemoryItem {
+        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        let now = Timestamp::now();
+        if let Some(existing_id) = plan.dedup_existing_id {
+            guard.items.insert(existing_id, plan.item.clone());
+            return plan.item;
+        }
+        for old_id in plan.superseded_ids {
+            if let Some(existing) = guard.items.get_mut(&old_id) {
+                existing.valid_to = Some(now);
+                existing.status = MemoryStatus::Superseded;
+                existing.superseded_by = Some(plan.item.id.clone());
+            }
+        }
+        guard.links.extend(plan.new_links);
+        guard.items.insert(plan.item.id.clone(), plan.item.clone());
+        plan.item
+    }
+
+    /// Ingests a memory with quarantine anti-poisoning, deduplication, and bitemporal superseding.
+    pub fn ingest(&self, item: MemoryItem) -> MemoryItem {
+        let plan = self.prepare_ingest(item);
+        self.commit_prepared(plan)
     }
 
     /// Removes a memory item by ID from RAM (used for atomic rollback when PG persistence fails).

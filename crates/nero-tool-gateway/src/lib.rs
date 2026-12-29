@@ -321,11 +321,42 @@ impl ToolGateway {
         self.opa.is_some()
     }
 
-    /// Verifies optional admin token in constant time; returns `true` if authorized.
+    /// Generates a cryptographically strong 64-hex ephemeral admin token when `NERO_ADMIN_TOKEN`
+    /// is unset in development mode so admin routes never fail open.
+    #[must_use]
+    pub fn generate_ephemeral_admin_token() -> String {
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+
+        let mut hasher = Sha256::new();
+        if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+            use std::io::Read;
+            let mut buf = [0u8; 32];
+            if file.read_exact(&mut buf).is_ok() {
+                hasher.update(buf);
+            }
+        }
+        hasher.update(Timestamp::now().to_string().as_bytes());
+        hasher.update(std::process::id().to_le_bytes());
+        for i in 0u64..8 {
+            let mut h = RandomState::new().build_hasher();
+            h.write_u64(i);
+            hasher.update(h.finish().to_le_bytes());
+        }
+        hex::encode(hasher.finalize())
+    }
+
+    /// Returns whether an admin token is configured on this gateway.
+    #[must_use]
+    pub const fn has_admin_token(&self) -> bool {
+        self.admin_token.is_some()
+    }
+
+    /// Verifies the configured admin token in constant time (fail-closed when unset).
     #[must_use]
     pub fn verify_admin_headers(&self, headers: &HeaderMap) -> bool {
         let Some(ref expected) = self.admin_token else {
-            return true;
+            return false;
         };
         if let Some(val) = headers
             .get("x-nero-admin-token")
@@ -1273,6 +1304,10 @@ mod tests {
 
     #[tokio::test]
     async fn mcp_rug_pull_and_form_secret_elicitation_and_admin_auth_work() {
+        // Unconfigured ToolGateway MUST fail closed on admin checks (never default-true).
+        assert!(!ToolGateway::new().verify_admin_headers(&HeaderMap::new()));
+        assert_eq!(ToolGateway::generate_ephemeral_admin_token().len(), 64);
+
         let gw = ToolGateway::new().with_admin_token("top-secret-admin");
         gw.upsert_grant(sample_grant());
 

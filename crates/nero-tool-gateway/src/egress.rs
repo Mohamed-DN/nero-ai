@@ -50,6 +50,8 @@ impl EgressProxyEngine {
             "files.pythonhosted.org",
             "huggingface.co",
             "api.github.com",
+            "en.wikipedia.org",
+            "www.postgresql.org",
         ] {
             engine.upsert_rule(EgressRule {
                 host: host.to_string(),

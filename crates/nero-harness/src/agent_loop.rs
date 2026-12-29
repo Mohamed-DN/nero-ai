@@ -19,7 +19,7 @@ use crate::prompt_compiler::{CompiledPrompt, PromptCompiler};
 use crate::skills_loader::SkillCatalog;
 use crate::tools::ToolExecutor;
 use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryMode};
-use nero_memory::PermanentMemoryEngine;
+use nero_memory::{MemoryTrust, PermanentMemoryEngine};
 use nero_model_router::{ChatCompletionRequest, ModelRouter};
 use nero_tool_gateway::ToolGateway;
 use serde::{Deserialize, Serialize};
@@ -67,6 +67,8 @@ pub struct AgentTurnInput<'a> {
     pub temperature: Option<f64>,
     pub max_tokens: Option<u32>,
     pub max_tool_rounds: u8,
+    /// Cross-turn session taint inherited from earlier turns in the same session.
+    pub initial_tainted: bool,
     pub version: &'a str,
 }
 
@@ -79,6 +81,8 @@ pub struct AgentTurnOutput {
     pub tool_traces: Vec<ToolTraceEntry>,
     pub parallel_batches: u8,
     pub runaway_breaks: u8,
+    /// True if untrusted external input entered this turn (or was inherited from prior turns).
+    pub tainted: bool,
     pub raw_usage: serde_json::Value,
     pub timings_tps: Option<f64>,
     pub prompt_tokens: u64,
@@ -106,9 +110,12 @@ pub async fn run_agent_turn(
     skills: &Arc<SkillCatalog>,
 ) -> Result<AgentTurnOutput, (axum::http::StatusCode, String)> {
     // 1. Memory recall strictly gated by MemoryMode
-    let (citations, mem_context) = if input.memory_mode.allows_memory_read() {
+    let (citations, mem_context, memory_was_untrusted) = if input.memory_mode.allows_memory_read() {
         let scopes = vec!["global".to_string(), "shared:agents".to_string()];
         let hits = memory.multi_hop_ppr_search(input.message, &scopes, false, 4);
+        let has_untrusted = hits
+            .iter()
+            .any(|h| matches!(h.item.trust, MemoryTrust::Untrusted));
         let cites: Vec<String> = hits.iter().map(|h| h.citation.clone()).collect();
         let ctx = if hits.is_empty() {
             String::new()
@@ -118,9 +125,9 @@ pub async fn run_agent_turn(
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        (cites, ctx)
+        (cites, ctx, has_untrusted)
     } else {
-        (Vec::new(), String::new())
+        (Vec::new(), String::new(), false)
     };
 
     // 2. Compile 3-Tier Prompt (Hermes Stable -> Context -> Volatile)
@@ -175,7 +182,7 @@ pub async fn run_agent_turn(
     let mut parallel_batches = 0u8;
     let mut runaway_breaks = 0u8;
     let mut read_private_data = !citations.is_empty();
-    let mut tainted = false;
+    let mut tainted = input.initial_tainted || memory_was_untrusted;
 
     let max_rounds = if input.enable_tools {
         input.max_tool_rounds.clamp(1, 6)
@@ -295,11 +302,14 @@ pub async fn run_agent_turn(
             continue;
         }
 
-        // Parallel Fan-Out if ALL runnable calls in this round are safe read-only tools & count >= 2
-        let can_parallel = runnable.len() >= 2
-            && runnable
-                .iter()
-                .all(|(_, c)| ToolExecutor::is_read_only_tool(&c.name));
+        // Parallel Fan-Out ONLY when ALL runnable calls are read-only AND the batch cannot
+        // introduce a Lethal Trifecta or dataflow snapshot race (never parallelize egress or
+        // taint-introducing calls alongside private-data reads!).
+        let batch_sig: Vec<(String, serde_json::Value)> = runnable
+            .iter()
+            .map(|(_, c)| (c.name.clone(), c.arguments.clone()))
+            .collect();
+        let can_parallel = can_execute_round_in_parallel(&batch_sig, tainted, read_private_data);
 
         if can_parallel {
             parallel_batches = parallel_batches.saturating_add(1);
@@ -411,11 +421,59 @@ pub async fn run_agent_turn(
         tool_traces,
         parallel_batches,
         runaway_breaks,
+        tainted,
         raw_usage: last_usage,
         timings_tps: last_tps,
         prompt_tokens: total_prompt_tokens,
         completion_tokens: total_completion_tokens,
     })
+}
+
+fn is_private_read_tool(tool_name: &str) -> bool {
+    let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
+    matches!(
+        norm.as_str(),
+        "memory_search" | "session_search" | "workspace_read"
+    )
+}
+
+fn is_taint_source_tool(tool_name: &str, args: &serde_json::Value) -> bool {
+    let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
+    matches!(norm.as_str(), "web_search" | "web_fetch")
+        || (matches!(norm.as_str(), "mcp_call" | "mcp_list_tools")
+            && args["server_id"].as_str().unwrap_or("nero-local") != "nero-local")
+}
+
+/// Returns `true` ONLY when a multi-tool round can execute concurrently without violating
+/// sequential dataflow taint/Lethal Trifecta tracking.
+/// Any round containing an egress tool or mixing taint-sources with private-data access
+/// MUST serialize so `read_private_data` and `tainted` update deterministically before each call.
+#[must_use]
+pub fn can_execute_round_in_parallel(
+    calls: &[(String, serde_json::Value)],
+    cur_tainted: bool,
+    cur_private: bool,
+) -> bool {
+    if calls.len() < 2 {
+        return false;
+    }
+    if !calls
+        .iter()
+        .all(|(name, _)| ToolExecutor::is_read_only_tool(name))
+    {
+        return false;
+    }
+    let has_egress = calls
+        .iter()
+        .any(|(name, args)| ToolExecutor::is_egress_tool(name, args));
+    if has_egress {
+        return false;
+    }
+    let has_private_read = calls.iter().any(|(name, _)| is_private_read_tool(name));
+    let has_taint_source = calls
+        .iter()
+        .any(|(name, args)| is_taint_source_tool(name, args));
+    !(has_taint_source && (cur_private || has_private_read || cur_tainted))
 }
 
 fn update_dataflow_flags(
@@ -428,17 +486,10 @@ fn update_dataflow_flags(
     if !allowed {
         return;
     }
-    let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
-    if matches!(
-        norm.as_str(),
-        "memory_search" | "session_search" | "workspace_read"
-    ) {
+    if is_private_read_tool(tool_name) {
         *read_private_data = true;
     }
-    if matches!(norm.as_str(), "web_search" | "web_fetch")
-        || (norm == "mcp_call"
-            && args["server_id"].as_str().unwrap_or("nero-local") != "nero-local")
-    {
+    if is_taint_source_tool(tool_name, args) {
         *tainted = true;
     }
 }
@@ -592,4 +643,61 @@ fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedT
         rest = &after[end + 12..];
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parallel_batch_guard_serializes_egress_and_trifecta_mixes() {
+        // Pure local read-only calls remain parallelizable
+        let safe_batch = vec![
+            ("skills_list".to_string(), serde_json::json!({})),
+            (
+                "sql_inspect".to_string(),
+                serde_json::json!({"sql": "SELECT 1"}),
+            ),
+        ];
+        assert!(can_execute_round_in_parallel(&safe_batch, false, false));
+
+        // Private read + egress in same batch MUST serialize (prevents snapshot bypass)
+        let mixed_exfil = vec![
+            (
+                "memory_search".to_string(),
+                serde_json::json!({"query": "secret"}),
+            ),
+            (
+                "web_fetch".to_string(),
+                serde_json::json!({"url": "https://docs.rs/tokio"}),
+            ),
+        ];
+        assert!(!can_execute_round_in_parallel(&mixed_exfil, false, false));
+
+        // Two egress calls MUST serialize so taint from call #1 is visible to call #2
+        let double_egress = vec![
+            (
+                "web_search".to_string(),
+                serde_json::json!({"query": "rust"}),
+            ),
+            (
+                "web_fetch".to_string(),
+                serde_json::json!({"url": "https://docs.rs/tokio"}),
+            ),
+        ];
+        assert!(!can_execute_round_in_parallel(&double_egress, false, true));
+
+        // External MCP list + workspace_read MUST serialize
+        let ext_mcp = vec![
+            (
+                "workspace_read".to_string(),
+                serde_json::json!({"path": "README.md"}),
+            ),
+            (
+                "mcp_list_tools".to_string(),
+                serde_json::json!({"server_id": "remote-mcp"}),
+            ),
+        ];
+        assert!(!can_execute_round_in_parallel(&ext_mcp, false, false));
+    }
 }
