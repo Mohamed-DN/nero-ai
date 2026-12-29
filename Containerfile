@@ -9,12 +9,12 @@ FROM docker.io/library/rust:1-slim-trixie AS builder
 
 ENV CARGO_HTTP_MULTIPLEXING=false
 WORKDIR /src
-COPY Cargo.toml Cargo.lock* SOUL.md llms.txt ./
+COPY Cargo.toml Cargo.lock SOUL.md llms.txt ./
 COPY crates ./crates
 COPY evaluations ./evaluations
 COPY site ./site
 
-RUN cargo build --release --workspace --bins
+RUN cargo build --locked --release --workspace --bins
 
 FROM docker.io/library/debian:trixie-slim AS runtime
 

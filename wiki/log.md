@@ -79,3 +79,7 @@ The [console](../crates/nero-control-plane/src/static/index.html) restores stand
 ## [2026-12-29] console | Goal review
 
 The [goal view](../crates/nero-control-plane/src/static/index.html) shows acceptance criteria and iteration history. [Browser tests](../tests/test_console_ui.py) exercise a rejected create, unsigned steps, cancelled approval, explicit sign-off and returning to a draft.
+
+## [2026-12-29] console | Session durability
+
+The [stream handler](../crates/nero-control-plane/src/lib.rs) reports session and episode writes separately. The [restart test](../tests/test_console_restart.py) exercises recovery, failed persistence and private-mode isolation with PostgreSQL 19. See the [handover](../HANDOVER.md) for reproduction and limits.

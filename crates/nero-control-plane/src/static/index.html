@@ -1048,6 +1048,8 @@
 
     const el = id => document.getElementById(id);
     Object.assign(I18N.en, {
+      saveFailed:'Session save failed. Copy this turn before leaving.',ramOnly:'Session held in RAM only.',
+      episodeFailed:'Session saved. Memory update failed.',stored:'Session saved',
       model:'Model',memory:'Memory',limit:'Step limit',enableTools:'Enable tools',backChat:'Back to chat',
       checks:'Acceptance criteria',checksHint:'One check per line. Leave empty for the default check.',
       activity:'Activity',manualGoal:'Advance one step at a time. Goals are separate from chats.',
@@ -1071,6 +1073,8 @@
       offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
     });
     Object.assign(I18N.it, {
+      saveFailed:'Sessione non salvata. Copia questo scambio prima di uscire.',ramOnly:'Sessione disponibile solo in RAM.',
+      episodeFailed:'Sessione salvata. Aggiornamento memoria fallito.',stored:'Sessione salvata',
       model:'Modello',memory:'Memoria',limit:'Limite passi',enableTools:'Abilita strumenti',backChat:'Torna alla chat',
       checks:'Criteri di verifica',checksHint:'Un controllo per riga. Lascia vuoto per il controllo predefinito.',
       activity:'Attività',manualGoal:'Avanza un passo alla volta. Gli obiettivi sono separati dalle chat.',
@@ -1666,6 +1670,18 @@
           const par = finalData.parallel_batches ? ` · par:${finalData.parallel_batches}` : '';
           agentEl.textContent = `${finalData.routed_agent} (${finalData.profile})`;
           statEl.textContent = `${finalData.tokens_per_sec || 0} tok/s · ${finalData.latency_ms} ms${pfx}${par}`;
+          const storage=finalData.session_storage;
+          if (storage==='postgres' && finalData.memory_persisted===true) {
+            statEl.textContent+=' · '+t('stored');
+          } else if (storage) {
+            const notice=document.createElement('p');
+            notice.className='save-warning';
+            notice.setAttribute('role','alert');
+            notice.style.color='var(--warn)';
+            notice.textContent=t(storage==='volatile'?'ramOnly':storage==='postgres'?'episodeFailed':'saveFailed');
+            msgEl.append(notice);
+            meta.className='pill warn';
+          }
           bodyEl.textContent = (finalData.reply || bodyEl.textContent) + cites;
           if (!tracesEl.innerHTML && finalData.tool_traces) tracesEl.innerHTML = renderToolTraces(finalData.tool_traces);
           const following=log.scrollHeight-log.scrollTop-log.clientHeight<60;

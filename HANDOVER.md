@@ -17,7 +17,21 @@ The [console](crates/nero-control-plane/src/static/index.html) opens in chat. St
 
 Dashboard holds telemetry, Governance holds administrative controls and Sentinel requires an explicit refresh to query Proxmox status. Harness tabs separate goals, tool execution, sessions, schedules, inventory and hooks. Rebuild the embedded HTML with the API binary for release. No migration is needed. The release and CI badges above refer to the prior build.
 
-Run `python tests/test_console_ui.py` with Playwright and its Chromium binary installed. The browser contract uses simulated streams and offline fixtures. Local read-only checks covered the running API via a separate preview server. Real inference, live writes, mobile hardware and release packaging still need validation. Roll back by reverting the console commit and rebuilding the previous API image.
+Run `python tests/test_console_ui.py` with Playwright and its Chromium binary installed. The browser contract uses simulated streams and offline fixtures. Local read-only checks covered the running API via a separate preview server. Real model inference, production writes, mobile hardware and release publishing still need validation. Roll back by reverting the console changes and rebuilding the previous API image.
+
+### Standard chat durability
+
+The streaming API reports `session_storage` in the SSE meta and done events. Values are `postgres`, `volatile`, `failed` and `not_requested`. The independent `memory_persisted` flag confirms the episode write. Standard streaming clients must read the events since the initial headers precede the database writes. Private streams retain the false persistence header. This change only covers the streaming endpoint. A failed session write can leave messages visible in RAM. The two database writes are independent.
+
+Run the [restart test](tests/test_console_restart.py) from the repository root with Podman, Python Playwright, Chromium, and cached `pgvector/pgvector:pg19` and `python:3.13-slim` images.
+
+```powershell
+podman build -t localhost/nero-os:console-qa -f Containerfile .
+$env:NERO_CONSOLE_TEST_IMAGE = "localhost/nero-os:console-qa"
+python tests/test_console_restart.py
+```
+
+The disposable test checks the packaged HTML, fresh migrations, a second browser and API instance, restored context at the model boundary, a forced failed session update, and private requests with a supplied standard session ID. It uses a simulated model and buffered SSE. No production service is restarted. For Rust workspace tests inside the builder stage, mount the repository skills directory read-only at `/src/skills` so the disk catalog test can read its fixtures.
 
 ## 1. Copy-Paste Bootstrap Prompt for Any AI Agent
 

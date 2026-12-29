@@ -1760,8 +1760,11 @@ async fn autonomous_chat_stream(
                 let tps_rounded =
                     ((turn.timings_tps.unwrap_or(fallback_tps)) * 100.0).round() / 100.0;
 
+                let mut session_storage = "not_requested";
+                let mut memory_saved = false;
                 if persisted {
                     if let Some(ref sid) = active_session_id {
+                        session_storage = "failed";
                         let _ = st_bg.harness.sessions.append(
                             sid,
                             SessionEventInput {
@@ -1780,7 +1783,14 @@ async fn autonomous_chat_stream(
                             },
                         );
                         if let Some(updated_sess) = st_bg.harness.sessions.get(sid) {
-                            let _ = st_bg.pg.upsert_session(&updated_sess).await;
+                            let write = st_bg.pg.upsert_session(&updated_sess).await;
+                            if st_bg.pg.record_write("stream_session", write).is_ok() {
+                                session_storage = if st_bg.pg.is_configured() {
+                                    "postgres"
+                                } else {
+                                    "volatile"
+                                };
+                            }
                         }
                     }
                     let mut episode = MemoryItem::new(
@@ -1796,7 +1806,9 @@ async fn autonomous_chat_stream(
                     episode.source_type = "chat".to_string();
                     episode.source_ref = format!("agent:{agent_bg}");
                     let saved_ep = st_bg.memory.ingest(episode);
-                    let _ = st_bg.pg.persist_memory_item(&saved_ep).await;
+                    let write = st_bg.pg.persist_memory_item(&saved_ep).await;
+                    memory_saved = st_bg.pg.record_write("stream_episode", write).is_ok()
+                        && st_bg.pg.is_configured();
                     st_bg.observability.record_ai_sample(AiTelemetryPoint {
                         recorded_at: Timestamp::now(),
                         event_kind: "chat_stream".to_string(),
@@ -1818,7 +1830,8 @@ async fn autonomous_chat_stream(
                             "routed_agent": agent_bg,
                             "memory_mode": mode_for_hdr.as_str(),
                             "memory_read": mode_for_hdr.allows_memory_read(),
-                            "memory_persisted": persisted,
+                            "memory_persisted": memory_saved,
+                            "session_storage": session_storage,
                             "prompt_tiers": turn.prompt_tiers,
                             "parallel_batches": turn.parallel_batches,
                             "runaway_breaks": turn.runaway_breaks,
@@ -1854,7 +1867,8 @@ async fn autonomous_chat_stream(
                             "routed_agent": agent_bg,
                             "memory_mode": mode_for_hdr,
                             "memory_read": mode_for_hdr.allows_memory_read(),
-                            "memory_persisted": persisted,
+                            "memory_persisted": memory_saved,
+                            "session_storage": session_storage,
                             "memory_count_after": st_bg.memory.list_items().len(),
                             "memory_citations": turn.memory_citations,
                             "prompt_tiers": turn.prompt_tiers,
@@ -1898,11 +1912,9 @@ async fn autonomous_chat_stream(
             "false"
         }),
     );
-    hdrs.insert(
-        "x-nero-memory-persisted",
-        HeaderValue::from_static(if persisted { "true" } else { "false" }),
-    );
+    // Streaming response headers precede the write. Only the final events can confirm it.
     if !persisted {
+        hdrs.insert("x-nero-memory-persisted", HeaderValue::from_static("false"));
         hdrs.insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static("no-store, no-cache, max-age=0"),
