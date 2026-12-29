@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = "Continue"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$PidFile = Join-Path $env:TEMP "nero-ai-launcher-pids.json"
+$PidFile = Join-Path $env:USERPROFILE ".nero\launcher-pids.json"
 
 Write-Host "=== NERO AI v1.0.0 — Graceful Shutdown ===" -ForegroundColor Yellow
 
@@ -24,10 +24,10 @@ if (Test-Path $PidFile) {
                 Write-Host "Skipping $($it.name) (PID $($it.pid) already exited)."
                 continue
             }
-            # Anti-PID-reuse check: verify CreationDate AND CommandLine marker match before terminating!
+            # Anti-PID-reuse fail-closed check: require BOTH CreationDate AND CommandLine marker to match!
             $actualCreation = if ($proc.CreationDate) { $proc.CreationDate.ToUniversalTime().ToString("o") } else { "" }
-            $creationOk = (-not $it.creation_date) -or ($actualCreation -eq $it.creation_date)
-            $markerOk = (-not $it.cmd_marker) -or ($proc.CommandLine -and $proc.CommandLine.Contains($it.cmd_marker))
+            $creationOk = [bool]$it.creation_date -and ($actualCreation -eq $it.creation_date)
+            $markerOk = [bool]$it.cmd_marker -and ($proc.CommandLine -and $proc.CommandLine.Contains($it.cmd_marker))
             if (-not ($creationOk -and $markerOk)) {
                 Write-Warning "Refusing to kill PID $($it.pid) for '$($it.name)': process identity/CreationDate mismatch (PID reused by '$($proc.Name)')."
                 continue

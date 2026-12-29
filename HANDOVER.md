@@ -15,9 +15,23 @@ Open **All chats** in the sidebar for a title filter and pages of twenty session
 
 ### Trust Model & Boundaries (Single-Operator Local Design)
 
-- **Loopback ergonomics:** Daily chat, sessions, Vault, memory reads, and safe tools remain frictionless on `127.0.0.1:8000` (no multi-auth login wall).
-- **Fail-closed admin boundary:** `ToolGateway::verify_admin_headers` fails closed (`false`) whenever no token is configured; `nero-apid` and `nero-tool-gatewayd` auto-generate an ephemeral per-process admin token if `NERO_ADMIN_TOKEN` is unset in dev (and refuse startup in `NERO_ENV=production`). High-impact mutations (`grants`, `kill-switch`, `autonomy`, `mcp-pins`, `hooks`, `mcp-servers`, `chaos`, `authorize_goal`, `operator_signoff: true`, and `User`/`Verified` memory trust) enforce this constant-time token.
-- **Dataflow & egress guards:** Parallel tool fan-out automatically serializes any round containing egress or private+taint mixes; `web_fetch` disables automatic HTTP redirects (anti-302 SSRF) and enforces the `ToolGateway` host allowlist on the very first egress call whenever private memory/session/workspace context is present; session taint persists inside `tasks.harness_sessions` across turns, compactions, and restarts.
+- **Loopback ergonomics & non-loopback fail-closed:** Daily chat, sessions, Vault, memory reads, and safe tools remain frictionless on `127.0.0.1:8000` (single-operator workstation design, no multi-auth login wall). Both `nero-apid` and `nero-tool-gatewayd` **fail closed at startup** if configured to bind a non-loopback address (`0.0.0.0`, LAN IP) unless `NERO_ALLOW_NON_LOOPBACK=1` is explicitly set (used inside Podman containers whose host port publishing is restricted to `127.0.0.1`).
+- **Fail-closed admin boundary:** `ToolGateway::verify_admin_headers` fails closed (`false`) whenever no token is configured; daemons auto-generate an ephemeral 64-hex admin token if `NERO_ADMIN_TOKEN` is unset in dev and refuse empty or default dev tokens (`nero-podman-admin-dev`) when `NERO_ENV=production`. High-impact mutations (`grants`, `kill-switch`, `autonomy`, `mcp-pins`, `hooks`, `mcp-servers`, `chaos`, `authorize_goal`, `operator_signoff: true`, and `User`/`Verified` memory trust) enforce this constant-time token.
+- **Dataflow, egress, filesystem & worker guards:**
+  - `POST /api/v1/harness/tools/dispatch` strips caller-supplied `allowed_tools`, clamps autonomy `<= L3`, enforces server-derived risk/egress, and locks `target_environment = "sandbox"` for non-admin callers.
+  - `POST /api/v1/harness/tools/execute` tracks cross-call `(tainted, read_private_data)` per `session_id` (and defaults Ghost to `read_private_data = true`).
+  - Parallel tool fan-out serializes any round containing egress or private+taint mixes; first-egress allowlist guard covers `web_fetch`, `web_search` (blocks public Wikipedia fallback when private context is loaded and SearXNG is unset), and external `mcp_call` / `mcp_list_tools` endpoints.
+  - `web_fetch` resolves DNS before connecting (blocks private/loopback/metadata/CGNAT/ULA/IPv4-mapped IPs), disables HTTP redirects (`redirect::Policy::none()`), and caps streaming reads strictly at `256 KiB`.
+  - `safe_join_jailed` canonicalizes paths with `std::fs::canonicalize` to block symlink escapes and secret-file aliases.
+  - `Idempotency-Key` is scoped by `(principal, route, key)` with 15-minute TTL and SHA-256 request payload fingerprinting (`HTTP 409 Conflict` on payload mismatch).
+  - Cron ticks claim due jobs atomically under a single write lock; duplicate mission `execute` returns `HTTP 409 Conflict`; `pause`, `cancel`, and `kill-switch` abort active worker `AbortHandle`s immediately.
+
+### Known Limits & Deliberate Scope Boundaries (Honest Inventory)
+
+- **Single-operator loopback trust model:** Non-admin routes (`/api/v1/chat`, `/tools/execute`, `/missions`, `/schedules`, `/wasm/run`, `/v1/*`) are intentionally unauthenticated on `127.0.0.1` per operator ergonomics; do not expose `:8000` directly on a multi-user LAN without placing an authenticated reverse proxy in front.
+- **PostgreSQL `NoTls`:** `PgStore` currently uses `tokio_postgres::NoTls` over local loopback / private Podman pod network; remote Proxmox deployments MUST route over WireGuard or add `tokio-postgres-rustls`.
+- **Volatile idempotency cache:** The 15-minute `Idempotency-Key` cache lives in process RAM (does not survive `nero-apid` restarts).
+- **Solo-maintained repository & release signing:** Direct-to-`main` solo workflow (no external PR/issue backlog); GitHub Releases publish verified Linux x86_64 binaries + `SHA256SUMS.txt` + Cargo metadata SBOM + build provenance JSON, while cryptographic Cosign/OIDC keyless signing and CI `cargo-llvm-cov` coverage thresholds remain planned follow-up work.
 
 The browser download builds a local ShareGPT JSON file from the user and assistant messages plus a compacted summary when present. It omits separate reasoning fields, tool events and memory reference metadata. Review the conversation itself before sharing it. The technical ShareGPT API remains a separate export with additional fields.
 

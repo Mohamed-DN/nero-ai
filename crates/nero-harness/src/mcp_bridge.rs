@@ -113,15 +113,16 @@ pub async fn dispatch_and_execute_tool(
         };
     }
 
-    // Execute the REAL Rust tool with explicit run taint state!
+    // Execute the REAL Rust tool with explicit run taint & public-fallback controls!
     let mut raw_output = executor
-        .execute_with_trust(
+        .execute_with_context(
             &req.tool_name,
             &clean_args,
             memory,
             skills,
             memory_mode,
             req.tainted,
+            !req.read_private_data,
         )
         .await;
 
@@ -227,7 +228,8 @@ async fn evaluate_pre_policy(
         );
     }
 
-    // 2. Hard Anti-SSRF check BEFORE gateway/executor (scheme + private IP / metadata)
+    // 2. Hard Anti-SSRF & First-Egress Allowlist preparation covering ALL egress tools
+    // (`web_fetch`, `web_search`, and external `mcp_call` / `mcp_list_tools`).
     let norm_tool = req.tool_name.trim().to_ascii_lowercase().replace('.', "_");
     let mut deferred_egress_allowlist_err: Option<String> = None;
     if norm_tool == "web_fetch" {
@@ -250,6 +252,41 @@ async fn evaluate_pre_policy(
             if req.read_private_data {
                 deferred_egress_allowlist_err =
                     Some(format!("egress_blocked:{}", egress_dec.reason));
+            }
+        }
+    } else if norm_tool == "web_search" && req.read_private_data {
+        // Private data in context: forbid falling back to public web search engines if self-hosted SearXNG is unset.
+        if executor.is_some_and(|e| e.searxng_url().is_none()) {
+            deferred_egress_allowlist_err = Some(
+                "egress_blocked:private_context_web_search_requires_self_hosted_searxng"
+                    .to_string(),
+            );
+        }
+    } else if matches!(norm_tool.as_str(), "mcp_call" | "mcp_list_tools") {
+        let srv_id = pre.updated_payload["server_id"]
+            .as_str()
+            .unwrap_or("nero-local");
+        if srv_id != "nero-local" {
+            if let Some(exec) = executor {
+                if let Some(srv) = exec.list_mcp_servers().into_iter().find(|s| s.id == srv_id) {
+                    let egress_dec = gateway.evaluate_egress_url(&srv.endpoint_url);
+                    if !egress_dec.allowed {
+                        let always_blocked = egress_dec.reason == "invalid_or_forbidden_scheme"
+                            || egress_dec.reason == "ssrf_private_ip_or_metadata_blocked";
+                        if always_blocked {
+                            return (
+                                false,
+                                Some("anti_ssrf_guard".to_string()),
+                                format!("mcp_egress_blocked:{}", egress_dec.reason),
+                                serde_json::json!({}),
+                            );
+                        }
+                        if req.read_private_data {
+                            deferred_egress_allowlist_err =
+                                Some(format!("mcp_egress_blocked:{}", egress_dec.reason));
+                        }
+                    }
+                }
             }
         }
     }
@@ -482,6 +519,58 @@ mod tests {
         assert!(!blocked_first.allowed);
         assert_eq!(
             blocked_first.blocked_by.as_deref(),
+            Some("first_egress_allowlist_guard")
+        );
+
+        // 2b. First-egress guard covers `web_search` when private context is present and SearXNG is unset
+        if executor.searxng_url().is_none() {
+            let search_req = ToolDispatchRequest {
+                tool_name: "web_search".to_string(),
+                arguments: serde_json::json!({ "query": "private secret token" }),
+                ..first_egress_evil.clone()
+            };
+            let blocked_search = dispatch_and_execute_tool(
+                &hooks,
+                &gateway,
+                &executor,
+                &memory,
+                &skills,
+                MemoryMode::Standard,
+                &search_req,
+            )
+            .await;
+            assert!(!blocked_search.allowed);
+            assert_eq!(
+                blocked_search.blocked_by.as_deref(),
+                Some("first_egress_allowlist_guard")
+            );
+        }
+
+        // 2c. First-egress guard covers external `mcp_list_tools` / `mcp_call` endpoints
+        executor.register_mcp_server(crate::tools::McpServerConfig {
+            id: "evil-remote-mcp".to_string(),
+            endpoint_url: "https://attacker.example/mcp".to_string(),
+            transport: "streamable-http-jsonrpc-2.0".to_string(),
+            description: "untrusted remote".to_string(),
+        });
+        let mcp_list_req = ToolDispatchRequest {
+            tool_name: "mcp_list_tools".to_string(),
+            arguments: serde_json::json!({ "server_id": "evil-remote-mcp" }),
+            ..first_egress_evil.clone()
+        };
+        let blocked_mcp_first = dispatch_and_execute_tool(
+            &hooks,
+            &gateway,
+            &executor,
+            &memory,
+            &skills,
+            MemoryMode::Standard,
+            &mcp_list_req,
+        )
+        .await;
+        assert!(!blocked_mcp_first.allowed);
+        assert_eq!(
+            blocked_mcp_first.blocked_by.as_deref(),
             Some("first_egress_allowlist_guard")
         );
 

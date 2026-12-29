@@ -584,10 +584,11 @@ jobs:
           SIGNOFF_GOAL=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/goals -H "Content-Type: application/json" -d '{"objective":"Verify admin signoff","profile":"general","max_iterations":2,"acceptance_criteria":["c1"]}' | jq -r '.id')
           [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:8000/api/v1/harness/goals/${SIGNOFF_GOAL}/step" -H "Content-Type: application/json" -d '{"satisfied_criterion_ids":["crit-1"],"operator_signoff":true}')" = "401" ]
 
-          # Idempotency-Key deduplicates retries without creating duplicate sessions
+          # Idempotency-Key deduplicates retries and rejects mismatched payloads with HTTP 409
           IDEM_1=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"CI Idempotent","profile":"general"}' | jq -r '.id')
           IDEM_2=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"CI Idempotent","profile":"general"}' | jq -r '.id')
           [ "$IDEM_1" = "$IDEM_2" ]
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"Different Payload","profile":"coder"}')" = "409" ]
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)

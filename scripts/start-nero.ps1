@@ -25,7 +25,7 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $LogDir = Join-Path $env:USERPROFILE ".nero\logs"
-$PidFile = Join-Path $env:TEMP "nero-ai-launcher-pids.json"
+$PidFile = Join-Path $env:USERPROFILE ".nero\launcher-pids.json"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 function Test-LocalPort([int]$Port) {

@@ -15,7 +15,9 @@ use crate::wasm_sandbox::{execute_wasm_sandbox, WasmExecRequest};
 use nero_contracts::{MemoryMode, RiskClass};
 use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust, PermanentMemoryEngine};
 use nero_sentinel::sql_guard::{inspect_sql, SqlGuardMode};
-use nero_tool_gateway::egress::{extract_http_host, is_ssrf_forbidden_host};
+use nero_tool_gateway::egress::{
+    extract_http_host, is_forbidden_resolved_ip, is_ssrf_forbidden_host,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
@@ -564,9 +566,28 @@ impl ToolExecutor {
         mode: MemoryMode,
         tainted: bool,
     ) -> serde_json::Value {
+        self.execute_with_context(tool_name, args, memory, skills, mode, tainted, true)
+            .await
+    }
+
+    /// Executes a built-in tool call with explicit taint and public-search-fallback controls.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn execute_with_context(
+        &self,
+        tool_name: &str,
+        args: &serde_json::Value,
+        memory: &PermanentMemoryEngine,
+        skills: &SkillCatalog,
+        mode: MemoryMode,
+        tainted: bool,
+        allow_public_search_fallback: bool,
+    ) -> serde_json::Value {
         let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
         match norm.as_str() {
-            "web_search" => self.exec_web_search(args).await,
+            "web_search" => {
+                self.exec_web_search(args, allow_public_search_fallback)
+                    .await
+            }
             "web_fetch" => self.exec_web_fetch(args).await,
             "memory_search" => {
                 if !mode.allows_memory_read() {
@@ -729,7 +750,11 @@ impl ToolExecutor {
         }
     }
 
-    async fn exec_web_search(&self, args: &serde_json::Value) -> serde_json::Value {
+    async fn exec_web_search(
+        &self,
+        args: &serde_json::Value,
+        allow_public_fallback: bool,
+    ) -> serde_json::Value {
         let query = args["query"].as_str().unwrap_or_default().trim();
         if query.is_empty() {
             return serde_json::json!({ "ok": false, "error": "query is required" });
@@ -775,7 +800,18 @@ impl ToolExecutor {
             }
         }
 
-        // 2. Fallback: DuckDuckGo Instant Answer + Wikipedia Search API (HTTPS via rustls-tls)
+        // 2. Fallback: Wikipedia Search API (HTTPS) — suppressed when private context is present
+        // so queries cannot leak private memory to public Internet endpoints!
+        if !allow_public_fallback {
+            return serde_json::json!({
+                "ok": false,
+                "blocked_by": "first_egress_allowlist_guard",
+                "provider": "searxng_required_private_context",
+                "query": query,
+                "results": [],
+                "error": "public_search_fallback_disabled_when_private_data_in_context"
+            });
+        }
         let mut results = Vec::new();
         if let Ok(resp) = self
             .http
@@ -847,8 +883,58 @@ impl ToolExecutor {
             });
         }
 
+        // Anti-DNS-Rebinding guard: resolve hostname BEFORE connecting and verify EVERY resolved IP
+        // is strictly public (blocks `127.0.0.1.nip.io`, internal DNS aliases, and IPv4-mapped v6).
+        let default_port = if url.starts_with("https://") { 443 } else { 80 };
+        let port = extract_http_port(url).unwrap_or(default_port);
+        match tokio::time::timeout(
+            Duration::from_secs(4),
+            tokio::net::lookup_host((host.as_str(), port)),
+        )
+        .await
+        {
+            Ok(Ok(addrs)) => {
+                let resolved: Vec<std::net::SocketAddr> = addrs.collect();
+                if resolved.is_empty() {
+                    return serde_json::json!({
+                        "ok": false,
+                        "blocked_by": "anti_ssrf_dns_guard",
+                        "host": host,
+                        "error": "dns_resolution_empty"
+                    });
+                }
+                for sa in &resolved {
+                    if is_forbidden_resolved_ip(sa.ip()) {
+                        return serde_json::json!({
+                            "ok": false,
+                            "blocked_by": "anti_ssrf_dns_guard",
+                            "host": host,
+                            "resolved_ip": sa.ip().to_string(),
+                            "error": "ssrf_dns_resolved_to_private_or_loopback_ip"
+                        });
+                    }
+                }
+            }
+            Ok(Err(e)) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "blocked_by": "anti_ssrf_dns_guard",
+                    "host": host,
+                    "error": format!("dns_resolution_failed: {e}")
+                });
+            }
+            Err(_) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "blocked_by": "anti_ssrf_dns_guard",
+                    "host": host,
+                    "error": "dns_resolution_timeout"
+                });
+            }
+        }
+
         match self.http.get(url).send().await {
-            Ok(resp) => {
+            Ok(mut resp) => {
                 let status = resp.status().as_u16();
                 if (300..400).contains(&status) {
                     let location = resp
@@ -872,31 +958,50 @@ impl ToolExecutor {
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("text/plain")
                     .to_string();
-                match resp.bytes().await {
-                    Ok(bytes) => {
-                        let clipped = &bytes[..bytes.len().min(MAX_FETCH_BYTES)];
-                        let raw_text = String::from_utf8_lossy(clipped).to_string();
-                        let cleaned = if content_type.contains("html") {
-                            strip_html_tags(&raw_text)
-                        } else {
-                            raw_text
-                        };
-                        serde_json::json!({
-                            "ok": (200..400).contains(&status),
-                            "url": url,
-                            "host": host,
-                            "http_status": status,
-                            "content_type": content_type,
-                            "bytes_read": clipped.len(),
-                            "text": truncate_chars(&cleaned, max_chars),
-                        })
+                // Bounded streaming read: hard cap at MAX_FETCH_BYTES (256 KiB) to prevent body OOM.
+                let mut buf = Vec::with_capacity(8192);
+                let mut truncated = false;
+                loop {
+                    match resp.chunk().await {
+                        Ok(Some(chunk)) => {
+                            let remaining = MAX_FETCH_BYTES.saturating_sub(buf.len());
+                            if chunk.len() > remaining {
+                                buf.extend_from_slice(&chunk[..remaining]);
+                                truncated = true;
+                                break;
+                            }
+                            buf.extend_from_slice(&chunk);
+                            if buf.len() >= MAX_FETCH_BYTES {
+                                truncated = true;
+                                break;
+                            }
+                        }
+                        Ok(None) => break,
+                        Err(e) => {
+                            return serde_json::json!({
+                                "ok": false,
+                                "url": url,
+                                "error": format!("failed reading response body: {e}")
+                            });
+                        }
                     }
-                    Err(e) => serde_json::json!({
-                        "ok": false,
-                        "url": url,
-                        "error": format!("failed reading response body: {e}")
-                    }),
                 }
+                let raw_text = String::from_utf8_lossy(&buf).to_string();
+                let cleaned = if content_type.contains("html") {
+                    strip_html_tags(&raw_text)
+                } else {
+                    raw_text
+                };
+                serde_json::json!({
+                    "ok": (200..400).contains(&status),
+                    "url": url,
+                    "host": host,
+                    "http_status": status,
+                    "content_type": content_type,
+                    "bytes_read": buf.len(),
+                    "body_truncated": truncated,
+                    "text": truncate_chars(&cleaned, max_chars),
+                })
             }
             Err(e) => serde_json::json!({
                 "ok": false,
@@ -1105,6 +1210,21 @@ fn fn_schema(name: &str, description: &str, parameters: serde_json::Value) -> se
     })
 }
 
+fn extract_http_port(raw_url: &str) -> Option<u16> {
+    let rest = raw_url
+        .strip_prefix("https://")
+        .or_else(|| raw_url.strip_prefix("http://"))?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next()?;
+    if let Some(bracketed) = host_port.strip_prefix('[') {
+        bracketed.split("]:").nth(1)?.parse().ok()
+    } else {
+        host_port.split_once(':')?.1.parse().ok()
+    }
+}
+
+/// Joins `rel` under `root` and verifies via OS canonicalization that no symlink or traversal
+/// escapes `root` or points to a secret filename.
 fn safe_join_jailed(root: &Path, rel: &str) -> Option<PathBuf> {
     let p = Path::new(rel);
     let mut clean = root.to_path_buf();
@@ -1115,7 +1235,17 @@ fn safe_join_jailed(root: &Path, rel: &str) -> Option<PathBuf> {
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
         }
     }
-    Some(clean)
+    let canon_root = std::fs::canonicalize(root).ok()?;
+    let canon_target = std::fs::canonicalize(&clean).ok()?;
+    if !canon_target.starts_with(&canon_root) {
+        return None;
+    }
+    if let Some(name) = canon_target.file_name().and_then(|s| s.to_str()) {
+        if is_secret_filename(name) {
+            return None;
+        }
+    }
+    Some(canon_target)
 }
 
 fn is_secret_filename(name: &str) -> bool {
@@ -1265,5 +1395,38 @@ mod tests {
             .collect();
         assert!(!det_names.contains(&"memory_search".to_string()));
         assert!(!det_names.contains(&"memory_write".to_string()));
+    }
+
+    #[test]
+    fn safe_join_jailed_blocks_parent_traversal_and_symlink_escape() {
+        let base =
+            std::env::temp_dir().join(format!("nero_jail_test_{}", uuid::Uuid::new_v4().simple()));
+        let jail = base.join("workspace");
+        let outside = base.join("outside.txt");
+        std::fs::create_dir_all(&jail).expect("mkdir");
+        std::fs::write(&outside, "secret outside").expect("write outside");
+        std::fs::write(jail.join("ok.txt"), "inside").expect("write inside");
+        std::fs::write(jail.join(".env"), "TOP_SECRET=1").expect("write env");
+
+        assert!(safe_join_jailed(&jail, "ok.txt").is_some());
+        assert!(safe_join_jailed(&jail, "../outside.txt").is_none());
+        assert!(safe_join_jailed(&jail, ".env").is_none());
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, jail.join("escape_link")).expect("symlink");
+            assert!(
+                safe_join_jailed(&jail, "escape_link").is_none(),
+                "symlink pointing outside workspace MUST be blocked"
+            );
+            std::os::unix::fs::symlink(jail.join(".env"), jail.join("innocent_alias"))
+                .expect("symlink env");
+            assert!(
+                safe_join_jailed(&jail, "innocent_alias").is_none(),
+                "symlink pointing to .env secret MUST be blocked"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

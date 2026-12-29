@@ -102,6 +102,8 @@ class LiveConsoleTest(unittest.TestCase):
                 "-e",
                 "NERO_API_BIND=0.0.0.0:8000",
                 "-e",
+                "NERO_ALLOW_NON_LOOPBACK=1",
+                "-e",
                 "NERO_DATABASE_URL=postgres://nero_runtime@127.0.0.1:5432/nero",
                 "-e",
                 "NERO_LLM_BASE_URL=" + endpoint,

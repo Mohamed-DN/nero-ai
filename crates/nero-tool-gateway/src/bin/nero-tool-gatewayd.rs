@@ -17,8 +17,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let env_mode = std::env::var("NERO_ENV").unwrap_or_else(|_| "development".to_string());
     let admin_token = std::env::var("NERO_ADMIN_TOKEN").unwrap_or_default();
 
-    if env_mode == "production" && admin_token.is_empty() {
-        return Err("NERO_ADMIN_TOKEN is mandatory when NERO_ENV=production".into());
+    let parsed_bind: std::net::SocketAddr = bind_addr
+        .parse()
+        .map_err(|e| format!("invalid NERO_TOOL_GATEWAY_BIND '{bind_addr}': {e}"))?;
+    let allow_non_loopback =
+        std::env::var("NERO_ALLOW_NON_LOOPBACK").is_ok_and(|v| v.trim() == "1");
+    if !parsed_bind.ip().is_loopback() && !allow_non_loopback {
+        return Err(format!(
+            "refusing to bind non-loopback address {parsed_bind} without NERO_ALLOW_NON_LOOPBACK=1"
+        )
+        .into());
+    }
+
+    if env_mode == "production"
+        && (admin_token.is_empty() || admin_token == "nero-podman-admin-dev")
+    {
+        return Err(
+            "NERO_ADMIN_TOKEN must be set to a non-default secret when NERO_ENV=production".into(),
+        );
     }
 
     let mut gw = ToolGateway::new();

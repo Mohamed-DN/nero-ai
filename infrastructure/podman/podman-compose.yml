@@ -91,6 +91,7 @@ services:
     entrypoint: ["/usr/local/bin/nero-tool-gatewayd"]
     environment:
       NERO_TOOL_GATEWAY_BIND: "0.0.0.0:8092"
+      NERO_ALLOW_NON_LOOPBACK: "1"
       NERO_ADMIN_TOKEN: ${NERO_ADMIN_TOKEN:-nero-podman-admin-dev}
       NERO_VALKEY_ADDR: "valkey://nero-valkey:6379/0"
       NERO_OPA_URL: "http://nero-opa:8181/v1/data/nero/tools"
@@ -109,6 +110,7 @@ services:
     entrypoint: ["/usr/local/bin/nero-apid"]
     environment:
       NERO_API_BIND: "0.0.0.0:8000"
+      NERO_ALLOW_NON_LOOPBACK: "1"
       NERO_ADMIN_TOKEN: ${NERO_ADMIN_TOKEN:-nero-podman-admin-dev}
       NERO_DATABASE_URL: "postgres://nero_runtime:nero_runtime_dev_only@nero-postgres:5432/nero"
       NERO_VALKEY_ADDR: "valkey://nero-valkey:6379/0"

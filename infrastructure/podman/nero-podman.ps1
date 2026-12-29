@@ -112,6 +112,7 @@ function Start-Stack {
     podman run -d --name nero-tool-gatewayd --network $NetName `
         --entrypoint /usr/local/bin/nero-tool-gatewayd `
         -e NERO_TOOL_GATEWAY_BIND=0.0.0.0:8092 `
+        -e NERO_ALLOW_NON_LOOPBACK=1 `
         -e "NERO_ADMIN_TOKEN=$AdminToken" `
         -e NERO_VALKEY_ADDR=valkey://nero-valkey:6379/0 `
         -e NERO_OPA_URL=http://nero-opa:8181/v1/data/nero/tools `
@@ -120,6 +121,7 @@ function Start-Stack {
     podman run -d --name nero-apid --network $NetName `
         --entrypoint /usr/local/bin/nero-apid `
         -e NERO_API_BIND=0.0.0.0:8000 `
+        -e NERO_ALLOW_NON_LOOPBACK=1 `
         -e "NERO_ADMIN_TOKEN=$AdminToken" `
         -e "NERO_DATABASE_URL=postgres://nero_runtime:nero_runtime_dev_only@nero-postgres:5432/nero" `
         -e NERO_VALKEY_ADDR=valkey://nero-valkey:6379/0 `

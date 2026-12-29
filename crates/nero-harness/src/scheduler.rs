@@ -26,7 +26,7 @@ pub struct ScheduledJob {
     pub created_at: Timestamp,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreateScheduleRequest {
     pub name: String,
     pub cron_expr: String,
@@ -265,8 +265,34 @@ impl HarnessScheduler {
         Ok(job)
     }
 
+    /// Atomically finds and claims all enabled jobs due at `now` under a single write lock,
+    /// stamping `last_run_at = Some(now)` and incrementing `run_count` before releasing the lock
+    /// so concurrent ticks in the same UTC minute can NEVER double-launch the same job.
+    pub fn claim_due_jobs_at(&self, now: Timestamp) -> Vec<ScheduledJob> {
+        let now_bucket = utc_minute_bucket(now);
+        let mut guard = self.jobs.write().unwrap_or_else(|e| e.into_inner());
+        let mut claimed = Vec::new();
+        for job in guard.values_mut() {
+            if !job.enabled {
+                continue;
+            }
+            if let Some(last) = job.last_run_at {
+                if utc_minute_bucket(last) == now_bucket {
+                    continue;
+                }
+            }
+            if cron_matches_timestamp(&job.cron_expr, now).unwrap_or(false) {
+                job.run_count += 1;
+                job.last_run_at = Some(now);
+                job.last_status = "cron_claimed".to_string();
+                claimed.push(job.clone());
+            }
+        }
+        claimed
+    }
+
     /// Returns all enabled jobs whose cron expression matches `now` and have NOT already
-    /// fired in the same UTC minute bucket (guarantees zero duplicate triggers).
+    /// fired in the same UTC minute bucket (read-only preview; use `claim_due_jobs_at` to launch).
     #[must_use]
     pub fn due_jobs_at(&self, now: Timestamp) -> Vec<ScheduledJob> {
         let now_bucket = utc_minute_bucket(now);
@@ -381,9 +407,14 @@ mod tests {
         assert_eq!(due1.len(), 1);
         assert_eq!(due1[0].id, "sched-morning-briefing");
 
-        // Record tick at same UTC minute -> must NOT fire again in the same minute!
-        sched.record_run_at("sched-morning-briefing", ts, "launched");
+        // Atomic claim fires ONCE per UTC minute and prevents concurrent double-launch!
+        let claimed1 = sched.claim_due_jobs_at(ts);
+        assert_eq!(claimed1.len(), 1);
+        assert_eq!(claimed1[0].id, "sched-morning-briefing");
+        assert_eq!(claimed1[0].run_count, 1);
+
         let ts_same_min: Timestamp = "2026-12-29T07:00:45Z".parse().expect("ts");
+        assert!(sched.claim_due_jobs_at(ts_same_min).is_empty());
         assert!(sched.due_jobs_at(ts_same_min).is_empty());
     }
 }

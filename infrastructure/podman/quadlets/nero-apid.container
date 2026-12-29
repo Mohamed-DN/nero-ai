@@ -9,6 +9,7 @@ ContainerName=nero-apid
 Network=nero.network
 PublishPort=127.0.0.1:8000:8000
 Environment=NERO_API_BIND=0.0.0.0:8000
+Environment=NERO_ALLOW_NON_LOOPBACK=1
 Environment=NERO_ENV=production
 Environment=NERO_DATABASE_URL=postgres://nero_runtime:nero_runtime_dev_only@nero-postgres:5432/nero
 Environment=NERO_VALKEY_ADDR=valkey://nero-valkey:6379/0
