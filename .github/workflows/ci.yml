@@ -436,8 +436,8 @@ jobs:
           GOAL_ID=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/goals \
             -H "Content-Type: application/json" \
             -d '{"objective":"Verify v6 goal loop","profile":"general","max_iterations":3,"acceptance_criteria":["c1"]}' \
-            | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
-          [ -n "$GOAL_ID" ]
+            | jq -r '.id')
+          [ -n "$GOAL_ID" ] && [ "$GOAL_ID" != "null" ]
           curl -fsS -X POST "http://127.0.0.1:8000/api/v1/harness/goals/${GOAL_ID}/stop" \
             -H "Content-Type: application/json" -d '{}' | grep -q '"status":"stopped_by_user"'
           curl -fsS http://127.0.0.1:8000/api/v1/gpu/hardware | grep -q "gpu_name"
