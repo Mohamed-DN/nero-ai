@@ -123,6 +123,7 @@ class ConsoleTests(unittest.TestCase):
             elif path.endswith("/chat/stream"):
                 payload = {
                     "reply": "```rust\nlet a = 1;\n```",
+                    "memory_citations": ["[mem:abcd1234|trust:user|src:<b>fixture</b>]"],
                     "profile": "coder",
                     "routed_agent": "agent",
                     "tokens_per_sec": 12,
@@ -154,6 +155,15 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(page.input_value("#chatInput"), "continue\n")
             page.press("#chatInput", "Enter")
             page.wait_for_selector("#chatLog pre")
+            page.click("#chatLog .memory-refs summary")
+            self.assertIn("<b>fixture</b>", page.inner_text("#chatLog .memory-refs"))
+            self.assertEqual(page.locator("#chatLog .memory-refs b").count(), 0)
+            self.assertNotIn("abcd1234", page.locator("#chatLog .msg-body").last.inner_text())
+            page.evaluate(
+                "Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>window.testCopy=text}})"
+            )
+            page.locator("#chatLog .copy").last.click()
+            self.assertEqual(page.evaluate("window.testCopy"), "```rust\nlet a = 1;\n```")
             page.click(".new-chat")
             self.assertEqual(page.inner_text("#chatLog"), "")
             self.assertEqual(page.input_value("#chatInput"), "pending draft")

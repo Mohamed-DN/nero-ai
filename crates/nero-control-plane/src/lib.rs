@@ -1554,6 +1554,7 @@ async fn autonomous_chat(
                 SessionEventInput {
                     role: "assistant".to_string(),
                     content: turn.reply.clone(),
+                    memory_citations: turn.memory_citations.clone(),
                     reasoning_content: turn.reasoning_content.clone(),
                     ..SessionEventInput::default()
                 },
@@ -1778,6 +1779,7 @@ async fn autonomous_chat_stream(
                             SessionEventInput {
                                 role: "assistant".to_string(),
                                 content: turn.reply.clone(),
+                                memory_citations: turn.memory_citations.clone(),
                                 reasoning_content: turn.reasoning_content.clone(),
                                 ..SessionEventInput::default()
                             },

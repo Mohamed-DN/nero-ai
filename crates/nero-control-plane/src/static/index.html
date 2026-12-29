@@ -395,6 +395,9 @@
     #chatLog .msg-meta {margin-bottom:10px}
     #chatLog pre {padding:16px;background:var(--surface);overflow:auto;border-radius:10px;font-size:14px}
     .copy {font-size:12px;margin-top:8px;color:var(--muted)}
+    .memory-refs {font-size:13px;color:var(--muted);margin:10px 0;overflow-wrap:anywhere}
+    .memory-refs summary {cursor:pointer}
+    .memory-refs li {margin:5px 0}
     #view-dashboard h1 {font-size:28px}
     #view-dashboard .panel,#view-dashboard .row>div,.grid-2>* {min-width:0;overflow-wrap:anywhere}
     #view-dashboard .sys-list {gap:14px;padding:18px 0 28px}
@@ -501,9 +504,9 @@
               <button class="bare" id="options" aria-expanded="false" aria-controls="skills" data-label="options"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 0-4 0 2 2 0 1 0 4 0m8 10a2 2 0 1 0-4 0 2 2 0 1 0 4 0"/></svg><span id="skillCount"></span></button>
               <select id="chatProfile" aria-label="Model">
                   <option value="auto">Auto</option>
-                  <option value="general">Core · Qwen4 35B STQ</option>
-                  <option value="coder">Engineer · Muse 30B</option>
-                  <option value="reflex">Reflex · Qwen3 4B</option>
+                  <option value="general">Core</option>
+                  <option value="coder">Engineer</option>
+                  <option value="reflex">Reflex</option>
                 </select>
                 <select id="chatEffort" aria-label="Reasoning effort">
                   <option value="">Effort: Auto</option>
@@ -615,9 +618,9 @@
               </div>
               <div class="form-inline" style="margin-bottom:0;">
                 <select id="ghostProfile" style="width: 150px;">
-                  <option value="general">Core · Qwen4</option>
-                  <option value="coder">Engineer · Muse</option>
-                  <option value="reflex">Reflex · Qwen3</option>
+                  <option value="general">Core</option>
+                  <option value="coder">Engineer</option>
+                  <option value="reflex">Reflex</option>
                 </select>
                 <input id="ghostInput" placeholder="Ask privately (reads memory, saves nothing)..." data-i18n-ph="ph_ghost" onkeydown="if(event.key==='Enter') sendVaultChat('ghost')" />
                 <button class="primary" onclick="sendVaultChat('ghost')" data-i18n="btn_send">Send</button>
@@ -644,9 +647,9 @@
               </div>
               <div class="form-inline" style="margin-bottom:0;">
                 <select id="blackboxProfile" style="width: 150px;">
-                  <option value="general">Core · Qwen4</option>
-                  <option value="coder">Engineer · Muse</option>
-                  <option value="reflex">Reflex · Qwen3</option>
+                  <option value="general">Core</option>
+                  <option value="coder">Engineer</option>
+                  <option value="reflex">Reflex</option>
                 </select>
                 <input id="blackboxInput" placeholder="Stateless prompt (zero memory read or write)..." data-i18n-ph="ph_bb" onkeydown="if(event.key==='Enter') sendVaultChat('blackbox')" />
                 <button class="primary" onclick="sendVaultChat('blackbox')" data-i18n="btn_send">Send</button>
@@ -1048,6 +1051,7 @@
 
     const el = id => document.getElementById(id);
     Object.assign(I18N.en, {
+      refs:'Memory references',refsHint:'Memory entries retrieved for context. Short IDs are labels only.',
       saveFailed:'Session save failed. Copy this turn before leaving.',ramOnly:'Session held in RAM only.',
       episodeFailed:'Session saved. Memory update failed.',stored:'Session saved',
       model:'Model',memory:'Memory',limit:'Step limit',enableTools:'Enable tools',backChat:'Back to chat',
@@ -1073,6 +1077,7 @@
       offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
     });
     Object.assign(I18N.it, {
+      refs:'Riferimenti di memoria',refsHint:'Voci recuperate per il contesto. Gli ID brevi sono solo etichette.',
       saveFailed:'Sessione non salvata. Copia questo scambio prima di uscire.',ramOnly:'Sessione disponibile solo in RAM.',
       episodeFailed:'Sessione salvata. Aggiornamento memoria fallito.',stored:'Sessione salvata',
       model:'Modello',memory:'Memoria',limit:'Limite passi',enableTools:'Abilita strumenti',backChat:'Torna alla chat',
@@ -1134,6 +1139,7 @@
       if (id==='goalObjInput' && !el(id).value) {
         el(id).value=el('chatInput').value;
         el('goalModel').value=el('chatProfile').value;
+        el('goalModel').dispatchEvent(new Event('change'));
         el('goalTools').checked=el('chatToolsToggle').checked;
       }
       selectPanel(id);
@@ -1143,6 +1149,7 @@
     }
     function codePrompt() {
       el('chatProfile').value='coder';
+      el('chatProfile').dispatchEvent(new Event('change'));
       if (!el('chatInput').value) el('chatInput').value=t('prompt');
       el('chatInput').focus();
     }
@@ -1182,6 +1189,23 @@
       el('disconnect').hidden=!streamRequest;
       el('chatInput').readOnly=value;
       document.querySelectorAll('.new-chat,#recents button,.suggest button').forEach(b=>b.disabled=value);
+    }
+    function showReferences(message, references) {
+      if (!Array.isArray(references) || !references.length) return;
+      const details=document.createElement('details');
+      details.className='memory-refs';
+      const summary=document.createElement('summary');
+      summary.textContent=t('refs')+' · '+references.length;
+      const hint=document.createElement('p');
+      hint.textContent=t('refsHint');
+      const list=document.createElement('ul');
+      for (const reference of references) {
+        const item=document.createElement('li');
+        item.textContent=reference;
+        list.append(item);
+      }
+      details.append(summary,hint,list);
+      message.append(details);
     }
     function formatReply(node) {
       const raw=node.textContent;
@@ -1223,6 +1247,7 @@
           if (session.id !== id) throw Error();
           events=session.events.filter(e=>['user','assistant'].includes(e.role));
           if ([...el('chatProfile').options].some(o=>o.value===session.profile)) el('chatProfile').value=session.profile;
+          el('chatProfile').dispatchEvent(new Event('change'));
         }
         if (el('chatInput').value) drafts.set(activeSessionId,el('chatInput').value);
         else drafts.delete(activeSessionId);
@@ -1241,7 +1266,10 @@
           body.className='msg-body';
           body.textContent=event.content;
           msg.append(body);
-          if (event.role==='assistant') formatReply(body);
+          if (event.role==='assistant') {
+            formatReply(body);
+            showReferences(msg,event.memory_refs);
+          }
           log.append(msg);
         }
         chatTurns=events.length;
@@ -1381,6 +1409,21 @@
       } catch {el('pveOut').textContent=t('failed');}
     }
 
+    function showProfiles(models) {
+      const routes=new Map(models.map(route=>[route.id,route.primary_model_id]));
+      for (const id of ['chatProfile','goalModel','ghostProfile','blackboxProfile']) {
+        const select=el(id);
+        for (const option of select.options) {
+          option.dataset.profileName ??= option.textContent;
+          const model=routes.get(option.value);
+          const label=option.dataset.profileName;
+          option.textContent=model && model!==option.value ? label+' · '+model : label;
+          option.title=option.textContent;
+        }
+        select.title=select.selectedOptions[0]?.textContent || '';
+      }
+    }
+
     async function refreshAll() {
       loadSessions();
       try {
@@ -1391,8 +1434,10 @@
           fetch('/api/v1/domains'),
           fetch('/api/v1/persistence/status')
         ]);
-        if (![ovRes,hwRes,capRes,domRes,pgRes].every(r=>r.ok)) throw Error();
+        if (!ovRes.ok) throw Error();
         const data = await ovRes.json();
+        showProfiles(data.models);
+        if (![hwRes,capRes,domRes,pgRes].every(r=>r.ok)) throw Error();
         const hw = await hwRes.json();
         const cap = await capRes.json();
         const dom = await domRes.json();
@@ -1665,7 +1710,6 @@
         if (finalData) {
           meta.textContent = `${finalData.tokens_per_sec || 0} tok/s · ${finalData.latency_ms} ms`;
           meta.className = 'pill ok';
-          const cites = (finalData.memory_citations || []).length ? `\n\n[Memory: ${finalData.memory_citations.join(', ')}]` : '';
           const pfx = finalData.prompt_tiers && finalData.prompt_tiers.stable_prefix_sha256 ? ` · kv:${finalData.prompt_tiers.stable_prefix_sha256.slice(0, 8)}` : '';
           const par = finalData.parallel_batches ? ` · par:${finalData.parallel_batches}` : '';
           agentEl.textContent = `${finalData.routed_agent} (${finalData.profile})`;
@@ -1682,7 +1726,8 @@
             msgEl.append(notice);
             meta.className='pill warn';
           }
-          bodyEl.textContent = (finalData.reply || bodyEl.textContent) + cites;
+          bodyEl.textContent = finalData.reply || bodyEl.textContent;
+          showReferences(msgEl,finalData.memory_citations);
           if (!tracesEl.innerHTML && finalData.tool_traces) tracesEl.innerHTML = renderToolTraces(finalData.tool_traces);
           const following=log.scrollHeight-log.scrollTop-log.clientHeight<60;
           formatReply(bodyEl);
@@ -1806,6 +1851,12 @@
     const goalsUrl='/api/v1/harness/goals';
     let goalVersion=0, goalBusy=false;
     el('goalModel').replaceChildren(...Array.from(el('chatProfile').options, option=>option.cloneNode(true)));
+    for (const id of ['chatProfile','goalModel','ghostProfile','blackboxProfile']) {
+      el(id).addEventListener('change',event=>{
+        const select=event.target;
+        select.title=select.selectedOptions[0]?.textContent || '';
+      });
+    }
 
     function goalRow(run, expanded) {
       const row=document.createElement('details');
@@ -1880,7 +1931,10 @@
         const run=await response.json();
         if (!run.id || (id && run.id!==id)) throw Error();
         result=run;
-        if (!id) el('goalForm').reset();
+        if (!id) {
+          el('goalForm').reset();
+          el('goalModel').dispatchEvent(new Event('change'));
+        }
         if (id) {
           const previous=Array.from(el('goalRunsList').children).find(row=>row.dataset.id===id);
           previous?.replaceWith(goalRow(run,true));

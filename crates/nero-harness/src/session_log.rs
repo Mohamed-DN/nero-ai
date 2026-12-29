@@ -17,6 +17,9 @@ pub struct SessionEvent {
     pub seq: u64,
     pub role: String,
     pub content: String,
+    /// Compact reference labels only. Do not copy raw memory sources into the session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub memory_refs: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_content: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,6 +74,7 @@ pub struct CompactionReport {
 pub struct SessionEventInput {
     pub role: String,
     pub content: String,
+    pub memory_citations: Vec<String>,
     pub reasoning_content: Option<String>,
     pub tool_calls: Option<serde_json::Value>,
     pub tool_call_id: Option<String>,
@@ -133,6 +137,15 @@ impl SessionLogStore {
             seq: next_seq,
             role: input.role,
             content: input.content,
+            memory_refs: input
+                .memory_citations
+                .iter()
+                .filter_map(|citation| {
+                    let (id, _) = citation.strip_prefix("[mem:")?.split_once('|')?;
+                    (id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+                        .then(|| id.to_owned())
+                })
+                .collect(),
             reasoning_content: input.reasoning_content,
             tool_calls: input.tool_calls,
             tool_call_id: input.tool_call_id,
@@ -386,6 +399,34 @@ impl Default for SessionLogStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn references_survive_reload_without_copying_source_metadata() {
+        let store = SessionLogStore::new();
+        let session = store.create("fixture", "general");
+        let event = store
+            .append(
+                &session.id,
+                SessionEventInput {
+                    role: "assistant".into(),
+                    content: "answer".into(),
+                    memory_citations: vec![
+                        "[mem:abc12345|trust:user|src:source-marker]".into(),
+                        "[mem:invalid!|trust:user|src:source-marker]".into(),
+                    ],
+                    ..SessionEventInput::default()
+                },
+            )
+            .expect("append");
+        let mut json = serde_json::to_value(event).expect("serialize");
+        assert_eq!(json["memory_refs"], serde_json::json!(["abc12345"]));
+        assert!(!json.to_string().contains("source-marker"));
+        json.as_object_mut().expect("map").remove("memory_refs");
+        let legacy: SessionEvent = serde_json::from_value(json).expect("legacy");
+        assert!(legacy.memory_refs.is_empty());
+        let export = store.export_sharegpt(&session.id).expect("export");
+        assert!(!export.to_string().contains("abc12345"));
+    }
 
     #[test]
     fn session_supports_append_fork_compaction_and_sharegpt_export() {

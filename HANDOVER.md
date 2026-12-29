@@ -17,9 +17,21 @@ The [console](crates/nero-control-plane/src/static/index.html) opens in chat. St
 
 Dashboard holds telemetry, Governance holds administrative controls and Sentinel requires an explicit refresh to query Proxmox status. Harness tabs separate goals, tool execution, sessions, schedules, inventory and hooks. Rebuild the embedded HTML with the API binary for release. No migration is needed. The release and CI badges above refer to the prior build.
 
-Run `python tests/test_console_ui.py` with Playwright and its Chromium binary installed. The browser contract uses simulated streams and offline fixtures. Local read-only checks covered the running API via a separate preview server. Real model inference, production writes, mobile hardware and release publishing still need validation. Roll back by reverting the console changes and rebuilding the previous API image.
+Run `python tests/test_console_ui.py` with Playwright and its Chromium binary installed. The browser contract uses simulated streams and offline fixtures. Local read-only checks covered the running API via a separate preview server. The packaged live test passed two turns with local Ollama Qwen 2.5 0.5B on a disposable database, including API replacement, browser reopening and memory reference restoration. It checks transport and persistence, not answer quality or GPU throughput. Production writes, mobile hardware and release publishing remain unverified. Roll back by reverting the console changes and rebuilding the previous API image.
 
 ### Standard chat durability
+
+The model selectors use the primary model name from the router overview. The actual engine can differ on fallback. A separate disclosure under the answer shows retrieved memory references. Only short hexadecimal labels survive in the optional `memory_refs` field of standard session events. Older events load with an empty list. Labels are informational, unsuitable for unique lookups and excluded from the copied reply and ShareGPT export.
+
+The optional [live browser test](tests/test_console_live.py) requires a preinstalled Ollama model reachable through Podman's host gateway. It creates a separate network and disposable PostgreSQL 19 cluster, publishes a temporary API on host loopback, and sends two synthetic prompts with tools disabled. The model may remain loaded according to the Ollama keep-alive configuration. Use the local bridge port if it differs from the Ollama default.
+
+```powershell
+podman build -t localhost/nero-os:console-live-qa -f Containerfile .
+$env:NERO_LIVE_UI_IMAGE = "localhost/nero-os:console-live-qa"
+$env:NERO_LIVE_UI_MODEL = "qwen2.5:0.5b"
+$env:NERO_LIVE_UI_PORT = "11435"
+python tests/test_console_live.py
+```
 
 The streaming API reports `session_storage` in the SSE meta and done events. Values are `postgres`, `volatile`, `failed` and `not_requested`. The independent `memory_persisted` flag confirms the episode write. Standard streaming clients must read the events since the initial headers precede the database writes. Private streams retain the false persistence header. This change only covers the streaming endpoint. A failed session write can leave messages visible in RAM. The two database writes are independent.
 

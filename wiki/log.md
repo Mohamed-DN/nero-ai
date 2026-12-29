@@ -83,3 +83,7 @@ The [goal view](../crates/nero-control-plane/src/static/index.html) shows accept
 ## [2026-12-29] console | Session durability
 
 The [stream handler](../crates/nero-control-plane/src/lib.rs) reports session and episode writes separately. The [restart test](../tests/test_console_restart.py) exercises recovery, failed persistence and private-mode isolation with PostgreSQL 19. See the [handover](../HANDOVER.md) for reproduction and limits.
+
+## [2026-12-29] console | Local model and memory references
+
+The [live browser test](../tests/test_console_live.py) uncovered memory labels included in copied answers. The [console](../crates/nero-control-plane/src/static/index.html) now separates references from reply text and reads profile labels from the router. Standard [session events](../crates/nero-harness/src/session_log.rs) retain short labels across API restarts. The live Ollama test and isolated failure test passed on the same local build.
