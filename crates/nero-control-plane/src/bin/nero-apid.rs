@@ -44,7 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = build_router(control_plane);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     println!(
-        "nero-apid v0.6.1 (100% Rust Control Plane + Harness + Observability Portal + Sentinel + Basalt/Ollama Router) listening on http://{bind_addr}"
+        "nero-apid v0.7.0 (100% Rust Control Plane + Harness + Observability + PG19 + Basalt/Ollama) listening on http://{bind_addr}"
     );
 
     axum::serve(listener, app)

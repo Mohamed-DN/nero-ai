@@ -4,7 +4,7 @@
 .DESCRIPTION
     Builds the pure-Rust OCI image (`localhost/nero-os:0.6.0`) and manages the full
     7-container NERO stack on Podman 6+:
-      1. nero-postgres      (pgvector/pgvector:pg18 + auto migrations 000..006)
+      1. nero-postgres      (pgvector/pgvector:pg19 — PostgreSQL 19.0 + auto migrations 000..006)
       2. nero-valkey        (valkey/valkey:9.1-alpine — zero Redis)
       3. nero-opa           (openpolicyagent/opa:1.23.3-static)
       4. nero-gpu-managerd  (:8091)
@@ -19,7 +19,7 @@ param(
     [string]$LlmBaseUrl = "http://host.containers.internal:11435/v1",
     [string]$AdminToken = "nero-podman-admin-dev",
     [string]$PgPassword = "nero_local_dev_pg18",
-    [string]$ImageTag = "localhost/nero-os:0.6.0"
+    [string]$ImageTag = "localhost/nero-os:0.7.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -55,19 +55,19 @@ function Start-Stack {
     if (-not $netExists) {
         podman network create $NetName | Out-Null
     }
-    podman volume create nero_pg18_data 2>$null | Out-Null
+    podman volume create nero_pg19_data 2>$null | Out-Null
     podman volume create nero_valkey9_data 2>$null | Out-Null
 
     $migDir = (Join-Path $RepoRoot "database\migrations").Replace("\", "/")
     $polDir = (Join-Path $RepoRoot "policies").Replace("\", "/")
 
-    Write-Host "[NERO] Starting PostgreSQL 18 + pgvector..." -ForegroundColor Cyan
+    Write-Host "[NERO] Starting PostgreSQL 19.0 + pgvector..." -ForegroundColor Cyan
     podman run -d --name nero-postgres --network $NetName `
         -e TZ=UTC -e POSTGRES_DB=nero -e POSTGRES_USER=postgres -e "POSTGRES_PASSWORD=$PgPassword" `
         -p 127.0.0.1:5432:5432 `
-        -v "nero_pg18_data:/var/lib/postgresql" `
+        -v "nero_pg19_data:/var/lib/postgresql" `
         -v "${migDir}:/docker-entrypoint-initdb.d:ro" `
-        docker.io/pgvector/pgvector:pg18 | Out-Null
+        docker.io/pgvector/pgvector:pg19 | Out-Null
 
     Write-Host "[NERO] Starting Valkey 9 (Zero Redis)..." -ForegroundColor Cyan
     podman run -d --name nero-valkey --network $NetName `

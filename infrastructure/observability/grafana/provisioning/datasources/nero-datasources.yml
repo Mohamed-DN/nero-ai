@@ -12,9 +12,9 @@ datasources:
       httpMethod: POST
       timeInterval: "5s"
 
-  - name: PostgreSQL-18-NERO
+  - name: PostgreSQL-19-NERO
     type: postgres
-    uid: nero-pg18
+    uid: nero-pg19
     access: proxy
     url: nero-postgres:5432
     user: nero_runtime
@@ -24,5 +24,5 @@ datasources:
     jsonData:
       database: nero
       sslmode: disable
-      postgresVersion: 1800
+      postgresVersion: 1900
       timescaledb: false

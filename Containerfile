@@ -12,6 +12,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock* ./
 COPY crates ./crates
 COPY evaluations ./evaluations
+COPY site ./site
 
 RUN cargo build --release --workspace --bins
 

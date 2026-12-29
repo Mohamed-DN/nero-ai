@@ -1,13 +1,13 @@
 # =============================================================================
-# NERO AI v6.0 — Rootless Podman Compose Stack (7 Live Containers, Zero Redis)
+# NERO AI v0.7.0 — Rootless Podman Compose Stack (7 Core Containers, PG19 + Valkey 9, Zero Redis)
 # Usage:
-#   podman build --network=host -t localhost/nero-os:0.6.0 -f Containerfile .
-#   podman compose -f infrastructure/podman/podman-compose.yml up -d
+#   podman build --network=host -t localhost/nero-os:0.7.0 -f Containerfile .
+#   podman compose -f infrastructure/podman/podman-compose.yml -f infrastructure/podman/podman-compose.observability.yml up -d
 # =============================================================================
 
 services:
   nero-postgres:
-    image: docker.io/pgvector/pgvector:pg18
+    image: docker.io/pgvector/pgvector:pg19
     container_name: nero-postgres
     restart: unless-stopped
     environment:
@@ -18,7 +18,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - nero_pg18_data:/var/lib/postgresql
+      - nero_pg19_data:/var/lib/postgresql
       - ../../database/migrations:/docker-entrypoint-initdb.d:ro,Z
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d nero"]
@@ -52,7 +52,7 @@ services:
       - ../../policies:/policies:ro,Z
 
   nero-gpu-managerd:
-    image: localhost/nero-os:0.6.1
+    image: localhost/nero-os:0.7.0
     container_name: nero-gpu-managerd
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/nero-gpu-managerd"]
@@ -63,7 +63,7 @@ services:
       - "127.0.0.1:8091:8091"
 
   nero-model-routerd:
-    image: localhost/nero-os:0.6.1
+    image: localhost/nero-os:0.7.0
     container_name: nero-model-routerd
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/nero-model-routerd"]
@@ -82,7 +82,7 @@ services:
       - "127.0.0.1:8090:8090"
 
   nero-tool-gatewayd:
-    image: localhost/nero-os:0.6.1
+    image: localhost/nero-os:0.7.0
     container_name: nero-tool-gatewayd
     restart: unless-stopped
     depends_on:
@@ -98,7 +98,7 @@ services:
       - "127.0.0.1:8092:8092"
 
   nero-apid:
-    image: localhost/nero-os:0.6.1
+    image: localhost/nero-os:0.7.0
     container_name: nero-apid
     restart: unless-stopped
     depends_on:
@@ -132,5 +132,5 @@ services:
       - "127.0.0.1:8000:8000"
 
 volumes:
-  nero_pg18_data:
+  nero_pg19_data:
   nero_valkey9_data:

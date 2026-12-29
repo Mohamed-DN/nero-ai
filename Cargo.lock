@@ -1073,7 +1073,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nero-cli"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "clap",
  "jiff",
@@ -1087,7 +1087,7 @@ dependencies = [
 
 [[package]]
 name = "nero-cognitive"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "hex",
  "jiff",
@@ -1100,7 +1100,7 @@ dependencies = [
 
 [[package]]
 name = "nero-contracts"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "jiff",
  "serde",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "nero-control-plane"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "axum",
  "jiff",
@@ -1132,7 +1132,7 @@ dependencies = [
 
 [[package]]
 name = "nero-evolution"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "hex",
  "jiff",
@@ -1146,7 +1146,7 @@ dependencies = [
 
 [[package]]
 name = "nero-gpu-manager"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "axum",
  "criterion",
@@ -1161,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "nero-harness"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "hex",
  "jiff",
@@ -1181,7 +1181,7 @@ dependencies = [
 
 [[package]]
 name = "nero-memory"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "dashmap",
  "hex",
@@ -1194,7 +1194,7 @@ dependencies = [
 
 [[package]]
 name = "nero-model-router"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "axum",
  "dashmap",
@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "nero-rust-arena"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "clap",
  "dashmap",
@@ -1223,7 +1223,7 @@ dependencies = [
 
 [[package]]
 name = "nero-sentinel"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "hex",
  "jiff",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "nero-tool-gateway"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "axum",
  "dashmap",

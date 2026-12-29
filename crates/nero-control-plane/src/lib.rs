@@ -64,7 +64,8 @@ use std::sync::{
 use uuid::Uuid;
 
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
-pub const VERSION: &str = "0.6.1";
+const PUBLIC_SITE_HTML: &str = include_str!("../../../site/index.html");
+pub const VERSION: &str = "0.7.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -483,6 +484,7 @@ fn parse_postgres_host_port(url: &str) -> Option<String> {
 pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
     Router::new()
         .route("/", get(ui_handler))
+        .route("/site", get(public_site_handler))
         .route("/metrics", get(metrics_handler))
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/overview", get(overview_handler))
@@ -602,6 +604,10 @@ async fn trace_and_metrics_mw(
 
 async fn ui_handler() -> Html<&'static str> {
     Html(MISSION_CONTROL_HTML)
+}
+
+async fn public_site_handler() -> Html<&'static str> {
+    Html(PUBLIC_SITE_HTML)
 }
 
 async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {

@@ -1,211 +1,635 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="dark">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NERO AI v6.1 — Rust Mission Control, Harness, Observability &amp; Sentinel OS</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NERO AI v0.7.0 — Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0b0f17;
-      --panel: #131a26;
-      --border: #233044;
-      --text: #e6edf7;
-      --muted: #8ea1bd;
-      --accent: #f97316;
-      --sky: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --danger: #ef4444;
+      --canvas: #0E1012;
+      --surface: #15181C;
+      --surface-raised: #1B1F25;
+      --ink: #ECEEF2;
+      --muted: #8C95A2;
+      --hairline: rgba(255, 255, 255, 0.09);
+      --hairline-strong: rgba(255, 255, 255, 0.17);
+      --vermilion: #D94E28;
+      --vermilion-hover: #C0411E;
+      --ok: #29A871;
+      --warn: #D99228;
+      --danger: #E04B4B;
+      --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+      --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-body: "Instrument Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
     }
-    * { box-sizing: border-box; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
-    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
-    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 16px; }
-    h1 { margin: 0; font-size: 1.4rem; letter-spacing: 0.04em; }
-    .subtitle { color: var(--muted); font-size: 0.85rem; }
-    .controls, .status-bar, .alpha-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-    .status-bar { margin-bottom: 16px; }
-    .alpha-bar { margin-bottom: 10px; }
-    select, input, button { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; font-size: 0.85rem; }
-    button { cursor: pointer; font-weight: 600; }
-    button.primary { background: #c2410c; border-color: var(--accent); }
-    button.danger { background: #991b1b; border-color: var(--danger); }
-    button.ok { background: #166534; border-color: var(--ok); }
-    button.chip { padding: 4px 8px; font-size: 0.75rem; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
-    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-    .card h2 { margin: 0 0 12px 0; font-size: 1rem; color: var(--sky); display: flex; justify-content: space-between; align-items: center; }
-    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; background: #1e293b; color: var(--text); }
-    .pill.rust { background: #7c2d12; color: #fdba74; }
-    .pill.ok { background: #14532d; color: #86efac; }
-    .pill.warn { background: #78350f; color: #fde68a; }
-    .pill.danger { background: #7f1d1d; color: #fca5a5; }
-    .bar { height: 10px; background: #1e293b; border-radius: 6px; overflow: hidden; margin: 8px 0; }
-    .bar > div { height: 100%; background: linear-gradient(90deg, #f97316, #38bdf8); }
-    .row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #1e293b; gap: 8px; font-size: 0.85rem; }
+    [data-theme="light"] {
+      --canvas: #F4F2EE;
+      --surface: #FFFFFF;
+      --surface-raised: #ECE9E2;
+      --ink: #141619;
+      --muted: #5A626E;
+      --hairline: rgba(20, 22, 25, 0.10);
+      --hairline-strong: rgba(20, 22, 25, 0.19);
+      --ok: #1F8A5B;
+      --warn: #B87211;
+      --danger: #C93535;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 14.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* Workbench shell: 244px left rail + focused workspace */
+    .shell { display: grid; grid-template-columns: 244px 1fr; min-height: 100vh; }
+
+    aside.rail {
+      background: var(--surface);
+      border-right: 1px solid var(--hairline);
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 18px 14px;
+      position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    }
+    .brand {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 4px 8px 16px; border-bottom: 1px solid var(--hairline); margin-bottom: 14px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 9px; font-family: var(--font-display); font-weight: 700; font-size: 0.98rem; letter-spacing: -0.02em; }
+    .brand-dot { width: 9px; height: 9px; border-radius: 2px; background: var(--vermilion); }
+    .ver { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); }
+
+    .nav-group { display: flex; flex-direction: column; gap: 3px; }
+    .nav-btn {
+      width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
+      color: var(--muted); padding: 9px 10px; border-radius: 6px; cursor: pointer;
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: var(--font-body); font-size: 0.87rem; font-weight: 500;
+      transition: background 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out);
+    }
+    .nav-btn:hover { background: var(--surface-raised); color: var(--ink); }
+    .nav-btn:active { transform: scale(0.985); }
+    .nav-btn.active {
+      background: var(--surface-raised); color: var(--ink);
+      border-color: var(--hairline-strong);
+      box-shadow: inset 2px 0 0 var(--vermilion);
+    }
+    .nav-count { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); }
+
+    .rail-section-label {
+      font-family: var(--font-mono); font-size: 0.67rem; letter-spacing: 0.07em;
+      text-transform: uppercase; color: var(--muted); padding: 14px 8px 6px;
+    }
+    .sys-list { display: flex; flex-direction: column; gap: 6px; padding: 0 8px; }
+    .sys-row { display: flex; align-items: center; justify-content: space-between; font-size: 0.79rem; }
+    .dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; margin-right: 7px; background: var(--muted); }
+    .dot.ok { background: var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.danger { background: var(--danger); }
+
+    .rail-footer { border-top: 1px solid var(--hairline); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .rail-tools { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+
+    /* Main workspace */
+    main.workspace { display: flex; flex-direction: column; min-width: 0; }
+    header.topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 14px 24px; border-bottom: 1px solid var(--hairline);
+      background: color-mix(in srgb, var(--canvas) 90%, transparent);
+      backdrop-filter: blur(8px); position: sticky; top: 0; z-index: 20;
+    }
+    .top-title { font-family: var(--font-display); font-size: 1.05rem; font-weight: 600; letter-spacing: -0.015em; }
+    .top-sub { font-size: 0.78rem; color: var(--muted); }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    .content { padding: 24px; max-width: 1240px; width: 100%; }
+    .view { display: none; animation: viewEnter 220ms var(--ease-out); }
+    .view.active { display: block; }
+    @keyframes viewEnter {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Controls & buttons */
+    button, select, input, textarea {
+      font-family: var(--font-body); font-size: 0.85rem; color: var(--ink);
+      background: var(--surface); border: 1px solid var(--hairline-strong);
+      border-radius: 6px; padding: 7px 11px;
+      transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), transform 120ms var(--ease-out);
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--vermilion); }
+    button { cursor: pointer; font-weight: 500; }
+    button:hover { background: var(--surface-raised); }
+    button:active { transform: scale(0.985); }
+    button.primary { background: var(--vermilion); border-color: var(--vermilion); color: #FFFFFF; }
+    button.primary:hover { background: var(--vermilion-hover); border-color: var(--vermilion-hover); }
+    button.danger { border-color: color-mix(in srgb, var(--danger) 55%, transparent); color: var(--danger); }
+    button.danger:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+    button.ok-btn { border-color: color-mix(in srgb, var(--ok) 55%, transparent); color: var(--ok); }
+
+    .seg { display: inline-flex; border: 1px solid var(--hairline-strong); border-radius: 6px; overflow: hidden; }
+    .seg button { border: none; border-radius: 0; padding: 5px 9px; font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); }
+    .seg button.active { background: var(--ink); color: var(--canvas); }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 2px 9px; border-radius: 999px; font-family: var(--font-mono); font-size: 0.71rem;
+      border: 1px solid var(--hairline-strong); color: var(--muted);
+    }
+    .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+    .pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+    .pill.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+
+    /* Structured panels */
+    .kpi-strip {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      border: 1px solid var(--hairline); border-radius: 10px;
+      background: var(--surface); overflow: hidden; margin-bottom: 20px;
+    }
+    .kpi-cell { padding: 14px 16px; border-right: 1px solid var(--hairline); }
+    .kpi-cell:last-child { border-right: none; }
+    .kpi-label { font-family: var(--font-mono); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .kpi-val { font-family: var(--font-display); font-size: 1.32rem; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1.45fr 1fr; gap: 18px; }
+    .grid-even { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+    .panel {
+      background: var(--surface); border: 1px solid var(--hairline);
+      border-radius: 10px; padding: 18px;
+    }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline);
+    }
+    .panel-head h2 {
+      margin: 0; font-family: var(--font-display); font-size: 0.96rem; font-weight: 600; letter-spacing: -0.01em;
+    }
+    .row {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 9px 0; border-bottom: 1px solid var(--hairline);
+    }
     .row:last-child { border-bottom: none; }
-    .muted { color: var(--muted); font-size: 0.8rem; }
+    .muted { color: var(--muted); font-size: 0.80rem; }
     .form-inline { display: flex; gap: 8px; margin-bottom: 12px; }
-    .form-inline input { flex: 1; }
-    .palette-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 100; align-items: flex-start; justify-content: center; padding-top: 14vh; }
+    .form-inline input { flex: 1; min-width: 0; }
+
+    /* Chat thread */
+    .chat-log {
+      min-height: 290px; max-height: 430px; overflow-y: auto;
+      background: var(--canvas); border: 1px solid var(--hairline); border-radius: 8px;
+      padding: 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .msg { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--hairline); max-width: 92%; }
+    .msg.user { align-self: flex-end; background: var(--surface-raised); }
+    .msg.assistant { align-self: flex-start; background: var(--surface); width: 100%; }
+    .msg-meta { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 12px; }
+    .msg-body { white-space: pre-wrap; word-break: break-word; font-size: 0.88rem; }
+
+    .bar { height: 6px; background: var(--surface-raised); border-radius: 999px; overflow: hidden; margin: 10px 0; }
+    .bar > div { height: 100%; background: var(--vermilion); transition: width 240ms var(--ease-out); }
+
+    .portal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .portal-card {
+      display: block; text-decoration: none; color: inherit;
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: 8px; padding: 14px;
+      transition: border-color 140ms var(--ease-out), transform 140ms var(--ease-out);
+    }
+    .portal-card:hover { border-color: var(--vermilion); transform: translateY(-1px); }
+
+    .alpha-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+    .alpha-bar button { padding: 3px 7px; font-family: var(--font-mono); font-size: 0.71rem; }
+
+    /* Command Palette */
+    .palette-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.58);
+      backdrop-filter: blur(4px); z-index: 100; align-items: flex-start; justify-content: center; padding-top: 14vh;
+    }
     .palette-backdrop.open { display: flex; }
-    .palette { width: min(620px, 92vw); background: #0f172a; border: 1px solid #334155; border-radius: 12px; padding: 14px; box-shadow: 0 24px 64px rgba(0,0,0,0.6); }
-    .palette input { width: 100%; margin-bottom: 10px; font-size: 0.95rem; }
-    .palette-item { width: 100%; text-align: left; margin-bottom: 6px; background: #1e293b; border: 1px solid #334155; }
+    .palette {
+      width: min(580px, 92vw); background: var(--surface);
+      border: 1px solid var(--hairline-strong); border-radius: 14px; padding: 14px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      animation: viewEnter 180ms var(--ease-out);
+    }
+    .palette input { width: 100%; margin-bottom: 10px; }
+    .palette-item { width: 100%; text-align: left; margin-bottom: 5px; background: var(--surface-raised); }
+
+    @media (max-width: 960px) {
+      .shell { grid-template-columns: 1fr; }
+      aside.rail { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--hairline); }
+      .nav-group { flex-direction: row; flex-wrap: wrap; }
+      .nav-btn { width: auto; }
+      .grid-2, .grid-even, .kpi-strip { grid-template-columns: 1fr; }
+      .kpi-cell { border-right: none; border-bottom: 1px solid var(--hairline); }
+      .kpi-cell:last-child { border-bottom: none; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>NERO AI v6.1 — RUST MISSION CONTROL</h1>
-      <div class="subtitle">12-Crate Pure-Rust OS (Basalt STQ + Harness Hooks + /goal Loop + VictoriaMetrics + Grafana + Phoenix + Qdrant) · Valkey 9 · PG18 · OPA v1 · RTX 5070 Ti 16 GB</div>
-    </div>
-    <div class="controls">
-      <button onclick="openPalette()">Cmd+K Palette</button>
-      <input id="adminTokenInput" type="password" placeholder="Admin Token" style="width: 155px;" />
-      <label class="muted">Autonomy:</label>
-      <select id="autonomySelect" onchange="setAutonomy(this.value)">
-        <option value="L0">L0 Assistant</option>
-        <option value="L1">L1 Read-Only</option>
-        <option value="L2">L2 Sandbox</option>
-        <option value="L3">L3 Controlled Autonomous</option>
-        <option value="L4" selected>L4 Extended Bounded</option>
-      </select>
-      <button id="killBtn" class="danger" onclick="toggleKillSwitch()">KILL SWITCH: OFF</button>
-      <button class="primary" onclick="refreshAll()">Refresh</button>
-    </div>
-  </header>
+  <div class="shell">
+    <aside class="rail">
+      <div>
+        <div class="brand">
+          <div class="brand-left"><span class="brand-dot"></span>NERO AI</div>
+          <span class="ver" id="verTag">v0.7.0</span>
+        </div>
 
-  <div class="status-bar" id="statusBar">
-    <span class="pill rust">Loading Rust OS telemetry...</span>
+        <nav class="nav-group" aria-label="Workspaces">
+          <button class="nav-btn active" data-view="console" onclick="switchView('console', this)">
+            <span data-i18n="nav_console">Console &amp; Chat</span>
+            <span class="nav-count" id="navChatCount">0</span>
+          </button>
+          <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)">
+            <span data-i18n="nav_harness">/goal &amp; Hooks</span>
+            <span class="nav-count" id="navHooksCount">4</span>
+          </button>
+          <button class="nav-btn" data-view="observability" onclick="switchView('observability', this)">
+            <span data-i18n="nav_obs">Observability &amp; Vector</span>
+            <span class="nav-count" id="navSpansCount">0</span>
+          </button>
+          <button class="nav-btn" data-view="sentinel" onclick="switchView('sentinel', this)">
+            <span data-i18n="nav_sentinel">Sentinel DBA Fleet</span>
+            <span class="nav-count" id="navFleetCount">0</span>
+          </button>
+          <button class="nav-btn" data-view="governance" onclick="switchView('governance', this)">
+            <span data-i18n="nav_gov">Governance &amp; Audit</span>
+            <span class="nav-count" id="navGrantsCount">0</span>
+          </button>
+        </nav>
+
+        <div class="rail-section-label" data-i18n="rail_status">Live Runtime</div>
+        <div class="sys-list" id="sysList">
+          <div class="sys-row"><span><span class="dot" id="dotPg"></span>PG19</span><span class="mono muted" id="lblPg">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotVk"></span>Valkey 9</span><span class="mono muted" id="lblVk">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotOpa"></span>OPA v1</span><span class="mono muted" id="lblOpa">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotBas"></span>Basalt STQ</span><span class="mono muted" id="lblBas">...</span></div>
+        </div>
+      </div>
+
+      <div class="rail-footer">
+        <div class="rail-tools">
+          <div class="seg" role="group" aria-label="Language">
+            <button id="langEn" class="active" onclick="setLang('en')">EN</button>
+            <button id="langIt" onclick="setLang('it')">IT</button>
+          </div>
+          <button id="themeBtn" onclick="toggleTheme()">Light</button>
+        </div>
+        <div class="rail-tools">
+          <button style="flex:1;" onclick="openPalette()">Cmd+K</button>
+          <a href="/site" target="_blank" style="flex:1;text-decoration:none;"><button type="button" style="width:100%;" data-i18n="btn_site">Site / Wiki</button></a>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div>
+          <div class="top-title" id="topViewTitle">NERO AI v0.7.0 — RUST MISSION CONTROL</div>
+          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · PG19 + Valkey 9 + OPA v1 · Basalt Blackwell STQ + Ollama Failover</div>
+        </div>
+        <div class="top-actions">
+          <input id="adminTokenInput" type="password" placeholder="Admin Token" style="width: 148px;" />
+          <select id="autonomySelect" onchange="setAutonomy(this.value)" aria-label="Autonomy ceiling">
+            <option value="L0">L0</option>
+            <option value="L1">L1</option>
+            <option value="L2">L2</option>
+            <option value="L3">L3</option>
+            <option value="L4" selected>L4</option>
+          </select>
+          <button id="killBtn" class="danger" onclick="toggleKillSwitch()">KILL SWITCH: OFF</button>
+          <button class="primary" onclick="refreshAll()" data-i18n="btn_refresh">Refresh</button>
+        </div>
+      </header>
+
+      <div class="content">
+        <!-- VIEW 1: CONSOLE & CHAT -->
+        <section id="view-console" class="view active">
+          <div class="kpi-strip">
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_speed">Last Decode Speed</div>
+              <div class="kpi-val" id="kpiTps">0 tok/s</div>
+              <div class="kpi-sub" id="kpiLatency">Latency: 0 ms</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_gpu">RTX 5070 Ti Lease</div>
+              <div class="kpi-val" id="kpiGpu">Idle</div>
+              <div class="kpi-sub" id="kpiGpuSub">14,800 MiB safe ceiling</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_mem">10D Memory + Vectors</div>
+              <div class="kpi-val" id="kpiMem">0</div>
+              <div class="kpi-sub" id="kpiVecSub">Qdrant: 0 synced</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label" data-i18n="kpi_audit">Audit Chain &amp; Hooks</div>
+              <div class="kpi-val" id="kpiAudit">OK</div>
+              <div class="kpi-sub" id="kpiHooksSub">0 blocked</div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="chat_title">Local RTX 5070 Ti Chat (HippoRAG 2 Grounded)</h2>
+                <span id="chatMeta" class="pill ok">ready</span>
+              </div>
+              <div id="chatLog" class="chat-log">
+                <div class="muted" data-i18n="chat_empty">Ask NERO AI in English or Italian. Grounded in 10D memory and routed to Basalt STQ (Muse 30B / Qwen4 35B) with automatic Ollama failover.</div>
+              </div>
+              <div class="form-inline" style="margin-bottom:0;">
+                <select id="chatProfile" style="width: 165px;">
+                  <option value="auto">Auto Reflex</option>
+                  <option value="general">Core · Qwen4 35B STQ</option>
+                  <option value="coder">Engineer · Muse 30B</option>
+                  <option value="reflex">Reflex · Qwen3 4B</option>
+                </select>
+                <input id="chatInput" placeholder="Ask NERO AI..." onkeydown="if(event.key==='Enter') sendChat()" />
+                <button class="primary" onclick="sendChat()" data-i18n="btn_send">Send</button>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:18px;">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2 data-i18n="routes_title">Model Router Profiles</h2>
+                  <span class="pill" id="modelCount">0</span>
+                </div>
+                <div id="modelsList" class="muted">Loading routes...</div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h2 data-i18n="gpu_title">GPU Budget &amp; Sensor</h2>
+                  <span class="pill ok" id="gpuState">idle</span>
+                </div>
+                <div id="gpuPanel" class="muted">Loading GPU lease state...</div>
+                <div class="bar"><div id="vramBar" style="width:0%"></div></div>
+                <div id="gpuDetails" class="muted mono" style="font-size:0.75rem;"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: /GOAL HARNESS & HOOKS -->
+        <section id="view-harness" class="view">
+          <div class="grid-even">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>Non-Stop /goal Harness &amp; Lifecycle Hooks</h2>
+                <span class="pill ok" id="hooksBadge">0 hooks</span>
+              </div>
+              <div class="form-inline">
+                <input id="goalObjInput" placeholder="Objective (Stop Gate blocks early exit until criteria pass)..." />
+                <button class="primary" onclick="startGoalRun()" data-i18n="btn_start_goal">Start /goal</button>
+              </div>
+              <div id="goalRunsList" class="muted">No active /goal runs yet.</div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="missions_title">Durable Missions</h2>
+                <span class="pill" id="missionCount">0</span>
+              </div>
+              <div class="form-inline">
+                <input id="missionInput" placeholder="Launch mission (e.g. Audit PG19 indexes)..." />
+                <button class="primary" onclick="launchMission()" data-i18n="btn_launch">Launch</button>
+              </div>
+              <div id="missionsList" class="muted">Loading missions...</div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:18px;">
+            <div class="panel-head">
+              <h2 data-i18n="hooks_test_title">Live Hook Verifier (PreToolUse / PostToolUse / Stop)</h2>
+              <div style="display:flex;gap:6px;">
+                <button onclick="testHookSql()" data-i18n="btn_test_sql">Test SQL Drop Block</button>
+                <button onclick="testHookRedact()" data-i18n="btn_test_redact">Test Secret Redact</button>
+                <button onclick="testHookStop()" data-i18n="btn_test_stop">Test Stop Gate</button>
+              </div>
+            </div>
+            <pre id="hookTestOut" class="mono muted" style="margin:0;white-space:pre-wrap;">Click any deterministic hook test above.</pre>
+          </div>
+        </section>
+
+        <!-- VIEW 3: OBSERVABILITY & VECTOR -->
+        <section id="view-observability" class="view">
+          <div class="portal-grid" id="portalGrid"></div>
+
+          <div class="grid-even">
+            <div class="panel">
+              <div class="panel-head">
+                <h2>AI Telemetry, Time-Series &amp; OTLP Spans</h2>
+                <span class="pill ok" id="obsMeta">0 OTLP spans</span>
+              </div>
+              <div id="obsSummary" class="muted" style="margin-bottom:10px;">Waiting for telemetry...</div>
+              <svg id="aiSparkline" viewBox="0 0 420 96" style="width:100%;height:96px;background:var(--canvas);border:1px solid var(--hairline);border-radius:8px;">
+                <text x="14" y="52" fill="#8C95A2" font-size="11" font-family="JetBrains Mono, monospace">Run a chat turn to plot live tok/s and latency...</text>
+              </svg>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="vec_title">Qdrant 1024-dim Vector Mirror (bge-m3)</h2>
+                <button class="primary" onclick="syncQdrantVectors()" data-i18n="btn_sync_vec">Sync Brain &rarr; Qdrant</button>
+              </div>
+              <div id="vectorSyncOut" class="muted" style="margin-bottom:10px;">Collection: <span class="mono">nero_memory_v6</span> (Cosine 1024-dim)</div>
+              <div class="form-inline">
+                <input id="vecSearchInput" placeholder="Semantic vector search (e.g. Rust E0382 Tokio)..." onkeydown="if(event.key==='Enter') searchQdrant()" />
+                <button onclick="searchQdrant()" data-i18n="btn_search">Search</button>
+              </div>
+              <div id="vecSearchOut" class="muted"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 4: SENTINEL DBA FLEET -->
+        <section id="view-sentinel" class="view">
+          <div class="grid-even">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="fleet_title">Sentinel High-Density Fleet (A–Z)</h2>
+                <span class="pill ok" id="fleetCount">0</span>
+              </div>
+              <div class="form-inline">
+                <input id="fleetSearch" placeholder="Filter by DB name or host..." oninput="loadFleet()" />
+                <button class="primary" onclick="runFleetAudit()" data-i18n="btn_audit">5-Pillar Audit</button>
+              </div>
+              <div class="alpha-bar" id="alphaBar"></div>
+              <div id="fleetList" class="muted">Loading fleet...</div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:18px;">
+              <div class="panel">
+                <div class="panel-head">
+                  <h2 data-i18n="sqlguard_title">Lexical / AST Read-Only SQL Guard</h2>
+                  <button class="primary" onclick="testSqlGuard()" data-i18n="btn_verify_sql">Verify SQL</button>
+                </div>
+                <textarea id="sqlGuardInput" rows="3" style="width:100%;font-family:var(--font-mono);font-size:0.8rem;">SELECT queryid, calls FROM pg_stat_statements LIMIT 5</textarea>
+                <div id="sqlGuardOut" class="muted mono" style="margin-top:8px;">Ready.</div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h2 data-i18n="pve_title">Proxmox VE API v2 Status</h2>
+                  <span class="pill" id="pveBadge">...</span>
+                </div>
+                <div id="pveOut" class="muted">Probing...</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: GOVERNANCE & AUDIT -->
+        <section id="view-governance" class="view">
+          <div class="grid-even">
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="grants_title">Persistent Grants (Valkey 9 HEXPIRE)</h2>
+                <span class="pill ok" id="auditBadge">Audit OK</span>
+              </div>
+              <div id="grantsList" class="muted">Loading grants...</div>
+              <div id="mcpPinsList" class="muted mono" style="margin-top:12px;font-size:0.76rem;"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="mem_title">10D Memory Search (HippoRAG 2 PPR)</h2>
+                <span class="pill" id="memCount">0</span>
+              </div>
+              <div class="form-inline">
+                <input id="memQueryInput" placeholder="Search memory (e.g. E0382)..." onkeydown="if(event.key==='Enter') searchMemory()" />
+                <button class="primary" onclick="searchMemory()" data-i18n="btn_search">Search</button>
+              </div>
+              <div id="memSearchOut" class="muted"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
 
-  <div class="status-bar" id="portalBar" style="margin-top: -10px;">
-    <span class="pill">Portals loading...</span>
-  </div>
-
-  <div class="grid">
-    <section class="card">
-      <h2>AI Telemetry, Time-Series &amp; Vector Portal <span id="obsMeta" class="pill ok">0 spans</span></h2>
-      <div id="obsSummary" class="muted" style="margin-bottom: 8px;">Waiting for live AI telemetry samples...</div>
-      <svg id="aiSparkline" viewBox="0 0 360 72" style="width:100%;height:72px;background:#0b1220;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;">
-        <text x="12" y="40" fill="#94a3b8" font-size="11">Send a chat or /goal step to plot live tok/s &amp; latency...</text>
-      </svg>
-      <div class="form-inline" style="margin-bottom:0;">
-        <button class="primary" onclick="syncQdrantVectors()">Sync Brain &rarr; Qdrant 2D Vector Space</button>
-        <a href="http://127.0.0.1:3000/d/nero-ai-v6-obs/nero-ai-v6-observability" target="_blank" style="text-decoration:none;"><button type="button">Open Grafana</button></a>
-        <a href="http://127.0.0.1:6333/dashboard" target="_blank" style="text-decoration:none;"><button type="button">Qdrant 2D Graph</button></a>
-        <a href="http://127.0.0.1:6006" target="_blank" style="text-decoration:none;"><button type="button">Phoenix Traces</button></a>
-      </div>
-      <div id="vectorSyncOut" class="muted" style="margin-top:6px;"></div>
-    </section>
-
-    <section class="card">
-      <h2>Live AI Chat (RTX 5070 Ti + Memory RAG) <span id="chatMeta" class="pill ok">ready</span></h2>
-      <div class="form-inline">
-        <select id="chatProfile" style="width: 135px;">
-          <option value="auto">Auto Reflex</option>
-          <option value="general">Core (Qwen4 35B STQ)</option>
-          <option value="coder">Engineer (Muse 30B)</option>
-          <option value="reflex">Reflex (Qwen3 4B)</option>
-        </select>
-        <input id="chatInput" placeholder="Ask NERO AI (grounded in 10D Memory + RTX 5070 Ti)..." onkeydown="if(event.key==='Enter') sendChat()" />
-        <button class="primary" onclick="sendChat()">Send</button>
-      </div>
-      <div id="chatOutput" class="muted" style="white-space: pre-wrap; max-height: 220px; overflow-y: auto;">Ready for local RTX 5070 Ti inference.</div>
-    </section>
-
-    <section class="card">
-      <h2>GPU Lease Manager (RTX 5070 Ti) <span id="gpuState" class="pill ok">idle</span></h2>
-      <div id="gpuPanel" class="muted">Loading GPU telemetry...</div>
-      <div class="bar"><div id="vramBar" style="width: 0%"></div></div>
-      <div id="gpuDetails" class="muted"></div>
-    </section>
-
-    <section class="card">
-      <h2>Non-Stop /goal Harness &amp; Lifecycle Hooks <span id="hooksCount" class="pill ok">0 hooks</span></h2>
-      <div class="form-inline">
-        <input id="goalObjInput" placeholder="Start autonomous /goal (never stops until criteria pass)..." />
-        <button class="primary" onclick="startGoalRun()">Start /goal</button>
-      </div>
-      <div id="goalRunsList" class="muted">Lifecycle hooks active: PreToolUse SQL Guard, PostToolUse Redactor, Stop Goal Gate.</div>
-    </section>
-
-    <section class="card">
-      <h2>Missions &amp; Durable Control <span id="missionCount" class="pill">0</span></h2>
-      <div class="form-inline">
-        <input id="missionInput" placeholder="Launch mission (e.g. Fix Tokio E0382 & run clippy)..." />
-        <button class="primary" onclick="launchMission()">Launch</button>
-      </div>
-      <div id="missionsList"></div>
-    </section>
-
-    <section class="card">
-      <h2>Sentinel High-Density Fleet (A–Z) <span id="fleetCount" class="pill ok">0</span></h2>
-      <div class="form-inline">
-        <input id="fleetSearch" placeholder="Filter by DB name or host..." oninput="loadFleet()" />
-        <button class="primary" onclick="runFleetAudit()">5-Pillar Audit</button>
-      </div>
-      <div class="alpha-bar" id="alphaBar"></div>
-      <div id="fleetList" class="muted">Loading fleet...</div>
-    </section>
-
-    <section class="card">
-      <h2>SQL Safety Guard &amp; Watcher Forensics <span id="sqlBadge" class="pill ok">AST Guard</span></h2>
-      <div class="form-inline">
-        <input id="sqlInput" value="SELECT queryid, calls FROM pg_stat_statements LIMIT 10" />
-        <button class="primary" onclick="testSqlGuard()">Verify SQL</button>
-      </div>
-      <div id="sqlVerdict" class="muted">Strict lexical/AST read-only SQL check active.</div>
-    </section>
-
-    <section class="card">
-      <h2>Persistent Goals <span id="goalCount" class="pill">0</span></h2>
-      <div id="goalsList"></div>
-    </section>
-
-    <section class="card">
-      <h2>Model Router &amp; Circuits <span id="modelCount" class="pill">0</span></h2>
-      <div id="modelsList"></div>
-    </section>
-
-    <section class="card">
-      <h2>Grants, MCP Pins &amp; Governance <span id="auditBadge" class="pill ok">Audit OK</span></h2>
-      <div id="grantsList"></div>
-      <div id="mcpPinsList" class="muted" style="margin-top:8px;"></div>
-    </section>
-
-    <section class="card">
-      <h2>10D Memory &amp; HippoRAG 2 PPR <span id="memCount" class="pill">0</span></h2>
-      <div class="form-inline">
-        <input id="memQuery" placeholder="Search memory or rustc E0382..." />
-        <select id="memMode" style="width: 120px;">
-          <option value="search">Hybrid RRF</option>
-          <option value="ppr-search">Multi-Hop PPR</option>
-        </select>
-        <button class="primary" onclick="searchMemory()">Search</button>
-      </div>
-      <div id="memResults" class="muted">Enter a query to run Hybrid RRF or HippoRAG 2 PPR search.</div>
-    </section>
-  </div>
-
-  <!-- Cmd+K Operator Command Palette (inspired by DB-AI) -->
+  <!-- Cmd+K Command Palette -->
   <div id="paletteBackdrop" class="palette-backdrop" onclick="if(event.target===this) closePalette()">
     <div class="palette">
-      <input id="paletteQuery" placeholder="Type command (refresh, audit, kill-switch, memory, fleet)..." oninput="renderPalette()" />
+      <input id="paletteQuery" placeholder="Type a command (e.g. sync, audit, chat, site, EN, IT)..." oninput="renderPalette()" />
       <div id="paletteItems"></div>
     </div>
   </div>
 
   <script>
+    const I18N = {
+      en: {
+        nav_console: 'Console & Chat', nav_harness: '/goal & Hooks', nav_obs: 'Observability & Vector',
+        nav_sentinel: 'Sentinel DBA Fleet', nav_gov: 'Governance & Audit', rail_status: 'Live Runtime',
+        btn_site: 'Site / Wiki', top_sub: '12-Crate Rust OS · PG19 + Valkey 9 + OPA v1 · Basalt Blackwell STQ + Ollama Failover',
+        btn_refresh: 'Refresh', kpi_speed: 'Last Decode Speed', kpi_gpu: 'RTX 5070 Ti Lease',
+        kpi_mem: '10D Memory + Vectors', kpi_audit: 'Audit Chain & Hooks',
+        chat_title: 'Local RTX 5070 Ti Chat (HippoRAG 2 Grounded)',
+        chat_empty: 'Ask NERO AI in English or Italian. Grounded in 10D memory and routed to Basalt STQ (Muse 30B / Qwen4 35B) with automatic Ollama failover.',
+        btn_send: 'Send', routes_title: 'Model Router Profiles', gpu_title: 'GPU Budget & Sensor',
+        btn_start_goal: 'Start /goal', missions_title: 'Durable Missions', btn_launch: 'Launch',
+        hooks_test_title: 'Live Hook Verifier (PreToolUse / PostToolUse / Stop)',
+        btn_test_sql: 'Test SQL Drop Block', btn_test_redact: 'Test Secret Redact', btn_test_stop: 'Test Stop Gate',
+        vec_title: 'Qdrant 1024-dim Vector Mirror (bge-m3)', btn_sync_vec: 'Sync Brain → Qdrant',
+        btn_search: 'Search', fleet_title: 'Sentinel High-Density Fleet (A–Z)', btn_audit: '5-Pillar Audit',
+        sqlguard_title: 'Lexical / AST Read-Only SQL Guard', btn_verify_sql: 'Verify SQL',
+        pve_title: 'Proxmox VE API v2 Status', grants_title: 'Persistent Grants (Valkey 9 HEXPIRE)',
+        mem_title: '10D Memory Search (HippoRAG 2 PPR)'
+      },
+      it: {
+        nav_console: 'Console e Chat', nav_harness: '/goal e Hooks', nav_obs: 'Observability e Vettori',
+        nav_sentinel: 'Flotta Sentinel DBA', nav_gov: 'Governance e Audit', rail_status: 'Runtime Attivo',
+        btn_site: 'Sito / Wiki', top_sub: 'OS Rust 12 Crate · PG19 + Valkey 9 + OPA v1 · Basalt Blackwell STQ + Failover Ollama',
+        btn_refresh: 'Aggiorna', kpi_speed: 'Ultima Velocità Decode', kpi_gpu: 'Lease RTX 5070 Ti',
+        kpi_mem: 'Memoria 10D + Vettori', kpi_audit: 'Audit Chain e Hooks',
+        chat_title: 'Chat Locale RTX 5070 Ti (Memoria HippoRAG 2)',
+        chat_empty: 'Scrivi a NERO AI in italiano o inglese. Risposte ancorate alla memoria 10D su Basalt STQ (Muse 30B / Qwen4 35B) con failover Ollama.',
+        btn_send: 'Invia', routes_title: 'Profili Model Router', gpu_title: 'Budget GPU e Sensore',
+        btn_start_goal: 'Avvia /goal', missions_title: 'Missioni Durevoli', btn_launch: 'Lancia',
+        hooks_test_title: 'Verifica Live Hooks (PreToolUse / PostToolUse / Stop)',
+        btn_test_sql: 'Test Blocco SQL Drop', btn_test_redact: 'Test Redact Segreti', btn_test_stop: 'Test Stop Gate',
+        vec_title: 'Mirror Vettoriale Qdrant 1024-dim (bge-m3)', btn_sync_vec: 'Sincronizza → Qdrant',
+        btn_search: 'Cerca', fleet_title: 'Flotta Sentinel Alta Densità (A–Z)', btn_audit: 'Audit 5 Pilastri',
+        sqlguard_title: 'SQL Guard Lessicale / AST Read-Only', btn_verify_sql: 'Verifica SQL',
+        pve_title: 'Stato Proxmox VE API v2', grants_title: 'Grant Persistenti (Valkey 9 HEXPIRE)',
+        mem_title: 'Ricerca Memoria 10D (HippoRAG 2 PPR)'
+      }
+    };
+
+    let currentLang = localStorage.getItem('nero_lang') || 'en';
     let killSwitchEnabled = false;
     let activeLetter = '';
+    let chatTurns = 0;
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function switchView(name, btn) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      const target = document.getElementById('view-' + name);
+      if (target) target.classList.add('active');
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      else {
+        const match = document.querySelector(`.nav-btn[data-view="${name}"]`);
+        if (match) match.classList.add('active');
+      }
+    }
+
+    function setLang(lang) {
+      currentLang = lang;
+      localStorage.setItem('nero_lang', lang);
+      document.documentElement.lang = lang;
+      document.getElementById('langEn').classList.toggle('active', lang === 'en');
+      document.getElementById('langIt').classList.toggle('active', lang === 'it');
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const k = el.getAttribute('data-i18n');
+        if (I18N[lang][k]) el.textContent = I18N[lang][k];
+      });
+    }
+
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      localStorage.setItem('nero_console_theme', next);
+      document.getElementById('themeBtn').textContent = next === 'dark' ? 'Light' : 'Dark';
+    }
+
+    function adminHeaders(json = true) {
+      const h = json ? {'Content-Type': 'application/json'} : {};
+      const tok = document.getElementById('adminTokenInput').value.trim();
+      if (tok) h['X-Nero-Admin-Token'] = tok;
+      return h;
+    }
 
     const PALETTE_COMMANDS = [
-      { label: 'Refresh All Telemetry & Overview', run: () => refreshAll() },
-      { label: 'Run Sentinel 5-Pillar Fleet Compliance Audit', run: () => runFleetAudit() },
-      { label: 'Test SQL Read-Only AST Safety Guard', run: () => testSqlGuard() },
-      { label: 'Toggle Emergency Kill Switch', run: () => toggleKillSwitch() },
-      { label: 'Search Rust E0382 via HippoRAG 2 PPR', run: () => { document.getElementById('memQuery').value = 'E0382'; document.getElementById('memMode').value = 'ppr-search'; searchMemory(); } },
+      { label: 'View: Console & RTX 5070 Ti Chat', run: () => switchView('console') },
+      { label: 'View: Non-Stop /goal Harness & Hooks', run: () => switchView('harness') },
+      { label: 'View: Observability, Time-Series & Qdrant Vector', run: () => switchView('observability') },
+      { label: 'View: Sentinel DBA Fleet & SQL Guard', run: () => switchView('sentinel') },
+      { label: 'View: Governance, Valkey Grants & Audit', run: () => switchView('governance') },
+      { label: 'Action: Sync Memory → Qdrant 2D Vector Space', run: () => { switchView('observability'); syncQdrantVectors(); } },
+      { label: 'Action: Run 5-Pillar Fleet Compliance Audit', run: () => { switchView('sentinel'); runFleetAudit(); } },
+      { label: 'Language: Switch to English (EN)', run: () => setLang('en') },
+      { label: 'Lingua: Passa a Italiano (IT)', run: () => setLang('it') },
+      { label: 'Theme: Toggle Dark / Mineral Paper', run: () => toggleTheme() },
+      { label: 'Open: Bilingual Public Site & Wiki (/site)', run: () => window.open('/site', '_blank') }
     ];
 
     function openPalette() {
@@ -219,274 +643,91 @@
     function renderPalette() {
       const q = document.getElementById('paletteQuery').value.toLowerCase();
       const filtered = PALETTE_COMMANDS.filter(c => c.label.toLowerCase().includes(q));
-      document.getElementById('paletteItems').innerHTML = filtered.map((c, idx) =>
-        `<button class="palette-item" onclick="execPalette(${idx})">${c.label}</button>`
+      window._pal = filtered;
+      document.getElementById('paletteItems').innerHTML = filtered.map((c, i) =>
+        `<button class="palette-item" onclick="execPalette(${i})">${esc(c.label)}</button>`
       ).join('') || '<div class="muted">No matching commands.</div>';
-      window._filteredPalette = filtered;
     }
-    function execPalette(idx) {
-      closePalette();
-      if (window._filteredPalette && window._filteredPalette[idx]) window._filteredPalette[idx].run();
-    }
-    window.addEventListener('keydown', (e) => {
+    function execPalette(i) { closePalette(); if (window._pal && window._pal[i]) window._pal[i].run(); }
+    window.addEventListener('keydown', e => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
       if (e.key === 'Escape') closePalette();
     });
 
-    function adminHeaders(json = true) {
-      const h = json ? {'Content-Type': 'application/json'} : {};
-      const tok = document.getElementById('adminTokenInput').value.trim();
-      if (tok) h['X-Nero-Admin-Token'] = tok;
-      return h;
+    function setDot(id, lblId, ok, textOk, textOff) {
+      const d = document.getElementById(id);
+      const l = document.getElementById(lblId);
+      d.className = 'dot ' + (ok ? 'ok' : 'warn');
+      l.textContent = ok ? textOk : textOff;
     }
 
     async function refreshAll() {
-      const res = await fetch('/api/v1/overview');
-      const data = await res.json();
-
-      killSwitchEnabled = data.governance.kill_switch;
-      document.getElementById('autonomySelect').value = data.governance.autonomy_ceiling;
-      const killBtn = document.getElementById('killBtn');
-      killBtn.textContent = killSwitchEnabled ? 'KILL SWITCH: ACTIVE (RESET)' : 'KILL SWITCH: OFF';
-      killBtn.className = killSwitchEnabled ? 'ok' : 'danger';
-
-      const auditBadge = document.getElementById('auditBadge');
-      auditBadge.textContent = data.governance.audit_valid ? `Audit OK (${data.governance.audit_events})` : 'AUDIT BROKEN';
-      auditBadge.className = data.governance.audit_valid ? 'pill ok' : 'pill danger';
-
-      const sent = data.sentinel || { fleet_targets: 0, signed_runbooks: 0, forensic_incidents: 0 };
-      const har = data.harness || { hooks_registered: 0, goal_runs: 0 };
-      document.getElementById('hooksCount').textContent = `${har.hooks_registered} hooks · ${har.goal_runs} runs`;
-      document.getElementById('statusBar').innerHTML = [
-        `<span class="pill rust">Runtime: Rust v${data.version} (12 Crates)</span>`,
-        `<span class="pill ${data.governance.postgres_connected ? 'ok' : 'warn'}">PG18: ${data.governance.postgres_connected ? 'LIVE' : 'LOCAL'}</span>`,
-        `<span class="pill ${data.governance.valkey_connected ? 'ok' : 'warn'}">Valkey 9: ${data.governance.valkey_connected ? 'LIVE' : 'LOCAL'}</span>`,
-        `<span class="pill ${data.governance.opa_connected ? 'ok' : 'warn'}">OPA v1: ${data.governance.opa_connected ? 'LIVE' : 'LOCAL'}</span>`,
-        `<span class="pill ok">Hooks: ${har.hooks_registered}</span>`,
-        `<span class="pill ok">Signed Runbooks: ${sent.signed_runbooks}</span>`,
-        `<span class="pill ${sent.forensic_incidents > 0 ? 'danger' : 'ok'}">Watcher Incidents: ${sent.forensic_incidents}</span>`,
-      ].join('');
-
-      const gpu = data.gpu;
-      const pct = Math.min(100, Math.round((gpu.vram_used_mb / Math.max(1, gpu.total_vram_mb)) * 100));
-      document.getElementById('gpuState').textContent = gpu.state;
-      document.getElementById('gpuPanel').textContent = `${gpu.device_name} · ${gpu.vram_used_mb} / ${gpu.total_vram_mb} MiB (${pct}%)`;
-      document.getElementById('vramBar').style.width = `${pct}%`;
-      document.getElementById('gpuDetails').textContent = `Model: ${gpu.active_model_id || 'idle'} · Swaps: ${gpu.swap_count} · Prefix Hits: ${gpu.prefix_cache_hits}`;
-
-      document.getElementById('missionCount').textContent = data.counts.missions;
-      document.getElementById('missionsList').innerHTML = data.missions.length
-        ? data.missions.map(m => `
-            <div class="row">
-              <div><strong>${m.title}</strong><div class="muted">${m.assigned_agent} · P${m.priority} · ${m.status}</div></div>
-              <div>
-                <button onclick="missionAct('${m.id}','pause')">Pause</button>
-                <button onclick="missionAct('${m.id}','resume')">Resume</button>
-                <button class="danger" onclick="missionAct('${m.id}','cancel')">Cancel</button>
-              </div>
-            </div>`).join('')
-        : '<div class="muted">No active missions yet.</div>';
-
-      document.getElementById('goalCount').textContent = data.counts.goals;
-      document.getElementById('goalsList').innerHTML = data.goals.map(g => `
-        <div class="row">
-          <div><strong>${g.title}</strong><div class="muted">${g.horizon} · ${g.status} · ${g.initiative_policy}</div></div>
-          <span class="pill">P${g.priority}</span>
-        </div>`).join('');
-
-      document.getElementById('modelCount').textContent = data.models.length;
-      document.getElementById('modelsList').innerHTML = data.models.map(m => `
-        <div class="row">
-          <div><strong>${m.id}</strong><div class="muted">${m.primary_model_id} (${m.engine})</div></div>
-          <span class="pill">${m.alignment_variant}</span>
-        </div>`).join('');
-
-      document.getElementById('grantsList').innerHTML = data.grants.length
-        ? data.grants.map(g => `
-            <div class="row">
-              <div><strong>${g.id}</strong><div class="muted">max ${g.max_risk_class} · ${g.environments.join(', ')}</div></div>
-              <button class="danger" onclick="revokeGrant('${g.id}')">Revoke</button>
-            </div>`).join('')
-        : '<div class="muted">No persistent grants active.</div>';
-
-      const pins = data.mcp_pins || [];
-      document.getElementById('mcpPinsList').textContent = pins.length
-        ? `Pinned MCP tools (${pins.length}): ${pins.map(p => `${p.server_id}/${p.tool_name}`).join(', ')}`
-        : 'Pinned MCP tools: 0';
-
-      document.getElementById('memCount').textContent = data.counts.memories;
-      await loadFleet();
-      await refreshObservability();
-    }
-
-    async function loadFleet() {
-      const q = document.getElementById('fleetSearch').value.trim();
-      const params = new URLSearchParams();
-      if (q) params.set('q', q);
-      if (activeLetter) params.set('letter', activeLetter);
-      const res = await fetch(`/api/v1/sentinel/fleet?${params.toString()}`);
-      const f = await res.json();
-      document.getElementById('fleetCount').textContent = `${f.matched_count}/${f.total_fleet}`;
-      const letters = Object.keys(f.alphabet_counts || {});
-      document.getElementById('alphaBar').innerHTML =
-        `<button class="chip ${activeLetter === '' ? 'primary' : ''}" onclick="setLetter('')">ALL</button>` +
-        letters.map(l => `<button class="chip ${activeLetter === l ? 'primary' : ''}" onclick="setLetter('${l}')">${l} (${f.alphabet_counts[l]})</button>`).join('');
-      document.getElementById('fleetList').innerHTML = f.items.map(db => `
-        <div class="row">
-          <div><strong>${db.name}</strong><div class="muted">${db.engine} ${db.version} · ${db.host}:${db.port} · ${db.environment}</div></div>
-          <span class="pill ${db.online ? 'ok' : 'danger'}">${db.online ? 'UP' : 'DOWN'}</span>
-        </div>`).join('') || '<div class="muted">No fleet targets matched.</div>';
-    }
-    function setLetter(l) { activeLetter = l; loadFleet(); }
-
-    async function runFleetAudit() {
-      const res = await fetch('/api/v1/sentinel/fleet/audit', { method: 'POST' });
-      const reports = await res.json();
-      document.getElementById('fleetList').innerHTML = reports.map(r => `
-        <div class="row">
-          <div><strong>${r.database}</strong><div class="muted">Cap:${r.capacity.status} · Rep:${r.replication.status} · BP:${r.best_practices.status}</div></div>
-          <span class="pill ${r.overall === 'pass' ? 'ok' : (r.overall === 'warning' ? 'warn' : 'danger')}">${r.overall.toUpperCase()}</span>
-        </div>`).join('');
-    }
-
-    async function testSqlGuard() {
-      const sql = document.getElementById('sqlInput').value;
-      const res = await fetch('/api/v1/sentinel/sql-guard', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ sql, mode: 'strict_read_only' })
-      });
-      const v = await res.json();
-      const badge = document.getElementById('sqlBadge');
-      badge.textContent = v.allowed ? 'ALLOWED' : 'BLOCKED';
-      badge.className = v.allowed ? 'pill ok' : 'pill danger';
-      document.getElementById('sqlVerdict').textContent = `${v.statement_kind}: ${v.reason}`;
-    }
-
-    async function launchMission() {
-      const inp = document.getElementById('missionInput');
-      if (!inp.value.trim()) return;
-      await fetch('/api/v1/missions', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ title: inp.value.slice(0, 60), objective: inp.value })
-      });
-      inp.value = '';
-      await refreshAll();
-    }
-
-    async function missionAct(id, action) {
-      await fetch(`/api/v1/missions/${id}/${action}`, { method: 'POST' });
-      await refreshAll();
-    }
-
-    async function setAutonomy(ceiling) {
-      await fetch('/api/v1/governance/autonomy', {
-        method: 'PUT',
-        headers: adminHeaders(),
-        body: JSON.stringify({ ceiling })
-      });
-      await refreshAll();
-    }
-
-    async function toggleKillSwitch() {
-      await fetch('/api/v1/governance/kill-switch', {
-        method: 'POST',
-        headers: adminHeaders(),
-        body: JSON.stringify({ enabled: !killSwitchEnabled, reason: 'mission_control_ui' })
-      });
-      await refreshAll();
-    }
-
-    async function revokeGrant(id) {
-      await fetch(`/api/v1/governance/grants/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        headers: adminHeaders(false)
-      });
-      await refreshAll();
-    }
-
-    async function searchMemory() {
-      const q = document.getElementById('memQuery').value.trim();
-      if (!q) return;
-      const mode = document.getElementById('memMode').value;
-      const res = await fetch(`/api/v1/memory/${mode}`, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ query: q })
-      });
-      const hits = await res.json();
-      document.getElementById('memResults').innerHTML = hits.length
-        ? hits.map(h => `<div class="row"><div><strong>${h.item.subject}</strong><div class="muted">${h.citation}</div><div>${h.item.content}</div></div></div>`).join('')
-        : '<div class="muted">No matching memories found.</div>';
-    }
-
-    async function startGoalRun() {
-      const inp = document.getElementById('goalObjInput');
-      const obj = inp.value.trim();
-      if (!obj) return;
-      const res = await fetch('/api/v1/harness/goals', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({
-          objective: obj,
-          profile: 'auto',
-          max_iterations: 6,
-          acceptance_criteria: ['verified_implementation', 'tests_passing']
-        })
-      });
-      const run = await res.json();
-      inp.value = '';
-      document.getElementById('goalRunsList').innerHTML =
-        `<div class="row"><div><strong>${run.objective}</strong><div class="muted">${run.profile} · ${run.status} · iter ${run.current_iteration}/${run.max_iterations}</div></div><button class="primary" onclick="stepGoalRun('${run.id}')">Step</button></div>`;
-      await refreshAll();
-    }
-
-    async function stepGoalRun(id) {
-      const res = await fetch(`/api/v1/harness/goals/${id}/step`, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ satisfied_criterion_ids: [] })
-      });
-      const run = await res.json();
-      const last = run.checkpoints[run.checkpoints.length - 1];
-      document.getElementById('goalRunsList').innerHTML =
-        `<div class="row"><div><strong>${run.objective}</strong><div class="muted">iter ${run.current_iteration}/${run.max_iterations} · StopHook: ${last ? last.stop_hook_verdict : 'n/a'} · ${last ? last.summary : ''}</div></div><button class="primary" onclick="stepGoalRun('${run.id}')">Step</button></div>`;
-    }
-
-    async function sendChat() {
-      const inp = document.getElementById('chatInput');
-      const msg = inp.value.trim();
-      if (!msg) return;
-      const profile = document.getElementById('chatProfile').value;
-      const out = document.getElementById('chatOutput');
-      const meta = document.getElementById('chatMeta');
-      meta.textContent = 'thinking...';
-      meta.className = 'pill warn';
-      out.textContent = 'Querying RTX 5070 Ti + HippoRAG 2 Memory...';
       try {
-        const res = await fetch('/api/v1/chat', {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ message: msg, profile })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          meta.textContent = 'error';
-          meta.className = 'pill danger';
-          out.textContent = data.error || 'Chat backend error';
-          return;
-        }
-        meta.textContent = `${data.profile} · ${data.latency_ms}ms`;
-        meta.className = 'pill ok';
-        const cites = (data.memory_citations || []).length ? `\n[Memory: ${data.memory_citations.join(', ')}]` : '';
-        out.textContent = `${data.reply}${cites}`;
-        inp.value = '';
-        await refreshAll();
+        const [ovRes, hwRes, pveRes] = await Promise.all([
+          fetch('/api/v1/overview'),
+          fetch('/api/v1/gpu/hardware'),
+          fetch('/api/v1/sentinel/proxmox/status')
+        ]);
+        const data = await ovRes.json();
+        const hw = await hwRes.json();
+        const pve = await pveRes.json();
+
+        document.getElementById('verTag').textContent = 'v' + data.version;
+        killSwitchEnabled = data.governance.kill_switch;
+        document.getElementById('autonomySelect').value = data.governance.autonomy_ceiling;
+        const kb = document.getElementById('killBtn');
+        kb.textContent = killSwitchEnabled ? 'KILL SWITCH: ACTIVE' : 'KILL SWITCH: OFF';
+        kb.className = killSwitchEnabled ? 'ok-btn' : 'danger';
+
+        setDot('dotPg', 'lblPg', data.governance.postgres_connected, 'LIVE', 'LOCAL');
+        setDot('dotVk', 'lblVk', data.governance.valkey_connected, 'LIVE', 'LOCAL');
+        setDot('dotOpa', 'lblOpa', data.governance.opa_connected, 'LIVE', 'LOCAL');
+
+        const har = data.harness || { hooks_registered: 0, goal_runs: 0 };
+        document.getElementById('navHooksCount').textContent = har.hooks_registered;
+        document.getElementById('hooksBadge').textContent = `${har.hooks_registered} hooks · ${har.goal_runs} runs`;
+        document.getElementById('navGrantsCount').textContent = data.grants.length;
+        document.getElementById('memCount').textContent = data.counts.memories;
+        document.getElementById('kpiMem').textContent = data.counts.memories;
+        document.getElementById('kpiAudit').textContent = data.governance.audit_valid ? `OK (${data.governance.audit_events})` : 'BROKEN';
+        document.getElementById('auditBadge').textContent = data.governance.audit_valid ? `Audit OK (${data.governance.audit_events})` : 'AUDIT BROKEN';
+
+        // GPU
+        const g = data.gpu;
+        const pct = Math.min(100, Math.round((g.vram_used_mb / g.safe_budget_mb) * 100));
+        document.getElementById('vramBar').style.width = pct + '%';
+        document.getElementById('gpuState').textContent = g.active_model || 'idle';
+        document.getElementById('kpiGpu').textContent = g.active_model || 'Idle';
+        document.getElementById('kpiGpuSub').textContent = `${g.vram_used_mb}/${g.safe_budget_mb} MiB · ${hw.driver_version}`;
+        document.getElementById('gpuPanel').textContent = `${g.device_name} — ${g.vram_used_mb} / ${g.safe_budget_mb} MiB leased`;
+        document.getElementById('gpuDetails').textContent = `sensor: ${hw.nvidia_smi_available ? 'nvidia-smi' : hw.driver_version} · ${hw.temperature_c}°C · ${hw.power_watts}W · waiters: ${g.waiters}`;
+
+        // Models
+        document.getElementById('modelCount').textContent = data.models.length;
+        document.getElementById('modelsList').innerHTML = data.models.map(m =>
+          `<div class="row"><div><strong>${esc(m.id)}</strong><div class="muted mono">${esc(m.primary_model_id)} (${esc(m.engine)})</div></div><span class="pill">${esc(m.alignment_variant)}</span></div>`
+        ).join('');
+
+        // Missions
+        document.getElementById('missionCount').textContent = data.missions.length;
+        document.getElementById('missionsList').innerHTML = data.missions.length
+          ? data.missions.map(m => `<div class="row"><div><strong>${esc(m.title)}</strong><div class="muted">${esc(m.assigned_agent)} · P${m.priority} · ${esc(m.status)}</div></div></div>`).join('')
+          : '<div class="muted">No missions queued.</div>';
+
+        // Grants & MCP pins
+        document.getElementById('grantsList').innerHTML = data.grants.length
+          ? data.grants.map(gr => `<div class="row"><div><strong>${esc(gr.id)}</strong><div class="muted">max ${esc(gr.max_risk_class)} · ${esc(gr.environments.join(', '))}</div></div><button class="danger" onclick="revokeGrant('${esc(gr.id)}')">Revoke</button></div>`).join('')
+          : '<div class="muted">No active grants.</div>';
+        const pins = data.mcp_pins || [];
+        document.getElementById('mcpPinsList').textContent = `MCP SHA-256 Pinned Tools: ${pins.length}`;
+
+        // Proxmox
+        document.getElementById('pveBadge').textContent = pve.reachable ? 'ONLINE' : (pve.configured ? 'OFFLINE' : 'UNCONFIGURED');
+        document.getElementById('pveOut').textContent = pve.note || `${pve.nodes.length} nodes · ${pve.guests.length} guests`;
+
+        await Promise.all([loadFleet(), refreshObservability(), loadGoals()]);
       } catch (e) {
-        meta.textContent = 'offline';
-        meta.className = 'pill danger';
-        out.textContent = String(e);
+        console.error(e);
       }
     }
 
@@ -498,40 +739,240 @@
         ]);
         const portals = await pRes.json();
         const ts = await tRes.json();
-        document.getElementById('portalBar').innerHTML = portals.map(p =>
-          `<a href="${p.public_url}" target="_blank" style="text-decoration:none;"><span class="pill ${p.reachable ? 'ok' : (p.configured ? 'warn' : '')}">${p.reachable ? '●' : '○'} ${p.name}</span></a>`
+
+        const basalt = portals.find(p => p.id === 'basalt');
+        setDot('dotBas', 'lblBas', basalt && basalt.reachable, 'LIVE', 'OFF');
+
+        document.getElementById('portalGrid').innerHTML = portals.map(p =>
+          `<a class="portal-card" href="${esc(p.public_url)}" target="_blank">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+              <strong style="font-family:var(--font-display);font-size:0.92rem;">${esc(p.name)}</strong>
+              <span class="pill ${p.reachable ? 'ok' : 'warn'}">${p.reachable ? 'LIVE' : 'OFF'}</span>
+            </div>
+            <div class="muted">${esc(p.role)}</div>
+          </a>`
         ).join('');
+
         const s = ts.summary || {};
+        document.getElementById('kpiTps').textContent = `${s.last_tps || 0} tok/s`;
+        document.getElementById('kpiLatency').textContent = `Latency: ${s.last_latency_ms || 0} ms · Turns: ${s.total_ai_requests || 0}`;
+        document.getElementById('kpiVecSub').textContent = `Qdrant: ${s.vector_points_synced || 0} synced`;
+        document.getElementById('kpiHooksSub').textContent = `${s.hooks_blocked || 0} blocked / ${s.hooks_fired || 0} fired`;
+        document.getElementById('navSpansCount').textContent = s.otlp_spans_exported || 0;
+        document.getElementById('navChatCount').textContent = s.total_ai_requests || chatTurns;
         document.getElementById('obsMeta').textContent = `${s.otlp_spans_exported || 0} OTLP spans · ${s.vector_points_synced || 0} vecs`;
         document.getElementById('obsSummary').textContent =
-          `AI turns: ${s.total_ai_requests || 0} · Tokens: ${s.total_tokens || 0} · Last speed: ${s.last_tps || 0} tok/s · Last latency: ${s.last_latency_ms || 0} ms · Hooks blocked: ${s.hooks_blocked || 0}/${s.hooks_fired || 0}`;
+          `AI turns: ${s.total_ai_requests || 0} · Tokens: ${s.total_tokens || 0} · Last speed: ${s.last_tps || 0} tok/s · Latency: ${s.last_latency_ms || 0} ms`;
+
         const pts = ts.points || [];
         if (pts.length > 0) {
           const maxTps = Math.max(10, ...pts.map(x => x.tokens_per_sec || 0));
           const maxLat = Math.max(500, ...pts.map(x => x.latency_ms || 0));
-          const stepX = pts.length > 1 ? 336 / (pts.length - 1) : 0;
-          const tpsLine = pts.map((p, i) => `${(12 + i * stepX).toFixed(1)},${(62 - ((p.tokens_per_sec || 0) / maxTps) * 48).toFixed(1)}`).join(' ');
-          const latLine = pts.map((p, i) => `${(12 + i * stepX).toFixed(1)},${(62 - ((p.latency_ms || 0) / maxLat) * 48).toFixed(1)}`).join(' ');
+          const stepX = pts.length > 1 ? 392 / (pts.length - 1) : 0;
+          const tpsPts = pts.map((p, i) => `${(14 + i * stepX).toFixed(1)},${(84 - ((p.tokens_per_sec || 0) / maxTps) * 60).toFixed(1)}`).join(' ');
+          const latPts = pts.map((p, i) => `${(14 + i * stepX).toFixed(1)},${(84 - ((p.latency_ms || 0) / maxLat) * 60).toFixed(1)}`).join(' ');
           document.getElementById('aiSparkline').innerHTML =
-            `<polyline fill="none" stroke="#10b981" stroke-width="2" points="${tpsLine}" />` +
-            `<polyline fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 2" points="${latLine}" />` +
-            `<text x="12" y="13" fill="#10b981" font-size="10">tok/s (max ${maxTps.toFixed(0)})</text>` +
-            `<text x="190" y="13" fill="#38bdf8" font-size="10">latency ms (max ${maxLat})</text>`;
+            `<polyline fill="none" stroke="#D94E28" stroke-width="2" points="${tpsPts}" />` +
+            `<polyline fill="none" stroke="#29A871" stroke-width="1.5" stroke-dasharray="4 3" points="${latPts}" />` +
+            `<text x="14" y="16" fill="#D94E28" font-size="10" font-family="JetBrains Mono, monospace">tok/s (max ${maxTps.toFixed(0)})</text>` +
+            `<text x="200" y="16" fill="#29A871" font-size="10" font-family="JetBrains Mono, monospace">latency ms (max ${maxLat})</text>`;
         }
       } catch (_) {}
     }
 
-    async function syncQdrantVectors() {
-      const out = document.getElementById('vectorSyncOut');
-      out.textContent = 'Embedding NERO Memory (1024-dim) & syncing into Qdrant...';
-      const res = await fetch('/api/v1/observability/vector/sync', { method: 'POST' });
-      const data = await res.json();
-      out.textContent = data.error
-        ? `Sync error: ${data.error}`
-        : `Synced ${data.points_synced}/${data.total_memory_items} vectors into Qdrant [${data.collection}] via ${data.embedding_source}`;
+    async function sendChat() {
+      const inp = document.getElementById('chatInput');
+      const msg = inp.value.trim();
+      if (!msg) return;
+      const profile = document.getElementById('chatProfile').value;
+      const log = document.getElementById('chatLog');
+      const meta = document.getElementById('chatMeta');
+      if (chatTurns === 0) log.innerHTML = '';
+      chatTurns++;
+
+      log.innerHTML += `<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(profile)}</span></div><div class="msg-body">${esc(msg)}</div></div>`;
+      inp.value = '';
+      meta.textContent = 'running...';
+      meta.className = 'pill warn';
+      log.scrollTop = log.scrollHeight;
+
+      try {
+        const res = await fetch('/api/v1/chat', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ message: msg, profile })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          meta.textContent = 'error'; meta.className = 'pill danger';
+          log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>ERROR</span></div><div class="msg-body">${esc(data.error || 'Backend error')}</div></div>`;
+          return;
+        }
+        meta.textContent = `${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms`;
+        meta.className = 'pill ok';
+        const cites = (data.memory_citations || []).length ? `\n\n[Memory: ${data.memory_citations.join(', ')}]` : '';
+        log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>${esc(data.routed_agent)} (${esc(data.profile)})</span><span>${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms</span></div><div class="msg-body">${esc(data.reply + cites)}</div></div>`;
+        log.scrollTop = log.scrollHeight;
+        await refreshAll();
+      } catch (e) {
+        meta.textContent = 'offline'; meta.className = 'pill danger';
+      }
+    }
+
+    async function loadGoals() {
+      const res = await fetch('/api/v1/harness/goals');
+      const runs = await res.json();
+      const box = document.getElementById('goalRunsList');
+      if (!runs.length) { box.innerHTML = '<div class="muted">No active /goal runs yet.</div>'; return; }
+      box.innerHTML = runs.slice(0, 6).map(r => {
+        const last = r.checkpoints && r.checkpoints.length ? r.checkpoints[r.checkpoints.length - 1] : null;
+        return `<div class="row">
+          <div>
+            <strong>${esc(r.objective)}</strong>
+            <div class="muted mono">${esc(r.profile)} · ${esc(r.status)} · iter ${r.current_iteration}/${r.max_iterations}${last ? ' · StopHook: ' + esc(last.stop_hook_verdict) : ''}</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="primary" onclick="stepGoalRun('${esc(r.id)}')">Step</button>
+            <button class="danger" onclick="stopGoalRun('${esc(r.id)}')">Stop</button>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    async function startGoalRun() {
+      const inp = document.getElementById('goalObjInput');
+      const objective = inp.value.trim();
+      if (!objective) return;
+      await fetch('/api/v1/harness/goals', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ objective, profile: 'auto', max_iterations: 6, acceptance_criteria: ['verified_implementation', 'tests_passing'] })
+      });
+      inp.value = '';
       await refreshAll();
     }
 
+    async function stepGoalRun(id) {
+      await fetch(`/api/v1/harness/goals/${id}/step`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ satisfied_criterion_ids: [] })
+      });
+      await refreshAll();
+    }
+
+    async function stopGoalRun(id) {
+      await fetch(`/api/v1/harness/goals/${id}/stop`, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
+      await refreshAll();
+    }
+
+    async function launchMission() {
+      const inp = document.getElementById('missionInput');
+      if (!inp.value.trim()) return;
+      await fetch('/api/v1/missions', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ title: inp.value.trim(), objective: inp.value.trim(), priority: 2 })
+      });
+      inp.value = '';
+      await refreshAll();
+    }
+
+    async function fireHookDemo(payload) {
+      const res = await fetch('/api/v1/harness/hooks/fire', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+      });
+      document.getElementById('hookTestOut').textContent = JSON.stringify(await res.json(), null, 2);
+      await refreshObservability();
+    }
+    function testHookSql() { fireHookDemo({ run_id: 'ui', agent: 'nero-dba', event: 'pre_tool_use', tool_name: 'postgres.sql_query', payload: { sql: 'SELECT 1; DROP TABLE users;' }, unmet_criteria: [] }); }
+    function testHookRedact() { fireHookDemo({ run_id: 'ui', agent: 'nero-engineer', event: 'post_tool_use', tool_name: 'shell.exec', payload: { stdout: 'Leaked ghp_1234567890abcdef1234567890 token' }, unmet_criteria: [] }); }
+    function testHookStop() { fireHookDemo({ run_id: 'ui', agent: 'nero-engineer', event: 'stop', tool_name: null, payload: {}, unmet_criteria: ['cargo clippy green', 'all tests pass'] }); }
+
+    async function syncQdrantVectors() {
+      const out = document.getElementById('vectorSyncOut');
+      out.textContent = 'Embedding memory (1024-dim) & syncing into Qdrant...';
+      const res = await fetch('/api/v1/observability/vector/sync', { method: 'POST' });
+      const d = await res.json();
+      out.textContent = d.error ? `Error: ${d.error}` : `Synced ${d.points_synced}/${d.total_memory_items} points into [${d.collection}] via ${d.embedding_source}`;
+      await refreshObservability();
+    }
+
+    async function searchQdrant() {
+      const q = document.getElementById('vecSearchInput').value.trim();
+      if (!q) return;
+      const res = await fetch('/api/v1/observability/vector/search', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ query: q, limit: 4 })
+      });
+      const data = await res.json();
+      const hits = data.result || [];
+      document.getElementById('vecSearchOut').innerHTML = hits.length
+        ? hits.map(h => `<div class="row"><div><strong>${esc(h.payload && h.payload.subject)}</strong><div class="muted">${esc(h.payload && h.payload.content)}</div></div><span class="pill ok">${Number(h.score || 0).toFixed(3)}</span></div>`).join('')
+        : '<div class="muted">No vector matches (click Sync Brain → Qdrant first).</div>';
+    }
+
+    async function loadFleet() {
+      const q = document.getElementById('fleetSearch').value.trim();
+      const p = new URLSearchParams();
+      if (q) p.set('q', q);
+      if (activeLetter) p.set('letter', activeLetter);
+      const res = await fetch(`/api/v1/sentinel/fleet?${p.toString()}`);
+      const f = await res.json();
+      document.getElementById('fleetCount').textContent = `${f.matched_count}/${f.total_fleet}`;
+      document.getElementById('navFleetCount').textContent = f.total_fleet;
+      const letters = Object.keys(f.alphabet_counts || {});
+      document.getElementById('alphaBar').innerHTML =
+        `<button onclick="activeLetter='';loadFleet()">ALL</button>` +
+        letters.map(l => `<button class="${activeLetter===l?'primary':''}" onclick="activeLetter='${l}';loadFleet()">${l} (${f.alphabet_counts[l]})</button>`).join('');
+      document.getElementById('fleetList').innerHTML = (f.targets || []).map(t =>
+        `<div class="row"><div><strong>${esc(t.name)}</strong><div class="muted mono">${esc(t.engine)} · ${esc(t.environment)} · ${esc(t.host)}</div></div><span class="pill ${t.status==='healthy'?'ok':'warn'}">${esc(t.status)}</span></div>`
+      ).join('') || '<div class="muted">No matching targets.</div>';
+    }
+
+    async function runFleetAudit() {
+      const res = await fetch('/api/v1/sentinel/fleet/audit', { method: 'POST' });
+      const reports = await res.json();
+      document.getElementById('fleetList').innerHTML = reports.map(r =>
+        `<div class="row"><div><strong>${esc(r.target)}</strong><div class="muted">${r.pillars.filter(p=>p.passed).length}/5 pillars passed</div></div><span class="pill ${r.score_pct>=80?'ok':'warn'}">${r.score_pct}%</span></div>`
+      ).join('');
+    }
+
+    async function testSqlGuard() {
+      const sql = document.getElementById('sqlGuardInput').value;
+      const res = await fetch('/api/v1/sentinel/sql-guard', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ sql })
+      });
+      const v = await res.json();
+      document.getElementById('sqlGuardOut').textContent = `${v.allowed ? 'ALLOW' : 'DENY'} — ${v.reason}`;
+    }
+
+    async function searchMemory() {
+      const query = document.getElementById('memQueryInput').value.trim();
+      if (!query) return;
+      const res = await fetch('/api/v1/memory/ppr-search', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ query })
+      });
+      const hits = await res.json();
+      document.getElementById('memSearchOut').innerHTML = hits.length
+        ? hits.map(h => `<div class="row"><div><strong>${esc(h.item.subject)}</strong><div class="muted">${esc(h.item.content)}</div></div><span class="pill">${Number(h.score).toFixed(2)}</span></div>`).join('')
+        : '<div class="muted">No memory hits.</div>';
+    }
+
+    async function setAutonomy(level) {
+      await fetch('/api/v1/governance/autonomy', { method: 'PUT', headers: adminHeaders(), body: JSON.stringify({ level }) });
+      await refreshAll();
+    }
+    async function toggleKillSwitch() {
+      await fetch('/api/v1/governance/kill-switch', { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ enabled: !killSwitchEnabled }) });
+      await refreshAll();
+    }
+    async function revokeGrant(id) {
+      await fetch(`/api/v1/governance/grants/${id}`, { method: 'DELETE', headers: adminHeaders(false) });
+      await refreshAll();
+    }
+
+    const savedTheme = localStorage.getItem('nero_console_theme');
+    if (savedTheme) {
+      document.documentElement.setAttribute('data-theme', savedTheme);
+      document.getElementById('themeBtn').textContent = savedTheme === 'dark' ? 'Light' : 'Dark';
+    }
+    setLang(currentLang);
     refreshAll();
     setInterval(refreshObservability, 8000);
   </script>

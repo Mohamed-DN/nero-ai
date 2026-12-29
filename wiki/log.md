@@ -1,0 +1,18 @@
+# NERO AI — Wiki Log
+
+Append-only chronological record. Filter recent entries with `grep "^## \[" wiki/log.md | tail -10`.
+
+## [2026-12-29] init | Created Karpathy LLM Wiki (AStack)
+- Added `wiki/SCHEMA.md`, `wiki/index.md`, and `wiki/log.md`.
+- Seeded 4 concept pages from verified repo code, ADRs `0025–0027`, and live RTX 5070 Ti benchmark JSONs.
+
+## [2026-12-29] ingest | PostgreSQL 19.0 (`pgvector 1.0.0`) Upgrade
+- Replaced `pgvector/pgvector:pg18` with `pgvector/pgvector:pg19` (`PostgreSQL 19.0 (Debian 19.0-2.pgdg13+1)`).
+- Re-ran migrations `000..006` and the `FORCE RLS` spoofed-GUC exploit test on live PG 19.0: 0 rows leaked.
+
+## [2026-12-29] ingest | 15 Engineering, Design & Anti-Slop Reference Repos
+- Synthesized `GStack`, `PStack`, `MStack`, `AStack`, `Google DESIGN.md`, `Impeccable`, `Taste Skill`, `Emil Kowalski`, `Unslop`, `Hallmark`, `UI UX Pro Max`, `Anthropic skills`, `Awesome DESIGN.md`, `Humanizer`, and `stop-slop`.
+- Published permanent design system at `DESIGN.md`, shared glossary at `CONTEXT.md`, and operating contract at `AGENTS.md`.
+
+## [2026-12-29] audit | Separated 4-Axis Evaluation (v0.7.0)
+- Recorded honest scores and unproven gaps in `wiki/audits/honest-4-axis-evaluation.md` (Idea 8.5/10, Spec 8.0/10, Implementation 7.5/10, Product 6.5/10).

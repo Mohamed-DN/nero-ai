@@ -1,4 +1,4 @@
-name: NERO AI v6.1 — Rust-First Full CI (12 Rust Crates + Harness + Observability + Sentinel + OPA + PG18 + Valkey 9 + Live E2E)
+name: NERO AI v0.7.0 — Rust-First Full CI (12 Crates + PG19 + Valkey 9 + OPA v1 + Harness + Observability)
 
 on:
   push:
@@ -96,12 +96,12 @@ jobs:
           opa version
           opa test policies/ -v
 
-  postgres18:
-    name: PostgreSQL 18 + pgvector (Migrations 000..006 + Live RLS & Privilege Exploit Tests)
+  postgres19:
+    name: PostgreSQL 19.0 + pgvector (Migrations 000..006 + Live RLS & Privilege Exploit Tests)
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: pgvector/pgvector:pg18
+        image: pgvector/pgvector:pg19
         env:
           POSTGRES_DB: nero
           POSTGRES_USER: postgres
@@ -321,13 +321,14 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v6.1 + Observability Portal + Live Chat + /goal Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
+          # 1. Verify Rust Control Plane UI (v0.7.0 NERO Instrument + /site + Live Chat + /goal Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
           curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v6.1 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v0.7.0 — RUST MISSION CONTROL"
           curl -fsS http://127.0.0.1:8000/ | grep -q "Non-Stop /goal Harness"
           curl -fsS http://127.0.0.1:8000/ | grep -q "AI Telemetry, Time-Series"
+          curl -fsS http://127.0.0.1:8000/site | grep -q "Personal autonomous AI OS built in Rust"
           curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
-          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.6.1"'
+          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.7.0"'
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
           echo "$TGW_HEALTH" | grep -q '"opa_connected":true'
