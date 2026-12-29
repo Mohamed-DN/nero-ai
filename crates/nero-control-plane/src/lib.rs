@@ -1798,7 +1798,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn private_tool_calls_keep_memory_hooks_and_telemetry_unchanged() {
+    async fn private_tool_calls_isolate_memory_and_measure_policy_audit() {
         let cp = Arc::new(NeroControlPlane::new(
             Arc::new(ToolGateway::new()),
             Arc::new(GpuResourceManager::for_rtx_5070_ti(false)),
@@ -1808,7 +1808,8 @@ mod tests {
             (
                 cp.memory.list_items().len(),
                 cp.harness.hooks.recent_history(256).len(),
-                cp.observability.list_timeseries(256).len(),
+                cp.observability.hooks_fired_total.load(Ordering::Relaxed),
+                cp.observability.hooks_blocked_total.load(Ordering::Relaxed),
             )
         };
         let baseline = counts();
@@ -1823,6 +1824,7 @@ mod tests {
             } else {
                 serde_json::json!({"subject":"fixture","content":"synthetic"})
             };
+            let audit_before = cp.gateway.verify_audit().await;
             let result = harness_execute_tool(
                 State(Arc::clone(&cp)),
                 Json(ExecuteToolReq {
@@ -1835,7 +1837,32 @@ mod tests {
             .await;
             assert_eq!(result.0.allowed, allowed, "{mode:?} {tool}");
             assert_eq!(counts(), baseline, "{mode:?} {tool}");
+            let audit_after = cp.gateway.verify_audit().await;
+            assert!(audit_after.valid);
+            if allowed {
+                assert_eq!(result.0.sanitized_output["ok"], true);
+                assert!(result.0.sanitized_output["results"]
+                    .to_string()
+                    .contains("E0382"));
+                // Characterize the current in-memory policy log separately from hook telemetry.
+                assert_eq!(audit_after.checked_rows, audit_before.checked_rows + 1);
+            } else {
+                assert_eq!(audit_after, audit_before);
+            }
         }
+        let standard = harness_execute_tool(
+            State(Arc::clone(&cp)),
+            Json(ExecuteToolReq {
+                tool_name: "memory_search".to_string(),
+                arguments: serde_json::json!({"query":"E0382"}),
+                memory_mode: MemoryMode::Standard,
+                agent_name: "nero-core".to_string(),
+            }),
+        )
+        .await;
+        assert!(standard.0.allowed);
+        assert!(counts().1 > baseline.1);
+        assert_eq!(counts().2, baseline.2 + 1);
     }
 
     #[tokio::test]

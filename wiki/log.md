@@ -30,3 +30,4 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
 ## [2026-12-29] verification | Private memory tools
 
 - Added the [private dispatch matrix](audits/private-tool-dispatch.md) and a control-plane regression test. Persistent SQL and remote exporters need separate verification.
+- Peer review replaced a time-series assertion with hook counters, a standard-mode control and policy audit measurements. Ghost search adds one in-memory decision.

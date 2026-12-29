@@ -3,6 +3,7 @@ updated: 2026-12-29
 sources:
   - crates/nero-control-plane/src/lib.rs
   - crates/nero-contracts/src/lib.rs
+  - crates/nero-tool-gateway/src/lib.rs
   - HANDOVER.md
 status: verified-in-memory
 ---
@@ -16,4 +17,6 @@ The [control-plane test](../../crates/nero-control-plane/src/lib.rs) calls the t
 | Ghost | Allowed | Denied |
 | Blackbox | Denied | Denied |
 
-After each call the test checks that item count, hook history length and telemetry sample count match the baseline. This measures the in-memory handler. The [persistence backlog](../../HANDOVER.md) still requires SQL write checks. Run those checks against populated PostgreSQL with an isolated test role and a positive standard-mode control. Check exporter traffic and model cache behavior separately before making end-to-end privacy claims.
+The test checks item count, hook history length and both hook counters after each call. A standard-mode search increases history and the fired counter. Ghost returns an E0382 result without changing those counters. The [gateway](../../crates/nero-tool-gateway/src/lib.rs) records one in-memory policy decision for that permitted search. All three calls denied by the pre-hook leave the audit count unchanged.
+
+This contradicts a blanket zero-trace claim for Ghost. The test characterizes current behavior. It does not require future designs to retain identifiable policy data. The gateway also has an optional Valkey publishing path. This test ran without external exporters. The [persistence backlog](../../HANDOVER.md) still requires SQL write checks. Run those checks against populated PostgreSQL with an isolated test role and a positive standard-mode control. Check exporter traffic and model cache behavior separately before making end-to-end privacy claims.
