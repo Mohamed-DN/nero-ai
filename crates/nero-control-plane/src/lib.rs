@@ -38,11 +38,11 @@ use nero_evolution::{
 };
 use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
 use nero_harness::{
-    compute_descriptor_sha256, dispatch_and_execute_tool, dispatch_tool_with_hooks, run_agent_turn,
-    AgentTurnInput, CompactionReport, CreateScheduleRequest, EphemeralTurn, GoalRun,
-    HarnessSession, HookEvaluation, HookInvocation, HookSpec, HookVerdictKind, McpServerConfig,
-    NeroHarness, ScheduledJob, SessionEventInput, SessionSummary, StartGoalRequest,
-    ToolDispatchRequest, ToolDispatchResult, ToolExecutor,
+    compute_descriptor_sha256, dispatch_and_execute_tool, dispatch_tool_with_hooks,
+    next_matching_utc, run_agent_turn, AgentTurnInput, CompactionReport, CreateScheduleRequest,
+    EphemeralTurn, GoalRun, HarnessSession, HookEvaluation, HookInvocation, HookSpec,
+    HookVerdictKind, McpServerConfig, NeroHarness, ScheduledJob, SessionEventInput, SessionSummary,
+    StartGoalRequest, ToolDispatchRequest, ToolDispatchResult, ToolExecutor,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -73,7 +73,18 @@ use uuid::Uuid;
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
 const PUBLIC_SITE_HTML: &str = include_str!("../../../site/index.html");
 const LLMS_TXT: &str = include_str!("../../../llms.txt");
-pub const VERSION: &str = "0.9.0";
+pub const VERSION: &str = "0.10.0";
+
+/// Startup summary of rows hydrated from PostgreSQL 19.0 into `nero-apid`.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct HydrationReport {
+    pub memories: usize,
+    pub missions: usize,
+    pub goals: usize,
+    pub sessions: usize,
+    pub goal_runs: usize,
+    pub schedules: usize,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -164,39 +175,99 @@ impl NeroControlPlane {
         state
     }
 
-    /// Hydrates persisted memory items, missions, and goals from PostgreSQL 19.0 on startup.
-    /// Returns `(memories_loaded, missions_loaded, goals_loaded)`.
-    pub async fn hydrate_from_pg(&self) -> (usize, usize, usize) {
+    /// Hydrates persisted memory items, missions, goals, sessions, `/goal` runs & schedules
+    /// from PostgreSQL 19.0 on startup so restarts preserve full durable OS state.
+    pub async fn hydrate_from_pg(&self) -> HydrationReport {
+        let mut rep = HydrationReport::default();
         if !self.pg.is_configured() {
-            return (0, 0, 0);
+            return rep;
         }
-        let mut mem_n = 0usize;
         if let Ok(items) = self.pg.load_memory_items().await {
             for item in items {
                 let _ = self.memory.ingest(item);
-                mem_n += 1;
+                rep.memories += 1;
             }
         }
-        let mut mis_n = 0usize;
         if let Ok(missions) = self.pg.load_missions().await {
             let mut g = self.missions.write().unwrap_or_else(|e| e.into_inner());
             for m in missions {
                 g.insert(m.id.clone(), m);
-                mis_n += 1;
+                rep.missions += 1;
             }
         }
-        let mut goal_n = 0usize;
         if let Ok(goals) = self.pg.load_goals().await {
             let existing_ids: std::collections::HashSet<String> =
                 self.goals.list_goals().into_iter().map(|g| g.id).collect();
             for goal in goals {
                 if !existing_ids.contains(&goal.id) {
                     let _ = self.goals.create_goal(goal);
-                    goal_n += 1;
+                    rep.goals += 1;
                 }
             }
         }
-        (mem_n, mis_n, goal_n)
+        if let Ok(sessions) = self.pg.load_sessions().await {
+            for sess in sessions {
+                self.harness.sessions.restore(sess);
+                rep.sessions += 1;
+            }
+        }
+        if let Ok(runs) = self.pg.load_goal_runs().await {
+            for run in runs {
+                self.harness.goals.restore_run(run);
+                rep.goal_runs += 1;
+            }
+        }
+        if let Ok(jobs) = self.pg.load_scheduled_jobs().await {
+            for job in jobs {
+                self.harness.scheduler.restore_job(job);
+                rep.schedules += 1;
+            }
+        }
+        rep
+    }
+
+    /// Evaluates enabled cron schedules due at the current UTC minute (deduped per minute),
+    /// obeying the global Kill Switch and persisting both the launched `/goal` run and tick state.
+    pub async fn tick_due_schedules(&self) -> Vec<String> {
+        if self.gateway.kill_switch_enabled() {
+            return Vec::new();
+        }
+        let now = Timestamp::now();
+        let due = self.harness.scheduler.due_jobs_at(now);
+        let mut launched = Vec::with_capacity(due.len());
+        for job in due {
+            let run = self.harness.goals.create_run(&StartGoalRequest {
+                objective: format!("[Cron: {}] {}", job.name, job.prompt),
+                profile: job.profile.clone(),
+                max_iterations: 4,
+                memory_mode: MemoryMode::Standard,
+                enable_tools: true,
+                acceptance_criteria: vec!["scheduled_objective_verified".to_string()],
+            });
+            let _ = self.pg.upsert_goal_run(&run).await;
+            if let Some(updated) = self.harness.scheduler.record_run_at(
+                &job.id,
+                now,
+                format!("cron_launched_goal:{}", run.id),
+            ) {
+                let _ = self.pg.upsert_scheduled_job(&updated).await;
+            }
+            launched.push(job.id);
+        }
+        launched
+    }
+
+    /// Spawns the lightweight background Tokio cron worker waking every 30s to execute due schedules.
+    pub fn spawn_cron_worker(cp: Arc<Self>) {
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(30));
+            // Skip immediate first tick at t=0 so startup completes cleanly before checking.
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                let _ = cp.tick_due_schedules().await;
+            }
+        });
     }
 
     /// Checks live reachability of the configured PostgreSQL 19.0 datastore.
@@ -713,6 +784,10 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route(
             "/api/v1/harness/schedules",
             get(harness_list_schedules).post(harness_create_schedule),
+        )
+        .route(
+            "/api/v1/harness/schedules/tick",
+            post(harness_tick_schedules),
         )
         .route(
             "/api/v1/harness/schedules/{id}",
@@ -1271,6 +1346,9 @@ async fn autonomous_chat(
                     ..SessionEventInput::default()
                 },
             );
+            if let Some(updated_sess) = st.harness.sessions.get(sid) {
+                let _ = st.pg.upsert_session(&updated_sess).await;
+            }
         }
         let mut episode = MemoryItem::new(
             MemoryKind::Episode,
@@ -1897,7 +1975,13 @@ async fn harness_start_goal(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<StartGoalRequest>,
 ) -> (StatusCode, Json<GoalRun>) {
-    (StatusCode::CREATED, Json(st.harness.goals.create_run(&req)))
+    let run = st.harness.goals.create_run(&req);
+    if run.memory_mode.allows_memory_write() {
+        if let Err(e) = st.pg.upsert_goal_run(&run).await {
+            eprintln!("[pg_store] upsert_goal_run failed: {e}");
+        }
+    }
+    (StatusCode::CREATED, Json(run))
 }
 
 async fn harness_get_goal(
@@ -1916,7 +2000,8 @@ async fn harness_step_goal(
     Path(id): Path<String>,
     Json(req): Json<GoalStepReq>,
 ) -> Result<Json<GoalRun>, StatusCode> {
-    st.harness
+    let run = st
+        .harness
         .goals
         .step_once(
             &id,
@@ -1929,19 +2014,26 @@ async fn harness_step_goal(
             &req.satisfied_criterion_ids,
         )
         .await
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if run.memory_mode.allows_memory_write() {
+        let _ = st.pg.upsert_goal_run(&run).await;
+    }
+    Ok(Json(run))
 }
 
 async fn harness_stop_goal(
     State(st): State<Arc<NeroControlPlane>>,
     Path(id): Path<String>,
 ) -> Result<Json<GoalRun>, StatusCode> {
-    st.harness
+    let run = st
+        .harness
         .goals
         .stop_run(&id)
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if run.memory_mode.allows_memory_write() {
+        let _ = st.pg.upsert_goal_run(&run).await;
+    }
+    Ok(Json(run))
 }
 
 async fn harness_list_sessions(
@@ -1954,10 +2046,11 @@ async fn harness_create_session(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<CreateSessionReq>,
 ) -> (StatusCode, Json<HarnessSession>) {
-    (
-        StatusCode::CREATED,
-        Json(st.harness.sessions.create(req.title, req.profile)),
-    )
+    let sess = st.harness.sessions.create(req.title, req.profile);
+    if let Err(e) = st.pg.upsert_session(&sess).await {
+        eprintln!("[pg_store] upsert_session failed: {e}");
+    }
+    (StatusCode::CREATED, Json(sess))
 }
 
 async fn harness_get_session(
@@ -1976,11 +2069,13 @@ async fn harness_fork_session(
     Path(id): Path<String>,
     Json(req): Json<ForkSessionReq>,
 ) -> Result<(StatusCode, Json<HarnessSession>), StatusCode> {
-    st.harness
+    let forked = st
+        .harness
         .sessions
         .fork(&id, req.at_seq, req.title)
-        .map(|s| (StatusCode::CREATED, Json(s)))
-        .ok_or(StatusCode::NOT_FOUND)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let _ = st.pg.upsert_session(&forked).await;
+    Ok((StatusCode::CREATED, Json(forked)))
 }
 
 async fn harness_compact_session(
@@ -1988,11 +2083,15 @@ async fn harness_compact_session(
     Path(id): Path<String>,
     Json(req): Json<CompactSessionReq>,
 ) -> Result<Json<CompactionReport>, StatusCode> {
-    st.harness
+    let rep = st
+        .harness
         .sessions
         .compact(&id, req.keep_tail)
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if let Some(sess) = st.harness.sessions.get(&id) {
+        let _ = st.pg.upsert_session(&sess).await;
+    }
+    Ok(Json(rep))
 }
 
 async fn harness_export_sharegpt(
@@ -2008,15 +2107,40 @@ async fn harness_export_sharegpt(
 
 async fn harness_list_schedules(
     State(st): State<Arc<NeroControlPlane>>,
-) -> Json<Vec<ScheduledJob>> {
-    Json(st.harness.scheduler.list())
+) -> Json<serde_json::Value> {
+    let now = Timestamp::now();
+    let enriched: Vec<serde_json::Value> = st
+        .harness
+        .scheduler
+        .list()
+        .into_iter()
+        .map(|job| {
+            let next_utc = next_matching_utc(&job.cron_expr, now);
+            let mut val = serde_json::to_value(&job).unwrap_or_else(|_| serde_json::json!({}));
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert(
+                    "next_run_utc".to_string(),
+                    next_utc.map_or(serde_json::Value::Null, serde_json::Value::String),
+                );
+            }
+            val
+        })
+        .collect();
+    Json(serde_json::Value::Array(enriched))
 }
 
 async fn harness_create_schedule(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<CreateScheduleRequest>,
-) -> (StatusCode, Json<ScheduledJob>) {
-    (StatusCode::CREATED, Json(st.harness.scheduler.create(req)))
+) -> Result<(StatusCode, Json<ScheduledJob>), (StatusCode, Json<serde_json::Value>)> {
+    let job = st.harness.scheduler.create(req).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": e })),
+        )
+    })?;
+    let _ = st.pg.upsert_scheduled_job(&job).await;
+    Ok((StatusCode::CREATED, Json(job)))
 }
 
 async fn harness_toggle_schedule(
@@ -2024,11 +2148,13 @@ async fn harness_toggle_schedule(
     Path(id): Path<String>,
     Json(req): Json<ToggleScheduleReq>,
 ) -> Result<Json<ScheduledJob>, StatusCode> {
-    st.harness
+    let job = st
+        .harness
         .scheduler
         .toggle(&id, req.enabled)
-        .map(Json)
-        .ok_or(StatusCode::NOT_FOUND)
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let _ = st.pg.upsert_scheduled_job(&job).await;
+    Ok(Json(job))
 }
 
 async fn harness_delete_schedule(
@@ -2036,10 +2162,21 @@ async fn harness_delete_schedule(
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     if st.harness.scheduler.delete(&id) {
+        let _ = st.pg.delete_scheduled_job(&id).await;
         Ok(Json(serde_json::json!({ "deleted": id })))
     } else {
         Err(StatusCode::NOT_FOUND)
     }
+}
+
+async fn harness_tick_schedules(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<serde_json::Value> {
+    let launched = st.tick_due_schedules().await;
+    Json(serde_json::json!({
+        "kill_switch": st.gateway.kill_switch_enabled(),
+        "launched_jobs": launched,
+    }))
 }
 
 async fn harness_run_schedule(
@@ -2058,10 +2195,14 @@ async fn harness_run_schedule(
         enable_tools: true,
         acceptance_criteria: vec!["schedule_objective_verified".to_string()],
     });
+    let _ = st.pg.upsert_goal_run(&run).await;
     let updated = st
         .harness
         .scheduler
         .record_run(&id, format!("launched_goal:{}", run.id));
+    if let Some(ref u) = updated {
+        let _ = st.pg.upsert_scheduled_job(u).await;
+    }
     Ok(Json(serde_json::json!({
         "schedule": updated,
         "goal_run": run,
@@ -2169,15 +2310,31 @@ mod tests {
                 cp.observability.hooks_blocked_total.load(Ordering::Relaxed),
             )
         };
+        // Seed one Standard session so Ghost `session_search` can prove read-only recall!
+        let seed_sess = cp.harness.sessions.create("PG19 E0382 Debug", "coder");
+        cp.harness.sessions.append(
+            &seed_sess.id,
+            SessionEventInput {
+                role: "assistant".to_string(),
+                content: "Resolved E0382 borrow after move cleanly.".to_string(),
+                ..SessionEventInput::default()
+            },
+        );
         let baseline = counts();
         for (mode, tool, allowed) in [
             (MemoryMode::SecretReadOnly, "memory_search", true),
+            (MemoryMode::SecretReadOnly, "session_search", true),
             (MemoryMode::SecretReadOnly, "memory_write", false),
+            (MemoryMode::SecretReadOnly, "skill_create", false),
             (MemoryMode::Detached, "memory_search", false),
+            (MemoryMode::Detached, "session_search", false),
             (MemoryMode::Detached, "memory_write", false),
+            (MemoryMode::Detached, "skill_create", false),
         ] {
-            let arguments = if tool == "memory_search" {
+            let arguments = if tool == "memory_search" || tool == "session_search" {
                 serde_json::json!({"query":"E0382"})
+            } else if tool == "skill_create" {
+                serde_json::json!({"name":"private-skill","description":"blocked in private mode","instructions":"nope"})
             } else {
                 serde_json::json!({"subject":"fixture","content":"synthetic"})
             };

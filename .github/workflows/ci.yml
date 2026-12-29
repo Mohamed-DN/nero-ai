@@ -1,4 +1,4 @@
-name: NERO AI v0.9.0 — Rust-First Full CI (12 Crates + PG19 Persistence + Valkey 9 + OPA v1 + Hermes/DeepSeek Harness)
+name: NERO AI v0.10.0 — Rust-First Full CI (12 Crates + Full PG19 Durability + 5-Task Multi-File Arena + Cron Worker)
 
 on:
   push:
@@ -97,7 +97,7 @@ jobs:
           opa test policies/ -v
 
   postgres19:
-    name: PostgreSQL 19.0 + pgvector (Migrations 000..006 + Live RLS & Privilege Exploit Tests)
+    name: PostgreSQL 19.0 + pgvector (Migrations 000..007 + Live RLS & Privilege Exploit Tests)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -121,7 +121,7 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Execute migrations 000..006 and run live RLS & Privilege Exploit Tests
+      - name: Execute migrations 000..007 and run live RLS & Privilege Exploit Tests
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -289,7 +289,7 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..006
+      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..007
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -342,11 +342,11 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v0.9.0 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
+          # 1. Verify Rust Control Plane UI (v0.10.0 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
           UI_HDRS=$(curl -fsSI http://127.0.0.1:8000/)
           grep -iq "traceparent:" <<< "$UI_HDRS"
           UI_HTML=$(curl -fsS http://127.0.0.1:8000/)
-          grep -q "NERO AI v0.9.0 — RUST MISSION CONTROL" <<< "$UI_HTML"
+          grep -q "NERO AI v0.10.0 — RUST MISSION CONTROL" <<< "$UI_HTML"
           grep -q "Ghost Mode — Secret Read-Only" <<< "$UI_HTML"
           grep -q "Blackbox Mode — Completely Detached" <<< "$UI_HTML"
           SITE_HTML=$(curl -fsS http://127.0.0.1:8000/site)
@@ -355,7 +355,7 @@ jobs:
           grep -q "NERO AI" <<< "$LLMS_TXT"
           HEALTH_JSON=$(curl -fsS http://127.0.0.1:8000/api/v1/health)
           grep -q '"runtime":"rust"' <<< "$HEALTH_JSON"
-          grep -q '"version":"0.9.0"' <<< "$HEALTH_JSON"
+          grep -q '"version":"0.10.0"' <<< "$HEALTH_JSON"
           grep -q '"postgres_connected":true' <<< "$HEALTH_JSON"
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           grep -q '"valkey_connected":true' <<< "$TGW_HEALTH"
@@ -525,10 +525,10 @@ jobs:
           [ "$(echo "$PG_AFTER_STD" | jq -r '.audit_events_pg')" -gt "$AUD_PG_BEFORE" ]
           echo "$PG_AFTER_STD" | grep -q '"audit_chain_valid_pg":true'
 
-          # 7c. Verify v0.9.0 Hermes x DeepSeek Sessions (Create -> Fork -> Compact -> ShareGPT) & Native Cron Scheduler
+          # 7c. Verify v0.10.0 Full PG 19.0 Durability (Sessions, /goal Runs, Schedules), session_search Isolation & Cron Evaluator
           SESS_ID=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions \
             -H "Content-Type: application/json" \
-            -d '{"title":"CI Session","profile":"coder"}' | jq -r '.id')
+            -d '{"title":"CI Durable PG19 Session","profile":"coder"}' | jq -r '.id')
           [ -n "$SESS_ID" ] && [ "$SESS_ID" != "null" ]
           curl -fsS -X POST "http://127.0.0.1:8000/api/v1/harness/sessions/${SESS_ID}/fork" \
             -H "Content-Type: application/json" -d '{}' | grep -q "\"parent_session_id\":\"${SESS_ID}\""
@@ -536,9 +536,38 @@ jobs:
             -H "Content-Type: application/json" -d '{"keep_tail":4}' | grep -q '"events_remaining":0'
           curl -fsS "http://127.0.0.1:8000/api/v1/harness/sessions/${SESS_ID}/sharegpt" \
             | grep -q '"format":"sharegpt-nero-v1"'
-          curl -fsS http://127.0.0.1:8000/api/v1/harness/schedules | grep -q "sched-pg19-health"
+          # Ghost can read session_search; Blackbox MUST block session_search
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
+            -d '{"tool_name":"session_search","arguments":{"query":"Durable"},"memory_mode":"secret_readonly"}' \
+            | grep -q '"allowed":true'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
+            -d '{"tool_name":"session_search","arguments":{"query":"Durable"},"memory_mode":"detached"}' \
+            | grep -q '"allowed":false'
+
+          # Ghost /goal MUST NOT persist into PG 19.0 tasks.goal_runs!
+          GR_BEFORE=$(curl -fsS http://127.0.0.1:8000/api/v1/persistence/status | jq -r '.goal_runs_pg')
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/goals \
+            -H "Content-Type: application/json" \
+            -d '{"objective":"Private ghost goal","profile":"general","memory_mode":"secret_readonly","max_iterations":2,"acceptance_criteria":["c1"]}' >/dev/null
+          [ "$(curl -fsS http://127.0.0.1:8000/api/v1/persistence/status | jq -r '.goal_runs_pg')" = "$GR_BEFORE" ]
+
+          # Cron validation rejects malformed cron (400), accepts valid 5-field UTC cron & persists to PG 19.0
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/harness/schedules -H "Content-Type: application/json" -d '{"name":"bad","cron_expr":"99 * *","prompt":"nope"}')" = "400" ]
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/schedules \
+            -H "Content-Type: application/json" \
+            -d '{"name":"CI Cron Job","cron_expr":"*/15 * * * *","profile":"general","prompt":"Inspect PG19","enabled":false}' \
+            | grep -q '"cron_expr":"\*/15 \* \* \* \*"'
+          curl -fsS http://127.0.0.1:8000/api/v1/harness/schedules | grep -q '"next_run_utc":'
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/schedules/sched-pg19-health/run \
             -H "Content-Type: application/json" -d '{}' | grep -q '"launched_goal:'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/schedules/tick | grep -q '"kill_switch":false'
+
+          PG_DURABLE=$(curl -fsS http://127.0.0.1:8000/api/v1/persistence/status)
+          [ "$(echo "$PG_DURABLE" | jq -r '.sessions_pg')" -ge 2 ]
+          [ "$(echo "$PG_DURABLE" | jq -r '.goal_runs_pg')" -ge 2 ]
+          [ "$(echo "$PG_DURABLE" | jq -r '.schedules_pg')" -ge 2 ]
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)

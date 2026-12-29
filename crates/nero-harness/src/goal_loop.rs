@@ -308,6 +308,13 @@ impl GoalHarnessEngine {
         Some(run)
     }
 
+    /// Restores a durable `Standard` `/goal` run hydrated from PostgreSQL 19.0 on startup.
+    pub fn restore_run(&self, run: GoalRun) {
+        if run.memory_mode.allows_memory_write() {
+            self.save_run(run);
+        }
+    }
+
     pub fn stop_run(&self, run_id: &str) -> Option<GoalRun> {
         let mut guard = self.runs.write().unwrap_or_else(|e| e.into_inner());
         let run = guard.get_mut(run_id)?;

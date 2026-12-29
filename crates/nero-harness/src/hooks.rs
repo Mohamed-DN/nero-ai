@@ -236,6 +236,8 @@ impl HookEngine {
                             | "skills.create"
                     ) || tool_norm.starts_with("dreaming.");
                     let is_any_mem = tool_norm.starts_with("memory.")
+                        || tool_norm.starts_with("session.")
+                        || tool_norm.starts_with("sessions.")
                         || tool_norm.starts_with("qdrant.")
                         || tool_norm.starts_with("dreaming.")
                         || tool_norm.starts_with("world.")

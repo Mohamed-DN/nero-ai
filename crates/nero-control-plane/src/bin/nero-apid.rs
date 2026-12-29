@@ -40,12 +40,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let gpu = Arc::new(GpuResourceManager::for_rtx_5070_ti(true));
     let router = Arc::new(ModelRouter::from_env());
     let control_plane = Arc::new(NeroControlPlane::new(Arc::new(gw), gpu, router));
-    let (h_mem, h_mis, h_goals) = control_plane.hydrate_from_pg().await;
+    let h = control_plane.hydrate_from_pg().await;
+    NeroControlPlane::spawn_cron_worker(Arc::clone(&control_plane));
 
     let app = build_router(control_plane);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     println!(
-        "nero-apid v{VERSION} (PG19 hydrated: {h_mem} memories, {h_mis} missions, {h_goals} goals) listening on http://{bind_addr}"
+        "nero-apid v{VERSION} (PG19 hydrated: {} memories, {} missions, {} goals, {} sessions, {} goal_runs, {} schedules; cron worker: active) listening on http://{bind_addr}",
+        h.memories, h.missions, h.goals, h.sessions, h.goal_runs, h.schedules
     );
 
     axum::serve(listener, app)

@@ -13,7 +13,11 @@
 use crate::{Mission, MissionStatus};
 use jiff::Timestamp;
 use nero_cognitive::{Goal, GoalHorizon, GoalStatus, InitiativePolicy};
-use nero_contracts::{PolicyDecisionKind, RiskClass};
+use nero_contracts::{MemoryMode, PolicyDecisionKind, RiskClass};
+use nero_harness::{
+    AcceptanceCriterion, GoalCheckpoint, GoalRun, GoalRunStatus, HarnessSession, ScheduledJob,
+    SessionEvent,
+};
 use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -31,6 +35,9 @@ pub struct PgPersistenceStatus {
     pub memory_items_pg: i64,
     pub missions_pg: i64,
     pub goals_pg: i64,
+    pub sessions_pg: i64,
+    pub goal_runs_pg: i64,
+    pub schedules_pg: i64,
     pub audit_events_pg: i64,
     pub audit_chain_valid_pg: bool,
     pub last_error: Option<String>,
@@ -537,61 +544,352 @@ impl PgStore {
         Ok(())
     }
 
+    /// Upserts a `Standard`-mode append-only session into `tasks.harness_sessions`.
+    pub async fn upsert_session(&self, sess: &HarnessSession) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+
+        let events_json = serde_json::to_value(&sess.events)
+            .map_err(|e| format!("serialize session events error: {e}"))?;
+        let forked_seq = sess.forked_at_seq.map(|v| v as i64);
+        let compacted_seq = sess.compacted_up_to_seq as i64;
+        let created_s = sess.created_at.to_string();
+        let updated_s = sess.updated_at.to_string();
+
+        client
+            .execute(
+                "INSERT INTO tasks.harness_sessions \
+                 (id, title, profile, parent_session_id, forked_at_seq, compacted_summary, \
+                  compacted_up_to_seq, events, created_at, updated_at) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10::text::timestamptz) \
+                 ON CONFLICT (id) DO UPDATE SET \
+                   title = EXCLUDED.title, \
+                   compacted_summary = EXCLUDED.compacted_summary, \
+                   compacted_up_to_seq = EXCLUDED.compacted_up_to_seq, \
+                   events = EXCLUDED.events, \
+                   updated_at = EXCLUDED.updated_at",
+                &[
+                    &sess.id,
+                    &sess.title,
+                    &sess.profile,
+                    &sess.parent_session_id,
+                    &forked_seq,
+                    &sess.compacted_summary,
+                    &compacted_seq,
+                    &events_json,
+                    &created_s,
+                    &updated_s,
+                ],
+            )
+            .await
+            .map_err(|e| format!("PG upsert tasks.harness_sessions error: {e}"))?;
+        Ok(())
+    }
+
+    /// Hydrates persisted `Standard`-mode append-only sessions from `tasks.harness_sessions`.
+    pub async fn load_sessions(&self) -> Result<Vec<HarnessSession>, String> {
+        if !self.is_configured() {
+            return Ok(Vec::new());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+
+        let rows = client
+            .query(
+                "SELECT id, title, profile, parent_session_id, forked_at_seq, compacted_summary, \
+                        compacted_up_to_seq, events, \
+                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
+                        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+                 FROM tasks.harness_sessions ORDER BY created_at ASC LIMIT 200",
+                &[],
+            )
+            .await
+            .map_err(|e| format!("PG select tasks.harness_sessions error: {e}"))?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let events_val: serde_json::Value = row.get(7);
+            let events: Vec<SessionEvent> = serde_json::from_value(events_val).unwrap_or_default();
+            let created_s: String = row.get(8);
+            let updated_s: String = row.get(9);
+            let forked_seq: Option<i64> = row.get(4);
+            let compacted_seq: i64 = row.get(6);
+            out.push(HarnessSession {
+                id: row.get(0),
+                title: row.get(1),
+                profile: row.get(2),
+                parent_session_id: row.get(3),
+                forked_at_seq: forked_seq.map(|v| v.max(0) as u64),
+                compacted_summary: row.get(5),
+                compacted_up_to_seq: compacted_seq.max(0) as u64,
+                events,
+                created_at: created_s.parse().unwrap_or_else(|_| Timestamp::now()),
+                updated_at: updated_s.parse().unwrap_or_else(|_| Timestamp::now()),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Upserts a `Standard`-mode `/goal` run & its checkpoints into `tasks.goal_runs`.
+    /// Silently no-ops for `SecretReadOnly` (Ghost) and `Detached` (Blackbox) runs.
+    pub async fn upsert_goal_run(&self, run: &GoalRun) -> Result<(), String> {
+        if !self.is_configured() || !run.memory_mode.allows_memory_write() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+
+        let status_s = goal_run_status_to_pg(run.status);
+        let max_it = run.max_iterations as i32;
+        let cur_it = run.current_iteration as i32;
+        let criteria_json = serde_json::to_value(&run.criteria)
+            .map_err(|e| format!("serialize goal criteria error: {e}"))?;
+        let checkpoints_json = serde_json::to_value(&run.checkpoints)
+            .map_err(|e| format!("serialize goal checkpoints error: {e}"))?;
+        let created_s = run.created_at.to_string();
+        let updated_s = run.updated_at.to_string();
+
+        client
+            .execute(
+                "INSERT INTO tasks.goal_runs \
+                 (id, objective, profile, memory_mode, enable_tools, status, max_iterations, \
+                  current_iteration, criteria, checkpoints, final_summary, created_at, updated_at) \
+                 VALUES ($1,$2,$3,'standard',$4,$5,$6,$7,$8,$9,$10,$11::text::timestamptz,$12::text::timestamptz) \
+                 ON CONFLICT (id) DO UPDATE SET \
+                   status = EXCLUDED.status, \
+                   current_iteration = EXCLUDED.current_iteration, \
+                   criteria = EXCLUDED.criteria, \
+                   checkpoints = EXCLUDED.checkpoints, \
+                   final_summary = EXCLUDED.final_summary, \
+                   updated_at = EXCLUDED.updated_at",
+                &[
+                    &run.id,
+                    &run.objective,
+                    &run.profile,
+                    &run.enable_tools,
+                    &status_s,
+                    &max_it,
+                    &cur_it,
+                    &criteria_json,
+                    &checkpoints_json,
+                    &run.final_summary,
+                    &created_s,
+                    &updated_s,
+                ],
+            )
+            .await
+            .map_err(|e| format!("PG upsert tasks.goal_runs error: {e}"))?;
+        Ok(())
+    }
+
+    /// Hydrates persisted `Standard`-mode `/goal` runs from `tasks.goal_runs`.
+    pub async fn load_goal_runs(&self) -> Result<Vec<GoalRun>, String> {
+        if !self.is_configured() {
+            return Ok(Vec::new());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+
+        let rows = client
+            .query(
+                "SELECT id, objective, profile, enable_tools, status, max_iterations, \
+                        current_iteration, criteria, checkpoints, final_summary, \
+                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
+                        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+                 FROM tasks.goal_runs ORDER BY created_at ASC LIMIT 200",
+                &[],
+            )
+            .await
+            .map_err(|e| format!("PG select tasks.goal_runs error: {e}"))?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let status_s: String = row.get(4);
+            let max_it: i32 = row.get(5);
+            let cur_it: i32 = row.get(6);
+            let criteria_val: serde_json::Value = row.get(7);
+            let cp_val: serde_json::Value = row.get(8);
+            let created_s: String = row.get(10);
+            let updated_s: String = row.get(11);
+            out.push(GoalRun {
+                id: row.get(0),
+                objective: row.get(1),
+                profile: row.get(2),
+                memory_mode: MemoryMode::Standard,
+                enable_tools: row.get(3),
+                status: pg_to_goal_run_status(&status_s),
+                max_iterations: max_it.max(1) as u32,
+                current_iteration: cur_it.max(0) as u32,
+                criteria: serde_json::from_value::<Vec<AcceptanceCriterion>>(criteria_val)
+                    .unwrap_or_default(),
+                checkpoints: serde_json::from_value::<Vec<GoalCheckpoint>>(cp_val)
+                    .unwrap_or_default(),
+                final_summary: row.get(9),
+                created_at: created_s.parse().unwrap_or_else(|_| Timestamp::now()),
+                updated_at: updated_s.parse().unwrap_or_else(|_| Timestamp::now()),
+            });
+        }
+        Ok(out)
+    }
+
+    /// Upserts a scheduled cron job into `tasks.scheduled_jobs`.
+    pub async fn upsert_scheduled_job(&self, job: &ScheduledJob) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+
+        let run_cnt = job.run_count as i64;
+        let last_run_s = job.last_run_at.map(|t| t.to_string());
+        let created_s = job.created_at.to_string();
+
+        client
+            .execute(
+                "INSERT INTO tasks.scheduled_jobs \
+                 (id, name, cron_expr, profile, prompt, target_skill, enabled, run_count, \
+                  last_run_at, last_status, created_at, updated_at) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10,$11::text::timestamptz,now()) \
+                 ON CONFLICT (id) DO UPDATE SET \
+                   name = EXCLUDED.name, \
+                   cron_expr = EXCLUDED.cron_expr, \
+                   profile = EXCLUDED.profile, \
+                   prompt = EXCLUDED.prompt, \
+                   target_skill = EXCLUDED.target_skill, \
+                   enabled = EXCLUDED.enabled, \
+                   run_count = EXCLUDED.run_count, \
+                   last_run_at = EXCLUDED.last_run_at, \
+                   last_status = EXCLUDED.last_status, \
+                   updated_at = now()",
+                &[
+                    &job.id,
+                    &job.name,
+                    &job.cron_expr,
+                    &job.profile,
+                    &job.prompt,
+                    &job.target_skill,
+                    &job.enabled,
+                    &run_cnt,
+                    &last_run_s,
+                    &job.last_status,
+                    &created_s,
+                ],
+            )
+            .await
+            .map_err(|e| format!("PG upsert tasks.scheduled_jobs error: {e}"))?;
+        Ok(())
+    }
+
+    /// Removes a scheduled cron job from `tasks.scheduled_jobs`.
+    pub async fn delete_scheduled_job(&self, id: &str) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .execute("DELETE FROM tasks.scheduled_jobs WHERE id = $1", &[&id])
+            .await
+            .map_err(|e| format!("PG delete tasks.scheduled_jobs error: {e}"))?;
+        Ok(())
+    }
+
+    /// Hydrates persisted scheduled jobs from `tasks.scheduled_jobs`.
+    pub async fn load_scheduled_jobs(&self) -> Result<Vec<ScheduledJob>, String> {
+        if !self.is_configured() {
+            return Ok(Vec::new());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+
+        let rows = client
+            .query(
+                "SELECT id, name, cron_expr, profile, prompt, target_skill, enabled, run_count, \
+                        to_char(last_run_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
+                        last_status, \
+                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+                 FROM tasks.scheduled_jobs ORDER BY id ASC LIMIT 200",
+                &[],
+            )
+            .await
+            .map_err(|e| format!("PG select tasks.scheduled_jobs error: {e}"))?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let run_cnt: i64 = row.get(7);
+            let last_run_s: Option<String> = row.get(8);
+            let created_s: String = row.get(10);
+            out.push(ScheduledJob {
+                id: row.get(0),
+                name: row.get(1),
+                cron_expr: row.get(2),
+                profile: row.get(3),
+                prompt: row.get(4),
+                target_skill: row.get(5),
+                enabled: row.get(6),
+                run_count: run_cnt.max(0) as u64,
+                last_run_at: last_run_s.and_then(|s| s.parse().ok()),
+                last_status: row.get(9),
+                created_at: created_s.parse().unwrap_or_else(|_| Timestamp::now()),
+            });
+        }
+        Ok(out)
+    }
+
     /// Queries real live SQL row counts & audit-chain verification directly from PG 19.0.
     pub async fn status_snapshot(&self) -> PgPersistenceStatus {
+        let empty = |configured: bool, last_error: Option<String>| PgPersistenceStatus {
+            configured,
+            connected: false,
+            memory_items_pg: 0,
+            missions_pg: 0,
+            goals_pg: 0,
+            sessions_pg: 0,
+            goal_runs_pg: 0,
+            schedules_pg: 0,
+            audit_events_pg: 0,
+            audit_chain_valid_pg: last_error.is_none(),
+            last_error,
+        };
         if !self.is_configured() {
-            return PgPersistenceStatus {
-                configured: false,
-                connected: false,
-                memory_items_pg: 0,
-                missions_pg: 0,
-                goals_pg: 0,
-                audit_events_pg: 0,
-                audit_chain_valid_pg: true,
-                last_error: None,
-            };
+            return empty(false, None);
         }
         if let Err(e) = self.ensure_connected().await {
-            return PgPersistenceStatus {
-                configured: true,
-                connected: false,
-                memory_items_pg: 0,
-                missions_pg: 0,
-                goals_pg: 0,
-                audit_events_pg: 0,
-                audit_chain_valid_pg: false,
-                last_error: Some(e),
-            };
+            return empty(true, Some(e));
         }
 
         let mut guard = self.client.lock().await;
         let Some(client) = guard.as_mut() else {
-            return PgPersistenceStatus {
-                configured: true,
-                connected: false,
-                memory_items_pg: 0,
-                missions_pg: 0,
-                goals_pg: 0,
-                audit_events_pg: 0,
-                audit_chain_valid_pg: false,
-                last_error: Some("PG client missing".to_string()),
-            };
+            return empty(true, Some("PG client missing".to_string()));
         };
 
         let tx = match client.transaction().await {
             Ok(t) => t,
-            Err(e) => {
-                return PgPersistenceStatus {
-                    configured: true,
-                    connected: false,
-                    memory_items_pg: 0,
-                    missions_pg: 0,
-                    goals_pg: 0,
-                    audit_events_pg: 0,
-                    audit_chain_valid_pg: false,
-                    last_error: Some(e.to_string()),
-                };
-            }
+            Err(e) => return empty(true, Some(e.to_string())),
         };
 
         let _ = tx
@@ -616,6 +914,21 @@ impl PgStore {
             .await
             .map(|r| r.get(0))
             .unwrap_or(0);
+        let sess_cnt: i64 = tx
+            .query_one("SELECT count(*) FROM tasks.harness_sessions", &[])
+            .await
+            .map(|r| r.get(0))
+            .unwrap_or(0);
+        let goal_run_cnt: i64 = tx
+            .query_one("SELECT count(*) FROM tasks.goal_runs", &[])
+            .await
+            .map(|r| r.get(0))
+            .unwrap_or(0);
+        let sched_cnt: i64 = tx
+            .query_one("SELECT count(*) FROM tasks.scheduled_jobs", &[])
+            .await
+            .map(|r| r.get(0))
+            .unwrap_or(0);
         let (audit_valid, audit_cnt): (bool, i64) = tx
             .query_one(
                 "SELECT valid, checked_rows FROM security.verify_audit_chain()",
@@ -632,6 +945,9 @@ impl PgStore {
             memory_items_pg: mem_cnt,
             missions_pg: mis_cnt,
             goals_pg: goal_cnt,
+            sessions_pg: sess_cnt,
+            goal_runs_pg: goal_run_cnt,
+            schedules_pg: sched_cnt,
             audit_events_pg: audit_cnt,
             audit_chain_valid_pg: audit_valid,
             last_error: None,
@@ -731,5 +1047,25 @@ fn pg_to_mission_status(s: &str) -> MissionStatus {
         "failed" => MissionStatus::Failed,
         "cancelled" => MissionStatus::Cancelled,
         _ => MissionStatus::Running,
+    }
+}
+
+fn goal_run_status_to_pg(s: GoalRunStatus) -> &'static str {
+    match s {
+        GoalRunStatus::Running => "running",
+        GoalRunStatus::Completed => "completed",
+        GoalRunStatus::StoppedByOperator => "stopped_by_operator",
+        GoalRunStatus::BudgetExhausted => "budget_exhausted",
+        GoalRunStatus::Failed => "failed",
+    }
+}
+
+fn pg_to_goal_run_status(s: &str) -> GoalRunStatus {
+    match s {
+        "completed" => GoalRunStatus::Completed,
+        "stopped_by_operator" => GoalRunStatus::StoppedByOperator,
+        "budget_exhausted" => GoalRunStatus::BudgetExhausted,
+        "failed" => GoalRunStatus::Failed,
+        _ => GoalRunStatus::Running,
     }
 }

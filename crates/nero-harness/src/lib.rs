@@ -39,10 +39,13 @@ pub use mcp_bridge::{
     dispatch_and_execute_tool, dispatch_tool_with_hooks, ToolDispatchRequest, ToolDispatchResult,
 };
 pub use prompt_compiler::{CompiledPrompt, PromptCompiler};
-pub use scheduler::{CreateScheduleRequest, HarnessScheduler, ScheduledJob};
+pub use scheduler::{
+    cron_matches_timestamp, next_matching_utc, validate_cron_expr, CreateScheduleRequest,
+    HarnessScheduler, ScheduledJob,
+};
 pub use session_log::{
     CompactionReport, HarnessSession, SessionEvent, SessionEventInput, SessionLogStore,
-    SessionSummary,
+    SessionSearchHit, SessionSummary,
 };
 pub use skills_loader::{LoadedSkill, SkillCatalog};
 pub use tools::{compute_descriptor_sha256, McpServerConfig, ToolDescriptor, ToolExecutor};
@@ -56,19 +59,20 @@ pub struct NeroHarness {
     pub goals: GoalHarnessEngine,
     pub tools: Arc<ToolExecutor>,
     pub skills: Arc<SkillCatalog>,
-    pub sessions: SessionLogStore,
+    pub sessions: Arc<SessionLogStore>,
     pub scheduler: HarnessScheduler,
 }
 
 impl NeroHarness {
     #[must_use]
     pub fn new() -> Self {
+        let sessions = Arc::new(SessionLogStore::new());
         Self {
             hooks: Arc::new(HookEngine::new()),
             goals: GoalHarnessEngine::new(),
-            tools: Arc::new(ToolExecutor::from_env()),
+            tools: Arc::new(ToolExecutor::from_env_with_sessions(Arc::clone(&sessions))),
             skills: Arc::new(SkillCatalog::from_env_or_default()),
-            sessions: SessionLogStore::new(),
+            sessions,
             scheduler: HarnessScheduler::new(),
         }
     }

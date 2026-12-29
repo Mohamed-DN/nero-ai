@@ -47,3 +47,10 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
   5. **Parallel Read-Only Tool Fan-Out (`tokio::task::JoinSet`)** + **Runaway Duplicate-Call Guard** (`agent_loop.rs`, inspired by `best-of-agent-harnesses`).
   6. **Native Rust Cron Scheduler** (`crates/nero-harness/src/scheduler.rs`, `/api/v1/harness/schedules/*`, opt-in disabled templates).
   7. **Machine-Readable `/llms.txt` Discovery** (`llms.txt`, served at `GET /llms.txt`).
+
+## [2026-12-29] ship | v0.10.0 Full PG19 Durability (Sessions/Goals/Cron), Background Cron Worker, `session_search` & 5-Task Multi-File Arena
+- Added `database/migrations/007_harness_persistence.sql` (`tasks.harness_sessions`, `tasks.goal_runs` with `CHECK (memory_mode = 'standard')`, `tasks.scheduled_jobs`) and extended `PgStore` + `hydrate_from_pg()` so ALL durable OS state survives restarts with zero SQL writes in Ghost/Blackbox.
+- Implemented zero-dependency 5-field UTC Cron Expression parser, per-minute deduplication, `next_run_utc`, `POST /api/v1/harness/schedules/tick`, and a 30s background Tokio cron worker in `nero-apid` obeying the global Kill Switch.
+- Added 13th real tool `session_search` (Hermes cross-session recall: allowed in Standard & Ghost, hard-blocked in Blackbox by `BuiltinMemoryIsolationGuard`).
+- Expanded `evaluations/rust/nero-rust-arena` from 3 single-file tasks to 5 tasks including real multi-file module integration (`task4-multifile-lease-guard` across `types.rs`+`policy.rs`+`lib.rs`, `task5-existing-repo-ring-log` across `events.rs`+`lib.rs`).
+- Marked legacy Python/PG18 ADRs (`0001`, `0002`, `0009`, `0017`) superseded in `docs/adr/README.md` and added one-click Windows launcher (`scripts/start-nero.ps1` with RAM health check + `scripts/stop-nero.ps1`).

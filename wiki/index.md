@@ -6,8 +6,8 @@ Content catalog of compiled knowledge pages. Read this file first before queryin
 
 - [Private tool dispatch](audits/private-tool-dispatch.md) covers the Ghost and Blackbox memory checks and the remaining persistence tests.
 
-- [Universal AI & Operator Handover (v0.9.0)](../HANDOVER.md) — Copy-paste bootstrap prompt for any AI, live topology (`*.darknero.com`), solved pitfalls, and P0–P3 backlog. *(updated 2026-12-29)*
-- [Honest 4-Axis Evaluation (v0.9.0)](audits/honest-4-axis-evaluation.md) — Separate, uninflated assessment of Idea, Specification, Implementation, and Product with exact gaps and evidence. *(updated 2026-12-29, 7 sources)*
+- [Universal AI & Operator Handover (v0.10.0)](../HANDOVER.md) — Copy-paste bootstrap prompt for any AI, live topology (`*.darknero.com`), solved pitfalls, and P0–P3 backlog. *(updated 2026-12-29)*
+- [Honest 4-Axis Evaluation (v0.10.0)](audits/honest-4-axis-evaluation.md) — Separate, uninflated assessment of Idea, Specification, Implementation, and Product with exact gaps and evidence. *(updated 2026-12-29, 7 sources)*
 
 ## Architecture & Engineering Concepts
 

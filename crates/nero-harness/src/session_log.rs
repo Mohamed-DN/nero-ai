@@ -77,6 +77,18 @@ pub struct SessionEventInput {
     pub tool_name: Option<String>,
 }
 
+/// Result of searching across persisted append-only sessions (Hermes `session_search`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionSearchHit {
+    pub session_id: String,
+    pub session_title: String,
+    pub profile: String,
+    pub seq: Option<u64>,
+    pub role: String,
+    pub snippet: String,
+    pub score: f64,
+}
+
 /// Thread-safe append-only Session Log Store.
 pub struct SessionLogStore {
     sessions: RwLock<HashMap<String, HarnessSession>>,
@@ -258,6 +270,81 @@ impl SessionLogStore {
         }))
     }
 
+    /// Restores a durable session hydrated from PostgreSQL 19.0 on startup.
+    pub fn restore(&self, session: HarnessSession) {
+        self.sessions
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(session.id.clone(), session);
+    }
+
+    /// Searches across all persisted `Standard` sessions (Hermes `session_search_tool`).
+    /// Never contains Ghost or Blackbox turns because those never enter `SessionLogStore`.
+    #[must_use]
+    pub fn search(&self, query: &str, limit: usize) -> Vec<SessionSearchHit> {
+        let terms: Vec<String> = query
+            .to_ascii_lowercase()
+            .split_whitespace()
+            .filter(|t| t.len() >= 2)
+            .map(ToString::to_string)
+            .collect();
+        if terms.is_empty() {
+            return Vec::new();
+        }
+        let max_hits = limit.clamp(1, 20);
+        let guard = self.sessions.read().unwrap_or_else(|e| e.into_inner());
+        let mut hits = Vec::new();
+
+        for sess in guard.values() {
+            let title_lower = sess.title.to_ascii_lowercase();
+            let title_bonus = terms
+                .iter()
+                .filter(|t| title_lower.contains(t.as_str()))
+                .count() as f64
+                * 0.5;
+
+            if let Some(ref summary) = sess.compacted_summary {
+                let s_low = summary.to_ascii_lowercase();
+                let matched = terms.iter().filter(|t| s_low.contains(t.as_str())).count() as f64;
+                if matched > 0.0 {
+                    hits.push(SessionSearchHit {
+                        session_id: sess.id.clone(),
+                        session_title: sess.title.clone(),
+                        profile: sess.profile.clone(),
+                        seq: None,
+                        role: "compacted_summary".to_string(),
+                        snippet: summary.chars().take(240).collect(),
+                        score: (matched / terms.len() as f64) + title_bonus,
+                    });
+                }
+            }
+
+            for ev in &sess.events {
+                let c_low = ev.content.to_ascii_lowercase();
+                let matched = terms.iter().filter(|t| c_low.contains(t.as_str())).count() as f64;
+                if matched > 0.0 {
+                    hits.push(SessionSearchHit {
+                        session_id: sess.id.clone(),
+                        session_title: sess.title.clone(),
+                        profile: sess.profile.clone(),
+                        seq: Some(ev.seq),
+                        role: ev.role.clone(),
+                        snippet: ev.content.chars().take(240).collect(),
+                        score: (matched / terms.len() as f64) + title_bonus,
+                    });
+                }
+            }
+        }
+
+        hits.sort_by(|a, b| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        hits.truncate(max_hits);
+        hits
+    }
+
     #[must_use]
     pub fn get(&self, session_id: &str) -> Option<HarnessSession> {
         self.sessions
@@ -336,5 +423,10 @@ mod tests {
         let exp = store.export_sharegpt(&s.id).expect("sharegpt");
         assert_eq!(exp["format"], "sharegpt-nero-v1");
         assert_eq!(exp["conversations"].as_array().expect("arr").len(), 3);
+
+        // Hermes cross-session recall search finds matches in both original and forked sessions
+        let hits = store.search("Rust debug turn content", 10);
+        assert!(hits.iter().any(|h| h.session_id == s.id));
+        assert!(hits.iter().any(|h| h.session_id == fork.id));
     }
 }

@@ -27,7 +27,7 @@ enum ArenaMode {
 #[command(
     name = "nero-rust-arena",
     version,
-    about = "NERO AI v5.1 — Executable 3-Task Rust Engineering Benchmark Harness"
+    about = "NERO AI v0.10.0 — Executable 5-Task Rust Engineering & Multi-File Benchmark Harness"
 )]
 struct Cli {
     #[arg(long, value_enum, default_value = "reference")]
@@ -48,6 +48,8 @@ struct ArenaTask {
     id: &'static str,
     domain: &'static str,
     prompt: &'static str,
+    /// Pre-existing repository files written relative to `src/` before evaluating the candidate `lib.rs`.
+    extra_files: &'static [(&'static str, &'static str)],
     reference_solution: &'static str,
     held_out_tests: &'static str,
 }
@@ -59,6 +61,7 @@ const ARENA_TASKS: &[ArenaTask] = &[
         prompt: r#"Write pure safe Rust (zero `unsafe`, zero `.unwrap()`) implementing:
 pub fn parse_kv_pairs<'a>(input: &'a str) -> Vec<(&'a str, &'a str)>
 which parses zero-copy `key=value` tokens separated by `;`, trimming whitespace and skipping empty keys or values. Return ONLY a fenced ```rust code block."#,
+        extra_files: &[],
         reference_solution: r#"/// Parses zero-copy `key=value` tokens separated by `;`, skipping malformed entries.
 #[must_use]
 pub fn parse_kv_pairs(input: &str) -> Vec<(&str, &str)> {
@@ -116,6 +119,7 @@ impl AtomicRateLimiter {
     pub fn remaining(&self) -> u64
 }
 Requirements: use `std::sync::atomic::AtomicU64` with CAS (`compare_exchange_weak` or `compare_exchange`), never underflow below 0, never exceed `capacity` on refill. Return ONLY a fenced ```rust code block."#,
+        extra_files: &[],
         reference_solution: r#"use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Lock-free thread-safe atomic token bucket with strict capacity ceiling.
@@ -228,6 +232,7 @@ impl CircuitBreaker {
     pub fn trigger_half_open(&mut self)
 }
 Rules: `failure_threshold` is clamped to at least 1. After `failure_threshold` consecutive failures, state becomes `Open` and `allow_request()` returns `Err(BreakerError::CircuitOpen)`. `trigger_half_open()` transitions `Open -> HalfOpen` (no-op otherwise). `allow_request()` succeeds in `Closed` and `HalfOpen`. `record_success()` resets failures to 0 and sets state `Closed`. A failure in `HalfOpen` immediately returns to `Open`. Return ONLY a fenced ```rust code block."#,
+        extra_files: &[],
         reference_solution: r#"/// Deterministic circuit breaker states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BreakerState {
@@ -329,6 +334,246 @@ mod held_out_tests {
 }
 "#,
     },
+    ArenaTask {
+        id: "task4-multifile-lease-guard",
+        domain: "multi_file_architecture",
+        prompt: r#"This existing crate already contains `src/types.rs` (defining `pub struct LeaseSpec { pub owner: String, pub vram_mb: u32, pub priority: u8 }`, `pub enum LeaseError { ExceedsBudget { requested: u32, budget: u32 }, LowerPriorityBlocked }`) and `src/policy.rs` (defining `pub trait PreemptionPolicy { fn can_preempt(&self, active: &LeaseSpec, incoming: &LeaseSpec) -> bool; }` and `pub struct StrictPriorityPolicy;`).
+Write `src/lib.rs` declaring `pub mod policy; pub mod types;` and implementing `pub struct LeaseCoordinator<P: policy::PreemptionPolicy>` with:
+- `pub fn new(budget_mb: u32, policy: P) -> Self`
+- `pub fn request(&mut self, spec: types::LeaseSpec) -> Result<Option<types::LeaseSpec>, types::LeaseError>` (returns `Ok(None)` if acquired directly, `Ok(Some(evicted))` if it preempted the active lease via `policy.can_preempt`, `Err(ExceedsBudget)` if `spec.vram_mb > budget_mb`, or `Err(LowerPriorityBlocked)` if blocked)
+- `pub fn release(&mut self) -> Option<types::LeaseSpec>`
+- `pub fn active(&self) -> Option<&types::LeaseSpec>`
+Zero `unsafe`, zero `.unwrap()`. Return ONLY a fenced ```rust code block for `src/lib.rs`."#,
+        extra_files: &[
+            (
+                "types.rs",
+                r#"/// Single-GPU VRAM lease specification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaseSpec {
+    pub owner: String,
+    pub vram_mb: u32,
+    pub priority: u8,
+}
+
+/// Errors produced when requesting a VRAM lease.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LeaseError {
+    ExceedsBudget { requested: u32, budget: u32 },
+    LowerPriorityBlocked,
+}
+"#,
+            ),
+            (
+                "policy.rs",
+                r#"use crate::types::LeaseSpec;
+
+/// Policy deciding whether an incoming lease may preempt an active lease.
+pub trait PreemptionPolicy {
+    fn can_preempt(&self, active: &LeaseSpec, incoming: &LeaseSpec) -> bool;
+}
+
+/// Lower numeric priority value wins (`P0` preempts `P3`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct StrictPriorityPolicy;
+
+impl PreemptionPolicy for StrictPriorityPolicy {
+    fn can_preempt(&self, active: &LeaseSpec, incoming: &LeaseSpec) -> bool {
+        incoming.priority < active.priority
+    }
+}
+"#,
+            ),
+        ],
+        reference_solution: r#"pub mod policy;
+pub mod types;
+
+use policy::PreemptionPolicy;
+use types::{LeaseError, LeaseSpec};
+
+/// Coordinates exclusive single-GPU leases using a pluggable preemption policy.
+pub struct LeaseCoordinator<P: PreemptionPolicy> {
+    budget_mb: u32,
+    policy: P,
+    active: Option<LeaseSpec>,
+}
+
+impl<P: PreemptionPolicy> LeaseCoordinator<P> {
+    /// Creates a new coordinator bounded by `budget_mb`.
+    #[must_use]
+    pub const fn new(budget_mb: u32, policy: P) -> Self {
+        Self {
+            budget_mb,
+            policy,
+            active: None,
+        }
+    }
+
+    /// Requests an exclusive VRAM lease, preempting the current holder if permitted by `policy`.
+    pub fn request(&mut self, spec: LeaseSpec) -> Result<Option<LeaseSpec>, LeaseError> {
+        if spec.vram_mb > self.budget_mb {
+            return Err(LeaseError::ExceedsBudget {
+                requested: spec.vram_mb,
+                budget: self.budget_mb,
+            });
+        }
+        if let Some(ref current) = self.active {
+            if !self.policy.can_preempt(current, &spec) {
+                return Err(LeaseError::LowerPriorityBlocked);
+            }
+            let evicted = self.active.replace(spec);
+            return Ok(evicted);
+        }
+        self.active = Some(spec);
+        Ok(None)
+    }
+
+    /// Releases the currently active lease, if any.
+    pub fn release(&mut self) -> Option<LeaseSpec> {
+        self.active.take()
+    }
+
+    /// Inspects the currently active lease.
+    #[must_use]
+    pub const fn active(&self) -> Option<&LeaseSpec> {
+        self.active.as_ref()
+    }
+}
+"#,
+        held_out_tests: r#"
+#[cfg(test)]
+mod held_out_tests {
+    use super::*;
+    use policy::StrictPriorityPolicy;
+    use types::{LeaseError, LeaseSpec};
+
+    #[test]
+    fn enforces_budget_and_cross_module_preemption_policy() {
+        let mut coord = LeaseCoordinator::new(14_800, StrictPriorityPolicy);
+        let too_big = LeaseSpec { owner: "huge".into(), vram_mb: 16_000, priority: 0 };
+        assert_eq!(
+            coord.request(too_big),
+            Err(LeaseError::ExceedsBudget { requested: 16_000, budget: 14_800 })
+        );
+
+        let dreaming = LeaseSpec { owner: "dreaming".into(), vram_mb: 14_400, priority: 3 };
+        assert_eq!(coord.request(dreaming.clone()), Ok(None));
+
+        let equal_prio = LeaseSpec { owner: "peer".into(), vram_mb: 12_000, priority: 3 };
+        assert_eq!(coord.request(equal_prio), Err(LeaseError::LowerPriorityBlocked));
+
+        let voice = LeaseSpec { owner: "voice".into(), vram_mb: 2_000, priority: 0 };
+        assert_eq!(coord.request(voice.clone()), Ok(Some(dreaming)));
+        assert_eq!(coord.active(), Some(&voice));
+        assert_eq!(coord.release(), Some(voice));
+        assert!(coord.active().is_none());
+    }
+}
+"#,
+    },
+    ArenaTask {
+        id: "task5-existing-repo-ring-log",
+        domain: "existing_repo_integration",
+        prompt: r#"This existing crate already contains `src/events.rs` defining `pub struct AuditRecord { pub seq: u64, pub actor: String, pub allowed: bool }`.
+Write `src/lib.rs` declaring `pub mod events;` and implementing a bounded ring log `pub struct BoundedAuditRing` with:
+- `pub fn new(capacity: usize) -> Self` (clamps capacity to at least 1)
+- `pub fn push(&mut self, actor: impl Into<String>, allowed: bool) -> u64` (assigns monotonic 1-based `seq` and evicts oldest record when full)
+- `pub fn len(&self) -> usize` and `pub fn is_empty(&self) -> bool`
+- `pub fn denied_records(&self) -> Vec<&events::AuditRecord>` (in chronological order)
+Zero `unsafe`, zero `.unwrap()`. Return ONLY a fenced ```rust code block for `src/lib.rs`."#,
+        extra_files: &[(
+            "events.rs",
+            r#"/// Immutable audit record stored inside the bounded ring buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuditRecord {
+    pub seq: u64,
+    pub actor: String,
+    pub allowed: bool,
+}
+"#,
+        )],
+        reference_solution: r#"pub mod events;
+
+use events::AuditRecord;
+use std::collections::VecDeque;
+
+/// Bounded chronological ring buffer for recent audit records.
+pub struct BoundedAuditRing {
+    capacity: usize,
+    next_seq: u64,
+    buf: VecDeque<AuditRecord>,
+}
+
+impl BoundedAuditRing {
+    /// Creates a bounded ring with minimum capacity 1.
+    #[must_use]
+    pub fn new(capacity: usize) -> Self {
+        let cap = capacity.max(1);
+        Self {
+            capacity: cap,
+            next_seq: 1,
+            buf: VecDeque::with_capacity(cap),
+        }
+    }
+
+    /// Appends a new record with monotonic 1-based sequence ID, evicting the oldest if full.
+    pub fn push(&mut self, actor: impl Into<String>, allowed: bool) -> u64 {
+        let seq = self.next_seq;
+        self.next_seq = self.next_seq.saturating_add(1);
+        if self.buf.len() == self.capacity {
+            let _ = self.buf.pop_front();
+        }
+        self.buf.push_back(AuditRecord {
+            seq,
+            actor: actor.into(),
+            allowed,
+        });
+        seq
+    }
+
+    /// Returns the number of currently retained records.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.buf.len()
+    }
+
+    /// Returns `true` if no records have been recorded yet.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.buf.is_empty()
+    }
+
+    /// Returns references to all retained denied records in chronological order.
+    #[must_use]
+    pub fn denied_records(&self) -> Vec<&AuditRecord> {
+        self.buf.iter().filter(|r| !r.allowed).collect()
+    }
+}
+"#,
+        held_out_tests: r#"
+#[cfg(test)]
+mod held_out_tests {
+    use super::*;
+
+    #[test]
+    fn retains_bounded_tail_with_monotonic_seq_and_filters_denied() {
+        let mut ring = BoundedAuditRing::new(3);
+        assert!(ring.is_empty());
+        assert_eq!(ring.push("a1", false), 1);
+        assert_eq!(ring.push("a2", true), 2);
+        assert_eq!(ring.push("a3", false), 3);
+        assert_eq!(ring.push("a4", false), 4);
+        assert_eq!(ring.len(), 3);
+
+        let denied = ring.denied_records();
+        assert_eq!(denied.len(), 2);
+        assert_eq!(denied[0].seq, 3);
+        assert_eq!(denied[0].actor, "a3");
+        assert_eq!(denied[1].seq, 4);
+        assert_eq!(denied[1].actor, "a4");
+    }
+}
+"#,
+    },
 ];
 
 struct TaskResult {
@@ -357,9 +602,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for task in ARENA_TASKS {
         let tr = match cli.mode {
             ArenaMode::Reference => {
-                let outcome =
-                    evaluate_in_isolated_crate(task.reference_solution, task.held_out_tests)
-                        .await?;
+                let outcome = evaluate_in_isolated_crate(
+                    task.reference_solution,
+                    task.held_out_tests,
+                    task.extra_files,
+                )
+                .await?;
                 let synthetic_diff: String = task
                     .reference_solution
                     .lines()
@@ -442,8 +690,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         architecture_score: clippy_pass,
         async_tokio_score: if results[1].tests_ok { 1.0 } else { 0.0 },
         error_handling_score: if results[2].tests_ok { 1.0 } else { 0.0 },
-        existing_repo_score: test_pass,
-        multi_file_score: test_pass,
+        multi_file_score: if results[3].tests_ok { 1.0 } else { 0.0 },
+        existing_repo_score: if results[4].tests_ok { 1.0 } else { 0.0 },
         documentation_score: doc_score,
         generated_perf_score: test_pass,
         tokens_per_sec: (avg_tps * 100.0).round() / 100.0,
@@ -514,6 +762,7 @@ struct CrateEvalOutcome {
 async fn evaluate_in_isolated_crate(
     candidate_code: &str,
     held_out_tests: &str,
+    extra_files: &[(&str, &str)],
 ) -> Result<CrateEvalOutcome, Box<dyn std::error::Error>> {
     let dir = std::env::temp_dir().join(format!("nero-arena-{}", Uuid::new_v4()));
     let src_dir = dir.join("src");
@@ -526,6 +775,13 @@ edition = "2021"
 "#;
     let lib_rs = format!("{candidate_code}\n{held_out_tests}\n");
     tokio::fs::write(dir.join("Cargo.toml"), cargo_toml).await?;
+    for (rel_path, contents) in extra_files {
+        let dest = src_dir.join(rel_path);
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        tokio::fs::write(dest, contents).await?;
+    }
     tokio::fs::write(src_dir.join("lib.rs"), lib_rs).await?;
 
     let check = run_cargo(&dir, &["check", "--all-targets"]).await?;
@@ -630,7 +886,8 @@ async fn run_openai_task(
         last_code = extract_rust_code_block(&content);
         let synthetic_diff: String = last_code.lines().map(|l| format!("+{l}\n")).collect();
         anti_clean = inspect_rust_diff(&synthetic_diff).clean;
-        last_eval = evaluate_in_isolated_crate(&last_code, task.held_out_tests).await?;
+        last_eval =
+            evaluate_in_isolated_crate(&last_code, task.held_out_tests, task.extra_files).await?;
 
         if last_eval.compile_ok && last_eval.clippy_ok && last_eval.tests_ok && anti_clean {
             break;

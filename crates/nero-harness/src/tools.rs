@@ -9,6 +9,7 @@
 //! - `sql_inspect`: Real `nero-sentinel::sql_guard` lexical/AST read-only SQL verifier
 //! - `workspace_list` / `workspace_read`: Path-jailed read-only workspace inspector (blocks `.env`/secrets)
 
+use crate::session_log::SessionLogStore;
 use crate::skills_loader::SkillCatalog;
 use nero_contracts::{MemoryMode, RiskClass};
 use nero_memory::{MemoryItem, MemoryKind, MemoryTrust, PermanentMemoryEngine};
@@ -17,7 +18,7 @@ use nero_tool_gateway::egress::{extract_http_host, is_ssrf_forbidden_host};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 const MAX_FETCH_BYTES: usize = 256 * 1024;
@@ -49,14 +50,20 @@ pub struct ToolExecutor {
     searxng_url: Option<String>,
     workspace_dir: Option<PathBuf>,
     mcp_servers: RwLock<Vec<McpServerConfig>>,
+    sessions: Arc<SessionLogStore>,
 }
 
 impl ToolExecutor {
     #[must_use]
     pub fn from_env() -> Self {
+        Self::from_env_with_sessions(Arc::new(SessionLogStore::new()))
+    }
+
+    #[must_use]
+    pub fn from_env_with_sessions(sessions: Arc<SessionLogStore>) -> Self {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(12))
-            .user_agent("NERO-AI-Harness/0.8 (+https://github.com/Mohamed-DN/nero-ai)")
+            .user_agent("NERO-AI-Harness/0.10 (+https://github.com/Mohamed-DN/nero-ai)")
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
 
@@ -98,6 +105,7 @@ impl ToolExecutor {
             searxng_url,
             workspace_dir,
             mcp_servers: RwLock::new(servers),
+            sessions,
         }
     }
 
@@ -184,6 +192,15 @@ impl ToolExecutor {
                 description: "Persist a verified fact/procedure into 10D Permanent Memory (blocked in secret_readonly & detached)."
                     .to_string(),
                 available_in_secret_readonly: false,
+                available_in_detached: false,
+            },
+            ToolDescriptor {
+                name: "session_search".to_string(),
+                category: "memory".to_string(),
+                risk_class: RiskClass::R0,
+                description: "Search persisted append-only Standard sessions & compacted summaries (Hermes cross-session recall; blocked in detached)."
+                    .to_string(),
+                available_in_secret_readonly: true,
                 available_in_detached: false,
             },
             ToolDescriptor {
@@ -352,6 +369,18 @@ impl ToolExecutor {
                     "required": ["query"]
                 }),
             ));
+            defs.push(fn_schema(
+                "session_search",
+                "Search prior persisted append-only Standard conversation sessions and compacted summaries for earlier debugging context.",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string", "description": "Keywords to match across past sessions" },
+                        "limit": { "type": "integer", "description": "Max matches (1-20)", "default": 5 }
+                    },
+                    "required": ["query"]
+                }),
+            ));
         }
 
         if mode.allows_memory_write() {
@@ -390,8 +419,8 @@ impl ToolExecutor {
     #[must_use]
     pub fn risk_class_for(tool_name: &str) -> RiskClass {
         match tool_name.replace('.', "_").as_str() {
-            "memory_search" | "skills_list" | "skills_load" | "sql_inspect" | "workspace_list"
-            | "workspace_read" => RiskClass::R0,
+            "memory_search" | "session_search" | "skills_list" | "skills_load" | "sql_inspect"
+            | "workspace_list" | "workspace_read" => RiskClass::R0,
             "web_search" | "web_fetch" | "mcp_list_tools" => RiskClass::R1,
             "memory_write" | "skill_create" | "mcp_call" => RiskClass::R2,
             _ => RiskClass::R2,
@@ -410,6 +439,7 @@ impl ToolExecutor {
             "web_search"
                 | "web_fetch"
                 | "memory_search"
+                | "session_search"
                 | "skills_list"
                 | "skills_load"
                 | "mcp_list_tools"
@@ -479,6 +509,22 @@ impl ToolExecutor {
                     "ok": true,
                     "id": saved.id.to_string(),
                     "subject": saved.subject,
+                })
+            }
+            "session_search" => {
+                if !mode.allows_memory_read() {
+                    return serde_json::json!({
+                        "ok": false,
+                        "error": "detached_mode_blocks_all_session_recall"
+                    });
+                }
+                let q = args["query"].as_str().unwrap_or_default();
+                let limit = args["limit"].as_u64().unwrap_or(5).clamp(1, 20) as usize;
+                let hits = self.sessions.search(q, limit);
+                serde_json::json!({
+                    "ok": true,
+                    "count": hits.len(),
+                    "results": hits,
                 })
             }
             "skills_list" => {

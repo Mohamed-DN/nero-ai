@@ -1,8 +1,8 @@
-# NERO AI v0.9.0
+# NERO AI v0.10.0
 
 Self-hosted personal AI operating system written in Rust (12 crates, 6 release binaries, rootless OCI image) for an NVIDIA RTX 5070 Ti 16 GB Blackwell GPU, PostgreSQL 19.0 (`PgStore` live persistence + `FORCE RLS`), Valkey 9, self-hosted SearXNG, and rootless Podman 6+.
 
-Models reason without refusal filters (`Muse-Glimmer-1.5-30B-Unbound`, `Qwen4-35B-A3B-Uncensored`). The **NERO Native Rust Harness** synthesizes the best verified patterns from `NousResearch/hermes-agent`, `deepseek-ai/deepseek-harness`, and `ryanalberts/best-of-agent-harnesses` cleanly in pure Rust: 3-tier KV-cacheable `PromptCompiler` (`SOUL.md`), DeepSeek `reasoning_content` + `reasoning_effort`, **12 real tools** (including autonomous `skill_create`), parallel read-only `JoinSet` fan-out, runaway duplicate-call guard, append-only session fork/compact/ShareGPT export, native cron scheduler, and `GET /llms.txt` — all under 9 Lifecycle Hooks, OPA v1, PostgreSQL 19 `FORCE RLS`, and zero-audit/zero-SQL **Ghost** (`secret_readonly`) & **Blackbox** (`detached`) isolation.
+Models reason without refusal filters (`Muse-Glimmer-1.5-30B-Unbound`, `Qwen4-35B-A3B-Uncensored`). The **NERO Native Rust Harness** synthesizes the best verified patterns from `NousResearch/hermes-agent`, `deepseek-ai/deepseek-harness`, and `ryanalberts/best-of-agent-harnesses` cleanly in pure Rust: 3-tier KV-cacheable `PromptCompiler` (`SOUL.md`), DeepSeek `reasoning_content` + `reasoning_effort`, **13 real tools** (including Hermes `session_search` and autonomous `skill_create`), parallel read-only `JoinSet` fan-out, runaway duplicate-call guard, PG 19.0 durable append-only session fork/compact/ShareGPT export, durable `/goal` checkpoints, background 30s 5-field UTC cron worker, and `GET /llms.txt` — all under 9 Lifecycle Hooks, OPA v1, PostgreSQL 19 `FORCE RLS`, and zero-audit/zero-SQL **Ghost** (`secret_readonly`) & **Blackbox** (`detached`) isolation.
 
 [![CI](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Mohamed-DN/nero-ai)](https://github.com/Mohamed-DN/nero-ai/releases)
@@ -31,9 +31,9 @@ Full audit with evidence and gaps: [wiki/audits/honest-4-axis-evaluation.md](wik
 | Axis | Score | Verified Today | Open Gaps (Not Proven Yet) |
 |---|---:|---|---|
 | **Idea** | **8.7 / 10** | Rust OS + uncensored Blackwell models + external deterministic Zero-Trust + pure-Rust Hermes/DeepSeek harness synthesis | Large surface area for one operator if scope expands further |
-| **Specification** | **8.2 / 10** | 27 ADRs, JSON schemas, [DESIGN.md](DESIGN.md), [CONTEXT.md](CONTEXT.md), [SOUL.md](SOUL.md), [llms.txt](llms.txt), [wiki/](wiki/index.md), 16 OPA tests | Legacy ADRs (`0001–0020`) still mention early Python/PG18 phase plans |
-| **Implementation** | **8.6 / 10** | 12 pure-Rust crates (`clippy -D warnings`, 0 `redis` crates), **real PG 19.0 write-through & restart hydration (`PgStore` + `FORCE RLS`)**, **zero-audit / zero-SQL Ghost & Blackbox isolation**, **3-tier KV-cacheable `PromptCompiler` + DeepSeek `reasoning_content`/`reasoning_effort` + 12 real tools (`skill_create`) + parallel `JoinSet` fan-out + runaway guard + Session Fork/Compact/ShareGPT + Cron Scheduler + `/llms.txt`**, local-only `*.darknero.com` Caddy proxy, live Basalt STQ, Phoenix OTLP, Qdrant 1024-dim, VictoriaMetrics, Grafana 13, Qwen3-TTS + Faster Whisper, 6/6 CI | Session logs, `/goal` checkpoints & cron ticks still in RAM (memories/missions/goals/audit persist in PG 19.0); Playwright not embedded in Rust OCI; Proxmox API v2 untested on live host; `wasmtime` WASI runner spec-only |
-| **Product** | **7.7 / 10** | Downloadable [v0.9.0 release](https://github.com/Mohamed-DN/nero-ai/releases), restart-durable PG 19.0 state, bilingual `EN \| IT` Mission Control (`/`) with Private Vault, Reasoning Effort, Sessions Fork/Compact/ShareGPT, Cron Scheduler & 12-tool Runner + public site (`/site`) built from [DESIGN.md](DESIGN.md), local `*.darknero.com` proxy | Windows `hosts` mapping requires running `setup-darknero-hosts.ps1` once as Admin; Windows Podman still uses SSH loopback bridges for Basalt/Ollama; no multi-day overnight run logged yet |
+| **Specification** | **8.6 / 10** | 27 ADRs (legacy Python/PG18 decisions explicitly marked superseded), 7 PG19 migrations, JSON schemas, [DESIGN.md](DESIGN.md), [CONTEXT.md](CONTEXT.md), [SOUL.md](SOUL.md), [llms.txt](llms.txt), [wiki/](wiki/index.md), 16 OPA tests | Full historical rewrite of superseded ADR bodies intentionally deferred |
+| **Implementation** | **9.0 / 10** | 12 pure-Rust crates (`clippy -D warnings`, 0 `redis` crates), **full PG 19.0 write-through & restart hydration (`memory.items` FORCE RLS, `tasks.missions`, `goals.items`, `tasks.harness_sessions`, `tasks.goal_runs`, `tasks.scheduled_jobs`, `security.audit_events`)**, **zero-audit / zero-SQL Ghost & Blackbox isolation**, **13 real tools (`session_search`, `skill_create`)**, **3-tier KV `PromptCompiler` + DeepSeek `reasoning_content`/`reasoning_effort` + parallel `JoinSet` + runaway guard + 5-field UTC background Cron Worker + 5-task multi-file Rust Arena**, local `*.darknero.com` proxy, live Basalt STQ, Phoenix, Qdrant, VM, Grafana, Voice, 6/6 CI | Playwright MCP browser sidecar optional; Proxmox API v2 untested on live host; `wasmtime` WASI runner spec-only |
+| **Product** | **8.2 / 10** | Downloadable [v0.10.0 release](https://github.com/Mohamed-DN/nero-ai/releases), full PG 19.0 durability across restarts, one-click Windows launcher ([scripts/start-nero.ps1](scripts/start-nero.ps1) + RAM guard), bilingual `EN \| IT` Mission Control (`/`) & `/site` built from [DESIGN.md](DESIGN.md), local `*.darknero.com` proxy | Windows `hosts` mapping requires running `setup-darknero-hosts.ps1` once as Admin; Windows Podman still uses SSH loopback bridges for Basalt/Ollama; no multi-day overnight run logged yet |
 
 ---
 
@@ -52,11 +52,15 @@ Operating rules in [AGENTS.md](AGENTS.md) and [wiki/concepts/four-stack-engineer
 ## Quick Start
 
 ### Download Prebuilt Binaries
-Grab `nero-ai-v0.9.0-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Mohamed-DN/nero-ai/releases).
+Grab `nero-ai-v0.10.0-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Mohamed-DN/nero-ai/releases).
 
 ### Run the Rootless Podman Stack (PG 19.0 + Valkey 9 + SearXNG + `*.darknero.com` + Observability)
 ```bash
-podman build --network=host -t localhost/nero-os:0.9.0 -f Containerfile .
+# Windows one-click launcher (RAM check + Podman core/observability + SSH bridges; optional -WithBasalt -WithVoice):
+powershell -ExecutionPolicy Bypass -File scripts/start-nero.ps1
+
+# Or manual Podman build & compose:
+podman build --network=host -t localhost/nero-os:0.10.0 -f Containerfile .
 podman compose \
   -f infrastructure/podman/podman-compose.yml \
   -f infrastructure/podman/podman-compose.observability.yml up -d

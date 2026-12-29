@@ -1,4 +1,4 @@
-# NERO AI v0.9.0 — Machine-Readable Agent Index (`llms.txt`)
+# NERO AI v0.10.0 — Machine-Readable Agent Index (`llms.txt`)
 
 > Self-hosted 12-crate pure-Rust personal autonomous AI operating system for RTX 5070 Ti 16 GB Blackwell, PostgreSQL 19.0 (`FORCE RLS`), Valkey 9 (zero Redis), OPA v1, self-hosted SearXNG, and local `*.darknero.com` routing.
 
@@ -15,11 +15,11 @@
 ## Local Control Plane & MCP Endpoints (`127.0.0.1:8000` / `api.darknero.com:8080`)
 - `GET /llms.txt` — This machine-readable index
 - `GET /api/v1/health` — Live runtime, PG19, Valkey 9, OPA v1, and pinned MCP count
-- `GET /api/v1/persistence/status` — Live PostgreSQL 19.0 SQL row counts (`memory.items`, `tasks.missions`, `goals.items`, `security.audit_events`) + audit chain verification
-- `GET /api/v1/harness/capabilities` — Complete inventory of 12 real tools, 9 Lifecycle Hooks, 3-Tier Prompt Compiler, Session Fork/Compact/ShareGPT, Cron Scheduler, and SearXNG reachability
+- `GET /api/v1/persistence/status` — Live PostgreSQL 19.0 SQL row counts (`memory.items`, `tasks.missions`, `goals.items`, `tasks.harness_sessions`, `tasks.goal_runs`, `tasks.scheduled_jobs`, `security.audit_events`) + audit chain verification
+- `GET /api/v1/harness/capabilities` — Complete inventory of 13 real tools (including Hermes `session_search` & `skill_create`), 9 Lifecycle Hooks, 3-Tier Prompt Compiler, Durable Session Fork/Compact/ShareGPT, Background 30s Cron Worker, and SearXNG reachability
 - `POST /api/v1/chat` — Grounded ReAct chat supporting `memory_mode` (`standard`, `secret_readonly` Ghost, `detached` Blackbox), `reasoning_effort`, `session_id`, `enable_tools`, `active_skills`
 - `POST /api/v1/harness/tools/execute` — Direct Zero-Trust tool execution (`PreToolUse` -> OPA `ToolGateway` -> real Rust executor -> `PostToolUse`)
 - `POST /mcp` — Built-in Streamable HTTP MCP JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`) with SHA-256 pinned descriptors
 - `GET/POST /api/v1/harness/sessions` + `/{id}/fork` + `/{id}/compact` + `/{id}/sharegpt` — DeepSeek `dsh` session fork + Hermes compaction & ShareGPT export
-- `GET/POST /api/v1/harness/schedules` + `/{id}/run` — Native Rust cron automation templates
+- `GET/POST /api/v1/harness/schedules` + `/{id}/run` + `/tick` — Native Rust 5-field UTC cron scheduler with PG19 persistence & background 30s worker
 - `GET /api/v1/domains` — Local-only `*.darknero.com:8080` routing map

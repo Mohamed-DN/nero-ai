@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NERO AI v0.9.0 — Mission Control</title>
+  <title>NERO AI v0.10.0 — Mission Control</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -287,7 +287,7 @@
       <div>
         <div class="brand">
           <div class="brand-left"><span class="brand-dot"></span>NERO AI</div>
-          <span class="ver" id="verTag">v0.9.0</span>
+          <span class="ver" id="verTag">v0.10.0</span>
         </div>
 
         <nav class="nav-group" aria-label="Workspaces">
@@ -301,7 +301,7 @@
           </button>
           <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)">
             <span data-i18n="nav_harness">Harness, Tools &amp; /goal</span>
-            <span class="nav-count" id="navToolsCount">12</span>
+            <span class="nav-count" id="navToolsCount">13</span>
           </button>
           <button class="nav-btn" data-view="observability" onclick="switchView('observability', this)">
             <span data-i18n="nav_obs">Observability &amp; Vector</span>
@@ -324,6 +324,7 @@
           <div class="sys-row"><span><span class="dot" id="dotOpa"></span>OPA v1</span><span class="mono muted" id="lblOpa">...</span></div>
           <div class="sys-row"><span><span class="dot" id="dotBas"></span>Basalt STQ</span><span class="mono muted" id="lblBas">...</span></div>
           <div class="sys-row"><span><span class="dot" id="dotSx"></span>SearXNG</span><span class="mono muted" id="lblSx">...</span></div>
+          <div class="sys-row"><span><span class="dot ok" id="dotCron"></span>Cron Worker</span><span class="mono muted" id="lblCron">30s</span></div>
         </div>
       </div>
 
@@ -345,8 +346,8 @@
     <main class="workspace">
       <header class="topbar">
         <div>
-          <div class="top-title" id="topViewTitle">NERO AI v0.9.0 — RUST MISSION CONTROL</div>
-          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · PG19 Live Store + Valkey 9 + OPA v1 · Hermes × DeepSeek Native Harness · *.darknero.com Local</div>
+          <div class="top-title" id="topViewTitle">NERO AI v0.10.0 — RUST MISSION CONTROL</div>
+          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · Full PG19 Durability (Mem/Sessions/Goals/Cron) + Valkey 9 + OPA v1 · 13-Tool Hermes × DeepSeek Harness</div>
         </div>
         <div class="top-actions">
           <input id="adminTokenInput" type="password" placeholder="Admin Token" data-i18n-ph="ph_admin" style="width: 148px;" />
@@ -518,7 +519,7 @@
             <div id="harSummary" class="muted" style="margin-bottom:12px;">Loading harness inventory...</div>
             <div class="grid-even">
               <div>
-                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_tools_lbl">Active Real Tools (12)</div>
+                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_tools_lbl">Active Real Tools (13)</div>
                 <div id="harToolsList" class="muted"></div>
               </div>
               <div>
@@ -544,6 +545,7 @@
                 <option value="sql_inspect">sql_inspect</option>
                 <option value="memory_search">memory_search</option>
                 <option value="memory_write">memory_write</option>
+                <option value="session_search">session_search (Hermes)</option>
                 <option value="skill_create">skill_create (Hermes)</option>
               </select>
               <select id="toolExecMode" style="width:185px;">
@@ -605,9 +607,19 @@
 
             <div class="panel">
               <div class="panel-head">
-                <h2 data-i18n="sched_title">Native Rust Cron Scheduler (Opt-In Templates)</h2>
-                <span class="pill" id="schedulesBadge">0</span>
+                <h2 data-i18n="sched_title">Native Rust Cron Scheduler (PG19 Durable + 30s Worker)</h2>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="pill" id="schedulesBadge">0</span>
+                  <button onclick="tickDueSchedules()" data-i18n="btn_tick">Tick Due</button>
+                </div>
               </div>
+              <div class="form-inline">
+                <input id="schedNameInput" placeholder="Job name..." data-i18n-ph="ph_sched_name" style="min-width:120px;" />
+                <input id="schedCronInput" class="mono" value="*/15 * * * *" style="max-width:124px;" aria-label="5-field UTC cron" />
+                <input id="schedPromptInput" placeholder="Prompt to run as /goal..." data-i18n-ph="ph_sched_prompt" />
+                <button class="primary" onclick="createScheduleJob()" data-i18n="btn_add_sched">Add</button>
+              </div>
+              <div id="schedErrOut" class="muted mono" style="color:var(--danger);margin-bottom:8px;display:none;"></div>
               <div id="schedulesList" class="muted">Loading schedules...</div>
             </div>
           </div>
@@ -749,7 +761,7 @@
         nav_console: 'Console & Chat', nav_vault: 'Private Vault', nav_harness: 'Harness, Tools & /goal',
         nav_obs: 'Observability & Vector', nav_sentinel: 'Sentinel DBA Fleet', nav_gov: 'Governance & Audit',
         rail_status: 'Live Runtime', btn_site: 'Site / Wiki',
-        top_sub: '12-Crate Rust OS · PG19 Live Store + Valkey 9 + OPA v1 · Hermes × DeepSeek Native Harness · *.darknero.com Local',
+        top_sub: '12-Crate Rust OS · Full PG19 Durability (Mem/Sessions/Goals/Cron) + Valkey 9 + OPA v1 · 13-Tool Hermes × DeepSeek Harness',
         btn_refresh: 'Refresh', kpi_speed: 'Last Decode Speed', kpi_gpu: 'RTX 5070 Ti Lease',
         kpi_mem: '10D Memory + Vectors', kpi_audit: 'Audit Chain & Hooks',
         chat_title: 'Standard Chat (Memory Read+Write + Live Tools)', lbl_tools: 'Tools (Web/MCP/Skills)',
@@ -763,10 +775,12 @@
         bb_empty: 'Detached Blackbox ready in volatile RAM only. Zero memory context in, zero memory or traces out.',
         btn_burn: 'Burn RAM', proof_wait: 'Backend proof headers will appear here after your first turn.',
         har_cap_title: 'NERO Native Rust Harness — Live Capabilities (Real Tools, Hooks, MCP, Skills)',
-        har_tools_lbl: 'Active Real Tools (12)', har_skills_lbl: 'Disk-Backed Skills (skills/) & MCP Servers',
-        sess_title: 'Append-Only Sessions (Fork · Compact · ShareGPT)', btn_new_sess: 'New Session',
+        har_tools_lbl: 'Active Real Tools (13)', har_skills_lbl: 'Disk-Backed Skills (skills/) & MCP Servers',
+        sess_title: 'Append-Only Sessions (PG19 Durable · Fork · Compact · ShareGPT)', btn_new_sess: 'New Session',
         ph_sess: 'New session title (e.g. PG19 query plan debug)...',
-        sched_title: 'Native Rust Cron Scheduler (Opt-In Templates)',
+        sched_title: 'Native Rust Cron Scheduler (PG19 Durable + 30s Worker)',
+        btn_tick: 'Tick Due', btn_add_sched: 'Add',
+        ph_sched_name: 'Job name...', ph_sched_prompt: 'Prompt to run as /goal...',
         tool_play_title: 'Live Tool Runner (PreToolUse Hook → OPA ToolGateway → Real Rust Executor → PostToolUse)',
         btn_run_tool: 'Execute Tool', btn_start_goal: 'Start /goal',
         hooks_test_title: 'Deterministic Hook Verifier', btn_test_sql: 'SQL Drop Block',
@@ -790,7 +804,7 @@
         nav_console: 'Console e Chat', nav_vault: 'Vault Privato', nav_harness: 'Harness, Tool e /goal',
         nav_obs: 'Observability e Vettori', nav_sentinel: 'Flotta Sentinel DBA', nav_gov: 'Governance e Audit',
         rail_status: 'Runtime Attivo', btn_site: 'Sito / Wiki',
-        top_sub: 'OS Rust 12 Crate · PG19 Live Store + Valkey 9 + OPA v1 · Harness Nativo Hermes × DeepSeek · *.darknero.com Locale',
+        top_sub: 'OS Rust 12 Crate · Durabilità PG19 Completa (Mem/Sessioni/Goal/Cron) + Valkey 9 + OPA v1 · Harness 13 Tool Hermes × DeepSeek',
         btn_refresh: 'Aggiorna', kpi_speed: 'Ultima Velocità Decode', kpi_gpu: 'Lease RTX 5070 Ti',
         kpi_mem: 'Memoria 10D + Vettori', kpi_audit: 'Audit Chain e Hooks',
         chat_title: 'Chat Standard (Memoria Lettura+Scrittura + Tool Live)', lbl_tools: 'Tool (Web/MCP/Skills)',
@@ -804,10 +818,12 @@
         bb_empty: 'Blackbox staccata pronta solo in RAM volatile. Zero contesto memoria in ingresso, zero salvataggi in uscita.',
         btn_burn: 'Azzera RAM', proof_wait: 'Gli header di prova dal backend Rust compariranno qui dopo il primo turno.',
         har_cap_title: 'NERO Native Rust Harness — Capacità Reali (Tool, Hooks, MCP, Skills)',
-        har_tools_lbl: 'Tool Reali Attivi (12)', har_skills_lbl: 'Skill su Disco (skills/) e Server MCP',
-        sess_title: 'Sessioni Append-Only (Fork · Compact · ShareGPT)', btn_new_sess: 'Nuova Sessione',
+        har_tools_lbl: 'Tool Reali Attivi (13)', har_skills_lbl: 'Skill su Disco (skills/) e Server MCP',
+        sess_title: 'Sessioni Append-Only (PG19 Durevoli · Fork · Compact · ShareGPT)', btn_new_sess: 'Nuova Sessione',
         ph_sess: 'Titolo nuova sessione (es. Debug piani PG19)...',
-        sched_title: 'Cron Scheduler Nativo Rust (Template Opt-In)',
+        sched_title: 'Cron Scheduler Nativo Rust (PG19 Durevole + Worker 30s)',
+        btn_tick: 'Controlla Scadenze', btn_add_sched: 'Aggiungi',
+        ph_sched_name: 'Nome job...', ph_sched_prompt: 'Prompt da avviare come /goal...',
         tool_play_title: 'Esecutore Tool Live (PreToolUse Hook → OPA ToolGateway → Executor Rust → PostToolUse)',
         btn_run_tool: 'Esegui Tool', btn_start_goal: 'Avvia /goal',
         hooks_test_title: 'Verifica Deterministica Hooks', btn_test_sql: 'Blocco SQL Drop',
@@ -968,7 +984,10 @@
         kb.textContent = killSwitchEnabled ? t('kill_on') : t('kill_off');
         kb.className = killSwitchEnabled ? 'ok-btn' : 'danger';
 
-        setDot('dotPg', 'lblPg', data.governance.postgres_connected, pg.connected ? `LIVE (${pg.memory_items_pg}m)` : 'LIVE', 'LOCAL');
+        setDot('dotPg', 'lblPg', data.governance.postgres_connected, pg.connected ? `LIVE (${pg.memory_items_pg}m·${pg.sessions_pg}s·${pg.goal_runs_pg}g)` : 'LIVE', 'LOCAL');
+        const pgLblEl = document.getElementById('lblPg');
+        if (pg.connected) pgLblEl.title = `PG19 rows — memories:${pg.memory_items_pg} missions:${pg.missions_pg} sessions:${pg.sessions_pg} goal_runs:${pg.goal_runs_pg} schedules:${pg.schedules_pg} audit:${pg.audit_events_pg}`;
+        setDot('dotCron', 'lblCron', !data.governance.kill_switch, 'ON 30s', 'PAUSED');
         setDot('dotVk', 'lblVk', data.governance.valkey_connected, 'LIVE', 'LOCAL');
         setDot('dotOpa', 'lblOpa', data.governance.opa_connected, 'LIVE', 'LOCAL');
         setDot('dotSx', 'lblSx', cap.web_access && cap.web_access.searxng_reachable, 'LIVE', 'FALLBACK');
@@ -1236,6 +1255,7 @@
         sql_inspect: '{"sql":"SELECT 1; DROP TABLE users;"}',
         memory_search: '{"query":"E0382","limit":3}',
         memory_write: '{"subject":"test-note","content":"Should be blocked in Ghost/Blackbox"}',
+        session_search: '{"query":"PG19","limit":5}',
         skill_create: '{"name":"pg19-bloat-audit","description":"Check PG19 dead tuples safely","instructions":"Run read-only pg_stat_user_tables inspection via sql_inspect."}'
       };
       document.getElementById('toolExecArgs').value = samples[name] || '{}';
@@ -1378,13 +1398,40 @@
       box.innerHTML = jobs.map(j => `<div class="row">
         <div>
           <strong>${esc(j.name)}</strong> <span class="pill ${j.enabled?'ok':'warn'}">${j.enabled?'ON':'OFF'}</span>
-          <div class="muted mono">${esc(j.cron_expr)} · ${esc(j.profile)} · runs: ${j.run_count}</div>
+          <div class="muted mono">${esc(j.cron_expr)} · ${esc(j.profile)} · runs: ${j.run_count}${j.next_run_utc ? ' · next: ' + esc(j.next_run_utc.slice(0,16).replace('T',' ')) + 'Z' : ''}</div>
         </div>
         <div style="display:flex;gap:5px;">
           <button onclick="toggleSchedule('${esc(j.id)}', ${!j.enabled})">${j.enabled?'Disable':'Enable'}</button>
           <button class="primary" onclick="runScheduleNow('${esc(j.id)}')">Run</button>
         </div>
       </div>`).join('');
+    }
+
+    async function createScheduleJob() {
+      const name = document.getElementById('schedNameInput').value.trim();
+      const cron_expr = document.getElementById('schedCronInput').value.trim();
+      const prompt = document.getElementById('schedPromptInput').value.trim();
+      const errEl = document.getElementById('schedErrOut');
+      if (!name || !prompt) { errEl.style.display = 'block'; errEl.textContent = 'Name and prompt are required.'; return; }
+      const res = await fetch('/api/v1/harness/schedules', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name, cron_expr, profile: 'general', prompt, enabled: false })
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        errEl.style.display = 'block';
+        errEl.textContent = d.error || 'Invalid cron expression (need 5 UTC fields, e.g. */15 * * * *)';
+        return;
+      }
+      errEl.style.display = 'none';
+      document.getElementById('schedNameInput').value = '';
+      document.getElementById('schedPromptInput').value = '';
+      await refreshAll();
+    }
+
+    async function tickDueSchedules() {
+      await fetch('/api/v1/harness/schedules/tick', { method: 'POST' });
+      await refreshAll();
     }
 
     async function toggleSchedule(id, enabled) {
