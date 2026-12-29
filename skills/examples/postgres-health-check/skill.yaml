@@ -8,7 +8,7 @@ metadata:
   signed_by: null
 spec:
   description: >
-    Inspects a homelab PostgreSQL 18 cluster (connections, bloat, autovacuum
+    Inspects a homelab PostgreSQL 19.0 cluster (connections, bloat, autovacuum
     including Temporal executions_visibility, replication lag, HNSW cache hit
     ratio, and pgBackRest status) and returns a structured read-only report.
   agent: nero-ops

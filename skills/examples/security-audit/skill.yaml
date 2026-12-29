@@ -1,0 +1,44 @@
+apiVersion: nero.ai/v3
+kind: Skill
+metadata:
+  name: zero-trust-security-audit
+  version: 1.0.0
+  author: nero-guardian
+  skill_kind: procedure
+  signed_by: null
+spec:
+  description: >
+    Verifies OPA v1 policy gates, SQL Guard read-only lexical/AST enforcement,
+    Anti-SSRF egress rules, MCP SHA-256 descriptor pinning, secret redaction
+    PostToolUse hooks, and MemoryMode isolation (Ghost read-only / Blackbox detached).
+  agent: nero-guardian
+  risk_class: R0
+  dependencies:
+    - tool:sql_inspect
+    - tool:mcp_list_tools
+  inputs_schema: schemas/input.json
+  outputs_schema: schemas/audit.json
+  permissions:
+    database:
+      access: read-only
+      targets:
+        - nero-pg19-core
+    filesystem:
+      access: workspace-only
+    network:
+      egress: none
+  execution:
+    runtime: sandbox
+    timeout_seconds: 90
+    max_retries: 1
+    idempotent: true
+  validation:
+    unit_tests: tests/unit/
+    integration_tests: tests/integration/
+    eval_set: evals/golden.jsonl
+    min_success_rate: 0.98
+    security_review: required
+  lifecycle:
+    status: active
+    allow_auto_promote_low_risk: false
+    require_admin_signature: true

@@ -1,18 +1,16 @@
-//! Non-Stop Autonomous `/goal` Loop Engine with Resumable Checkpoints & Anti-Premature-Stop Gate.
-//!
-//! Combines:
-//! - Persistent Goal Execution (`Plan -> Act -> Observe -> Verify -> Checkpoint -> Repeat`)
-//! - `Stop` Hook Gate: refuses premature completion whenever acceptance criteria remain unmet
-//! - UC Berkeley MAST Anti-Stall Guard: pivots strategy instead of repeating failed steps
-//! - JetBrains Observation Masking on long-horizon runs to keep KV cache lean on RTX 5070 Ti
-//! - Full integration with `ModelRouter` (Basalt Muse Glimmer / Qwen4 STQ -> Ollama failover)
-//!   and `PermanentMemoryEngine` (HippoRAG 2 grounding + episodic writeback).
+//! Non-Stop Autonomous `/goal` Loop Engine with Resumable Checkpoints,
+//! Real Tool Execution, `MemoryMode` Isolation & Anti-Premature-Stop Gate.
 
+use crate::agent_loop::{run_agent_turn, AgentTurnInput, ToolTraceEntry};
 use crate::hooks::{HookEngine, HookEvent, HookInvocation, HookVerdictKind};
+use crate::skills_loader::SkillCatalog;
+use crate::tools::ToolExecutor;
 use jiff::Timestamp;
 use nero_cognitive::{MastRuntimeGuard, ReflexRouter};
+use nero_contracts::MemoryMode;
 use nero_memory::{MemoryItem, MemoryKind, MemoryTrust, PermanentMemoryEngine};
-use nero_model_router::{ChatCompletionRequest, ModelRouter};
+use nero_model_router::ModelRouter;
+use nero_tool_gateway::ToolGateway;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -41,6 +39,7 @@ pub struct GoalCheckpoint {
     pub iteration: u32,
     pub model_profile: String,
     pub summary: String,
+    pub tool_traces: Vec<ToolTraceEntry>,
     pub stop_hook_verdict: HookVerdictKind,
     pub remaining_criteria: usize,
     pub recorded_at: Timestamp,
@@ -51,6 +50,8 @@ pub struct GoalRun {
     pub id: String,
     pub objective: String,
     pub profile: String,
+    pub memory_mode: MemoryMode,
+    pub enable_tools: bool,
     pub status: GoalRunStatus,
     pub max_iterations: u32,
     pub current_iteration: u32,
@@ -69,6 +70,10 @@ pub struct StartGoalRequest {
     pub profile: String,
     #[serde(default = "default_max_iters")]
     pub max_iterations: u32,
+    #[serde(default)]
+    pub memory_mode: MemoryMode,
+    #[serde(default = "default_true")]
+    pub enable_tools: bool,
     /// Concrete verifiable criteria that MUST all pass before the `Stop` hook permits termination.
     #[serde(default)]
     pub acceptance_criteria: Vec<String>,
@@ -79,6 +84,9 @@ fn default_profile() -> String {
 }
 const fn default_max_iters() -> u32 {
     8
+}
+const fn default_true() -> bool {
+    true
 }
 
 /// Thread-safe manager for autonomous non-stop `/goal` runs.
@@ -134,6 +142,8 @@ impl GoalHarnessEngine {
             id: Uuid::new_v4().to_string(),
             objective: req.objective.clone(),
             profile,
+            memory_mode: req.memory_mode,
+            enable_tools: req.enable_tools,
             status: GoalRunStatus::Running,
             max_iterations: req.max_iterations.clamp(1, 100),
             current_iteration: 0,
@@ -150,15 +160,17 @@ impl GoalHarnessEngine {
         run
     }
 
-    /// Advances a `/goal` run by one verified Plan -> Act -> Hook-Gate -> Checkpoint step.
-    /// If `llm_router` is reachable, invokes the live RTX 5070 Ti model; otherwise runs
-    /// deterministic structured planning so CI & offline tests remain reproducible.
+    /// Advances a `/goal` run by one verified Plan -> Tool-Act -> Hook-Gate -> Checkpoint step.
+    #[allow(clippy::too_many_arguments)]
     pub async fn step_once(
         &self,
         run_id: &str,
         hooks: &HookEngine,
+        gateway: &Arc<ToolGateway>,
+        executor: &ToolExecutor,
         router: &Arc<ModelRouter>,
         memory: &PermanentMemoryEngine,
+        skills: &SkillCatalog,
         satisfied_criterion_ids: &[String],
     ) -> Option<GoalRun> {
         let mut run = self
@@ -180,22 +192,12 @@ impl GoalHarnessEngine {
 
         run.current_iteration += 1;
 
-        // Apply newly verified evidence to criteria
         for crit in &mut run.criteria {
             if satisfied_criterion_ids.contains(&crit.id) {
                 crit.satisfied = true;
                 crit.evidence = Some(format!("verified_at_iter_{}", run.current_iteration));
             }
         }
-
-        // Ground iteration with HippoRAG 2 Multi-Hop PPR
-        let scopes = vec!["global".to_string(), "shared:agents".to_string()];
-        let mem_hits = memory.multi_hop_ppr_search(&run.objective, &scopes, false, 3);
-        let mem_ctx = mem_hits
-            .iter()
-            .map(|h| format!("- {}: {}", h.item.subject, h.item.content))
-            .collect::<Vec<_>>()
-            .join("\n");
 
         let unmet: Vec<String> = run
             .criteria
@@ -204,44 +206,51 @@ impl GoalHarnessEngine {
             .map(|c| format!("{}: {}", c.id, c.description))
             .collect();
 
-        // Attempt live LLM reasoning step (falls back cleanly if offline/unconfigured)
         let prompt = format!(
-            "Goal: {}\nIteration: {}/{}\nUnmet criteria: {:?}\nMemory:\n{}\n\
-             Produce concise next engineering step and verification evidence.",
-            run.objective, run.current_iteration, run.max_iterations, unmet, mem_ctx
+            "Goal: {}\nIteration: {}/{}\nUnmet criteria: {:?}\n\
+             Use available tools (web_search, web_fetch, skills_list, mcp_list_tools, sql_inspect) \
+             when needed, and produce a concise verified next engineering step.",
+            run.objective, run.current_iteration, run.max_iterations, unmet
         );
-        let step_summary = match router
-            .route_chat_completion(&ChatCompletionRequest {
-                model: run.profile.clone(),
-                messages: vec![serde_json::json!({ "role": "user", "content": prompt })],
+
+        let (step_summary, tool_traces) = match run_agent_turn(
+            AgentTurnInput {
+                run_id: &run.id,
+                profile: &run.profile,
+                routed_agent: &format!("goal-harness:{}", run.profile),
+                message: &prompt,
+                history: &[],
+                memory_mode: run.memory_mode,
+                enable_tools: run.enable_tools,
+                active_skills: &[],
                 temperature: Some(0.2),
-                max_tokens: Some(512),
-            })
-            .await
+                max_tokens: Some(768),
+                max_tool_rounds: 3,
+                version: "0.8.0",
+            },
+            router,
+            hooks,
+            gateway,
+            executor,
+            memory,
+            skills,
+        )
+        .await
         {
-            Ok(raw) => {
-                let c = raw["choices"][0]["message"]["content"]
-                    .as_str()
-                    .unwrap_or_default();
-                if !c.trim().is_empty() {
-                    c.chars().take(300).collect()
-                } else {
-                    raw["choices"][0]["message"]["reasoning"]
-                        .as_str()
-                        .unwrap_or("reasoning_step_completed")
-                        .chars()
-                        .take(300)
-                        .collect()
-                }
-            }
-            Err(_) => format!(
-                "Checkpoint iteration {} executed (remaining criteria: {})",
-                run.current_iteration,
-                unmet.len()
+            Ok(turn) => (
+                turn.reply.chars().take(400).collect::<String>(),
+                turn.tool_traces,
+            ),
+            Err(_) => (
+                format!(
+                    "Checkpoint iteration {} executed (remaining criteria: {})",
+                    run.current_iteration,
+                    unmet.len()
+                ),
+                Vec::new(),
             ),
         };
 
-        // MAST anti-stall check
         let mast_verdict = self
             .mast
             .record_action(&run.id, &run.profile, &step_summary);
@@ -251,14 +260,16 @@ impl GoalHarnessEngine {
             format!("MAST_PIVOT_REQUIRED: {}", mast_verdict.reason)
         };
 
-        // Fire Stop hook gate: blocks premature stop until EVERY criterion is satisfied!
         let stop_eval = hooks
             .fire(&HookInvocation {
                 run_id: run.id.clone(),
                 agent: format!("goal-harness:{}", run.profile),
                 event: HookEvent::Stop,
                 tool_name: None,
-                payload: serde_json::json!({ "iteration": run.current_iteration }),
+                payload: serde_json::json!({
+                    "iteration": run.current_iteration,
+                    "_memory_mode": run.memory_mode.as_str(),
+                }),
                 unmet_criteria: unmet.clone(),
             })
             .await;
@@ -267,6 +278,7 @@ impl GoalHarnessEngine {
             iteration: run.current_iteration,
             model_profile: run.profile.clone(),
             summary: summary_with_mast.clone(),
+            tool_traces,
             stop_hook_verdict: stop_eval.verdict,
             remaining_criteria: unmet.len(),
             recorded_at: Timestamp::now(),
@@ -275,15 +287,18 @@ impl GoalHarnessEngine {
         if stop_eval.verdict == HookVerdictKind::Allow && unmet.is_empty() {
             run.status = GoalRunStatus::Completed;
             run.final_summary = Some(summary_with_mast.clone());
-            let mut ep = MemoryItem::new(
-                MemoryKind::Episode,
-                format!("goal-complete:{}", run.id),
-                format!("Completed goal '{}': {}", run.objective, summary_with_mast),
-                MemoryTrust::Verified,
-            );
-            ep.source_type = "goal_harness".to_string();
-            ep.source_ref = run.id.clone();
-            let _ = memory.ingest(ep);
+            // Respect MemoryMode: NEVER persist completion episode in secret_readonly or detached!
+            if run.memory_mode.allows_memory_write() {
+                let mut ep = MemoryItem::new(
+                    MemoryKind::Episode,
+                    format!("goal-complete:{}", run.id),
+                    format!("Completed goal '{}': {}", run.objective, summary_with_mast),
+                    MemoryTrust::Verified,
+                );
+                ep.source_type = "goal_harness".to_string();
+                ep.source_ref = run.id.clone();
+                let _ = memory.ingest(ep);
+            }
         }
 
         run.updated_at = Timestamp::now();
@@ -338,23 +353,37 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn goal_loop_blocks_premature_stop_until_all_criteria_verified() {
+    async fn goal_loop_blocks_premature_stop_and_respects_secret_readonly_mode() {
         let harness = GoalHarnessEngine::new();
         let hooks = HookEngine::new();
+        let gateway = Arc::new(ToolGateway::new());
+        let executor = ToolExecutor::from_env();
         let router = Arc::new(ModelRouter::with_default_nero_profiles());
         let mem = PermanentMemoryEngine::new(true);
+        let skills = SkillCatalog::from_env_or_default();
+        let initial_mem_len = mem.list_items().len();
 
         let created = harness.create_run(&StartGoalRequest {
             objective: "Build & verify Rust lock-free crate".to_string(),
             profile: "auto".to_string(),
             max_iterations: 5,
+            memory_mode: MemoryMode::SecretReadOnly,
+            enable_tools: false,
             acceptance_criteria: vec!["clippy_clean".to_string(), "all_tests_green".to_string()],
         });
         assert_eq!(created.profile, "coder");
 
-        // Iteration 1: only crit-1 satisfied -> Stop hook MUST block stop!
         let r1 = harness
-            .step_once(&created.id, &hooks, &router, &mem, &["crit-1".to_string()])
+            .step_once(
+                &created.id,
+                &hooks,
+                &gateway,
+                &executor,
+                &router,
+                &mem,
+                &skills,
+                &["crit-1".to_string()],
+            )
             .await
             .expect("step 1");
         assert_eq!(r1.status, GoalRunStatus::Running);
@@ -363,12 +392,22 @@ mod tests {
             HookVerdictKind::BlockStop
         );
 
-        // Iteration 2: crit-2 satisfied -> Stop hook allows completion!
         let r2 = harness
-            .step_once(&created.id, &hooks, &router, &mem, &["crit-2".to_string()])
+            .step_once(
+                &created.id,
+                &hooks,
+                &gateway,
+                &executor,
+                &router,
+                &mem,
+                &skills,
+                &["crit-2".to_string()],
+            )
             .await
             .expect("step 2");
         assert_eq!(r2.status, GoalRunStatus::Completed);
         assert_eq!(r2.checkpoints[1].stop_hook_verdict, HookVerdictKind::Allow);
+        // SecretReadOnly MUST NOT write completion episode into PermanentMemoryEngine!
+        assert_eq!(mem.list_items().len(), initial_mem_len);
     }
 }

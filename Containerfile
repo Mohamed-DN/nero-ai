@@ -30,6 +30,9 @@ COPY --from=builder /src/target/release/nero-gpu-managerd /usr/local/bin/nero-gp
 COPY --from=builder /src/target/release/nero-model-routerd /usr/local/bin/nero-model-routerd
 COPY --from=builder /src/target/release/nero-cli /usr/local/bin/nero
 COPY --from=builder /src/target/release/nero-rust-arena /usr/local/bin/nero-rust-arena
+COPY skills /app/skills
+
+ENV NERO_SKILLS_DIR=/app/skills
 
 USER 10001:10001
 WORKDIR /home/nero

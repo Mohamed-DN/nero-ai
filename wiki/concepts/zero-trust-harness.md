@@ -1,28 +1,47 @@
 ---
 updated: 2026-12-29
 sources:
+  - crates/nero-harness/src/lib.rs
+  - crates/nero-harness/src/tools.rs
+  - crates/nero-harness/src/agent_loop.rs
   - crates/nero-harness/src/hooks.rs
+  - crates/nero-harness/src/skills_loader.rs
   - crates/nero-harness/src/goal_loop.rs
   - crates/nero-tool-gateway/src/lib.rs
   - policies/tools.rego
-  - database/migrations/004_grants_pins_audit_hardening.sql
+  - infrastructure/local-domains/Caddyfile
 status: verified-in-ci-and-podman
 ---
 
-# Zero-Trust Harness, Hooks & PG19 Security
+# Zero-Trust Native Rust Harness, Real Tools, Memory Isolation & PG19 Security (v0.8.0)
 
-NERO separates model freedom from execution control. Uncensored and unbound weights (`Muse Unbound`, `Qwen4 Uncensored`, `Qwen3 Abliterated`) reason without refusal filters, while deterministic Rust and OPA gates inspect every side effect.
+NERO does **not** depend on an external Python agent framework. It runs its own **NERO Native Rust Autonomous Harness** (`crates/nero-harness`) unifying a ReAct OpenAI tool-calling loop, 9 deterministic Lifecycle Hooks, real web/MCP/skills/SQL executors, and strict `MemoryMode` isolation.
 
-## Enforcement Layers
+## 1. Real Built-In Tools (`crates/nero-harness/src/tools.rs`)
 
-1. **Lifecycle Hooks (`crates/nero-harness/src/hooks.rs`):** 7 deterministic hook points (`SessionStart`, `PreToolUse`, `PostToolUse`, `OnError`, `PreCompact`, `Stop`, `SubagentStop`). Built-in rules block stacked/destructive SQL via lexical AST parsing, block edits under `governance.*`, scrub secrets (`ghp_*`, `sk-*`, bearer tokens) from tool output, and block premature `/goal` completion (`block_stop`) until every acceptance criterion passes.
-2. **Tool Gateway & OPA v1 (`crates/nero-tool-gateway`, `policies/tools.rego`):** Evaluates `Action × RiskClass (R0–R5) × Taint × PersistentGrant` against live OPA v1.23.3 (16 unit tests passing). Enforces MCP 2026-07-28 SHA-256 tool schema pinning to block rug-pull mutations and denies SSRF to `169.254.169.254` / RFC1918 ranges.
-3. **Valkey 9 Hot State (Zero Redis):** Stores active grants with per-field `HEXPIRE` TTL and instant `HDEL` revocation. `deny.toml` bans all `redis` crates.
-4. **PostgreSQL 19.0 + `FORCE RLS`:** Verified live on `docker.io/pgvector/pgvector:pg19` (`PostgreSQL 19.0`, `pgvector 1.0.0`). Even if an attacker runs `SET LOCAL app.bypass_rls = 'true'` as `nero_runtime`, private agent memory rows return `0` leaked rows.
+Every tool call passes through `PreToolUse Hooks → Zero-Trust ToolGateway (OPA v1 + Grants + MCP SHA-256 Pinning) → Real Rust Executor → PostToolUse Secret Redactor`:
 
-## Known Gaps
+- **Web Access:** `web_search` queries self-hosted **SearXNG** (`http://nero-searxng:8080/search?format=json`, fallback Wikipedia HTTPS API) and `web_fetch` uses `reqwest` with pure-Rust `rustls-tls` + hard **Anti-SSRF guard** (blocks `169.254.169.254`, `127.0.0.1`, RFC1918, `file://`) + HTML-to-text extraction.
+- **MCP JSON-RPC 2.0:** `mcp_list_tools` and `mcp_call` speak real Streamable HTTP JSON-RPC 2.0 (`tools/list`, `tools/call`) with SHA-256 descriptor hashing; `nero-apid` also hosts a built-in MCP server at `POST /mcp`.
+- **Disk-Backed Skills (`skills_loader.rs`):** `skills_list` and `skills_load` scan `skills/**/skill.yaml` & `SKILL.md` directly from disk (`postgres-health-check`, `rust-debugger`, `web-research-verified`, `zero-trust-security-audit`).
+- **Memory & DBA:** `memory_search` (HippoRAG 2 PPR), `memory_write`, `sql_inspect` (Sentinel Lexical/AST guard), `workspace_list`, `workspace_read` (jailed, blocks `.env`/keys).
 
-- **In-memory control plane state:** Missions, `/goal` checkpoints, and memory seeded at startup inside `nero-apid` still live in RAM; full SQLx write-through to PG19 tables is not wired yet.
-- **WASI sandbox runner:** `nero-sentinel` verifies SHA-256 digests of runbooks, but actual `wasmtime` WASI Preview 2 execution is designed (ADR-0025), not embedded in the binary yet.
+## 2. Three Strictly Enforced `MemoryMode` Tiers
+
+| Mode | Reads 10D Memory? | Persists Memory / Traces / Cache? | Hook Enforcement (`priority: 1`) |
+|---|---|---|---|
+| `standard` | Yes | Yes (Episodes, VM, Phoenix OTLP) | Normal OPA + SQL Guard |
+| `secret_readonly` (**Ghost**) | **Yes** | **ZERO** (`no-store`, 0 PG19/Qdrant/Phoenix/cache/localStorage) | Hard-blocks `memory_write`, `dreaming.*`, `qdrant.upsert` |
+| `detached` (**Blackbox**) | **NO** | **ZERO** (`no-store`, 0 profile/history/traces/cache) | Hard-blocks ALL `memory.*`, `qdrant.*`, `world.*`, `dreaming.*` |
+
+## 3. Local-Only `*.darknero.com` Routing
+
+`nero-proxy` (`caddy:2-alpine`, `auto_https off`) binds exclusively to `127.0.0.1:8080` (zero public exposure) and routes `darknero.com`, `app.darknero.com`, `api.darknero.com`, `grafana.darknero.com`, `metrics.darknero.com`, `traces.darknero.com`, `vector.darknero.com`, `search.darknero.com`, `llm.darknero.com`, and `voice.darknero.com` to the local Podman stack.
+
+## Known Remaining Gaps
+
+- **In-memory control plane state:** Missions, `/goal` checkpoints, and runtime memory in `nero-apid` still live in RAM; full SQLx write-through to PG19 tables is next.
+- **Browser automation (Playwright):** Not embedded inside the 135 MB Rust OCI image; `web_search` + `web_fetch` handle search & static/SSR pages directly, while full JS-rendered browser automation remains an optional external MCP sidecar.
+- **WASI sandbox runner:** `wasmtime` WASI Preview 2 execution remains spec-only (ADR-0025).
 
 Related: [Honest 4-Axis Audit](../audits/honest-4-axis-evaluation.md) · [Blackwell STQ Inference](blackwell-stq-inference.md)

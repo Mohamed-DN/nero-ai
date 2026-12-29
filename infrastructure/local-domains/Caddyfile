@@ -1,0 +1,82 @@
+# =============================================================================
+# NERO AI v0.8.0 — Local-Only *.darknero.com Reverse Proxy (Caddy 2, 100% Rootless)
+# Bound STRICTLY to 127.0.0.1:${NERO_PROXY_PORT:-8080} -> :80 (auto_https off)
+# Matches BOTH `*.darknero.com` (port 80) and `*.darknero.com:8080` (rootless default).
+# Add local hosts via: infrastructure/local-domains/setup-darknero-hosts.ps1
+# =============================================================================
+
+{
+	auto_https off
+	admin off
+}
+
+:80 {
+	# Public Product, Benchmarks & Karpathy LLM Wiki Site (EN | IT)
+	@site header_regexp Host ^(www\.)?darknero\.com(:[0-9]+)?$
+	handle @site {
+		@root path /
+		rewrite @root /site
+		reverse_proxy nero-apid:8000
+	}
+
+	# NERO Mission Control (Standard, Ghost Read-Only, Blackbox Detached)
+	@app header_regexp Host ^(app|console)\.darknero\.com(:[0-9]+)?$
+	handle @app {
+		reverse_proxy nero-apid:8000
+	}
+
+	# NERO Control Plane REST API, OpenAI /v1 & Built-in MCP /mcp
+	@api header_regexp Host ^api\.darknero\.com(:[0-9]+)?$
+	handle @api {
+		reverse_proxy nero-apid:8000
+	}
+
+	# Grafana OSS Dashboards (PostgreSQL 19.0 + VictoriaMetrics)
+	@grafana header_regexp Host ^grafana\.darknero\.com(:[0-9]+)?$
+	handle @grafana {
+		reverse_proxy nero-grafana:3000
+	}
+
+	# VictoriaMetrics TSDB & vmui
+	@metrics header_regexp Host ^metrics\.darknero\.com(:[0-9]+)?$
+	handle @metrics {
+		reverse_proxy nero-victoriametrics:8428
+	}
+
+	# Arize Phoenix OpenInference Traces
+	@traces header_regexp Host ^traces\.darknero\.com(:[0-9]+)?$
+	handle @traces {
+		reverse_proxy nero-phoenix:6006
+	}
+
+	# Qdrant 100% Rust Vector DB & 2D Cluster Dashboard
+	@vector header_regexp Host ^vector\.darknero\.com(:[0-9]+)?$
+	handle @vector {
+		reverse_proxy nero-qdrant:6333
+	}
+
+	# Self-Hosted Private SearXNG Web Search Engine
+	@search header_regexp Host ^search\.darknero\.com(:[0-9]+)?$
+	handle @search {
+		reverse_proxy nero-searxng:8080
+	}
+
+	# Local RTX 5070 Ti Basalt v0.12.0 Engine
+	@llm header_regexp Host ^llm\.darknero\.com(:[0-9]+)?$
+	handle @llm {
+		reverse_proxy host.containers.internal:8081 {
+			header_up Host host.containers.internal:8081
+		}
+	}
+
+	# Local NERO Voice (Qwen3-TTS + Faster Whisper)
+	@voice header_regexp Host ^voice\.darknero\.com(:[0-9]+)?$
+	handle @voice {
+		reverse_proxy host.containers.internal:8093
+	}
+
+	# Default fallback -> NERO Mission Control
+	handle {
+		reverse_proxy nero-apid:8000
+	}
+}

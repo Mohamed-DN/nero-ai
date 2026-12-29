@@ -16,3 +16,9 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
 
 ## [2026-12-29] audit | Separated 4-Axis Evaluation (v0.7.0)
 - Recorded honest scores and unproven gaps in `wiki/audits/honest-4-axis-evaluation.md` (Idea 8.5/10, Spec 8.0/10, Implementation 7.5/10, Product 6.5/10).
+
+## [2026-12-29] ship | v0.8.0 Real ReAct Harness, Ghost/Blackbox Vault & Local *.darknero.com
+- Replaced placeholder `mcp_bridge` stub with real Rust `ToolExecutor` (`web_search` via self-hosted SearXNG + HTTPS fallback, `rustls-tls` Anti-SSRF `web_fetch`, built-in MCP JSON-RPC 2.0 `/mcp` server + client, disk-backed `SkillCatalog` with 4 validated skills, `sql_inspect`, jailed workspace inspection) and `run_agent_turn` multi-turn OpenAI tool-calling loop.
+- Added end-to-end `MemoryMode` enforcement: **Ghost** (`secret_readonly`: reads 10D memory, zero writes/traces/cache/localStorage, blocks `memory_write`) and **Blackbox** (`detached`: zero reads, zero writes/traces/cache, blocks all `memory_*`).
+- Deployed `nero-searxng` (:8888) and rootless loopback-only `nero-proxy` (`caddy:2-alpine` on `127.0.0.1:8080`, `auto_https off`) routing all 10 `*.darknero.com` local domains + `setup-darknero-hosts.ps1`.
+- Fixed all 5 browser QA defects from v0.7.0 (`GpuTelemetry` field names, Sentinel `f.items` fleet list, `setAutonomy` payload, `/site` `#install` overflow, pill wrapping & full Italian i18n).

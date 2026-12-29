@@ -1,13 +1,18 @@
-//! Native MCP + Tool-Calling Harness Bridge.
+//! Native MCP + Tool-Calling Harness Bridge (v0.8.0).
 //!
-//! Connects OpenAI/Basalt/Ollama tool calls (`tool_calls`) through:
-//! `PreToolUse Hooks` -> `ToolGateway (OPA v1 + MCP SHA-256 Pinning + CaMeL + Anti-SSRF)`
-//! -> `Execution` -> `PostToolUse Hooks (Secret Redaction)` -> `Observation Masking`.
+//! Connects OpenAI/Basalt/Ollama tool calls (`tool_calls`) and MCP JSON-RPC 2.0 calls through:
+//! `PreToolUse Hooks (MemoryMode + SQL AST + Governance Lock)`
+//! -> `ToolGateway (OPA v1 + MCP SHA-256 Pinning + CaMeL + Anti-SSRF)`
+//! -> `Real ToolExecutor (web_search, web_fetch, memory, skills, MCP, SQL, workspace)`
+//! -> `PostToolUse Hooks (Secret Redaction)` -> `Observation Masking`.
 
 use crate::hooks::{HookEngine, HookEvent, HookInvocation, HookVerdictKind};
+use crate::skills_loader::SkillCatalog;
+use crate::tools::ToolExecutor;
 use nero_contracts::{
-    AlignmentVariant, AutonomyLevel, PolicyDecisionKind, RiskClass, ToolCallRequest,
+    AlignmentVariant, AutonomyLevel, MemoryMode, PolicyDecisionKind, RiskClass, ToolCallRequest,
 };
+use nero_memory::PermanentMemoryEngine;
 use nero_tool_gateway::ToolGateway;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -37,35 +42,146 @@ pub struct ToolDispatchResult {
     pub sanitized_output: serde_json::Value,
 }
 
-/// Executes the full Zero-Trust + Lifecycle-Hook tool dispatch pipeline.
+/// Evaluates `PreToolUse` hooks + `ToolGateway` policy (without executing a backend tool).
 pub async fn dispatch_tool_with_hooks(
     hooks: &HookEngine,
     gateway: &Arc<ToolGateway>,
     req: &ToolDispatchRequest,
 ) -> ToolDispatchResult {
-    // 1. PreToolUse lifecycle hooks (SQL AST Guard, governance lock, custom webhooks)
+    let (allowed, blocked_by, reason, clean_args) =
+        evaluate_pre_policy(hooks, gateway, req, MemoryMode::Standard).await;
+    if !allowed {
+        return ToolDispatchResult {
+            allowed: false,
+            blocked_by,
+            reason,
+            sanitized_output: serde_json::json!({}),
+        };
+    }
+
+    let raw_output = serde_json::json!({
+        "status": "policy_approved",
+        "tool": req.tool_name,
+        "args": clean_args,
+        "policy_reason": reason,
+    });
+    let post = hooks
+        .fire(&HookInvocation {
+            run_id: req.run_id.clone(),
+            agent: req.agent_name.clone(),
+            event: HookEvent::PostToolUse,
+            tool_name: Some(req.tool_name.clone()),
+            payload: raw_output,
+            unmet_criteria: vec![],
+        })
+        .await;
+
+    ToolDispatchResult {
+        allowed: true,
+        blocked_by: None,
+        reason,
+        sanitized_output: post.updated_payload,
+    }
+}
+
+/// Full end-to-end Zero-Trust + Lifecycle-Hook + REAL `ToolExecutor` pipeline.
+pub async fn dispatch_and_execute_tool(
+    hooks: &HookEngine,
+    gateway: &Arc<ToolGateway>,
+    executor: &ToolExecutor,
+    memory: &PermanentMemoryEngine,
+    skills: &SkillCatalog,
+    memory_mode: MemoryMode,
+    req: &ToolDispatchRequest,
+) -> ToolDispatchResult {
+    let (allowed, blocked_by, reason, clean_args) =
+        evaluate_pre_policy(hooks, gateway, req, memory_mode).await;
+    if !allowed {
+        return ToolDispatchResult {
+            allowed: false,
+            blocked_by,
+            reason,
+            sanitized_output: serde_json::json!({}),
+        };
+    }
+
+    // Execute the REAL Rust tool!
+    let mut raw_output = executor
+        .execute(&req.tool_name, &clean_args, memory, skills, memory_mode)
+        .await;
+
+    if let Some(obj) = raw_output.as_object_mut() {
+        obj.insert(
+            "_memory_mode".to_string(),
+            serde_json::Value::String(memory_mode.as_str().to_string()),
+        );
+    }
+
+    // PostToolUse lifecycle hooks (secret redaction & zero-history in private modes)
+    let mut post = hooks
+        .fire(&HookInvocation {
+            run_id: req.run_id.clone(),
+            agent: req.agent_name.clone(),
+            event: HookEvent::PostToolUse,
+            tool_name: Some(req.tool_name.clone()),
+            payload: raw_output,
+            unmet_criteria: vec![],
+        })
+        .await;
+
+    if let Some(obj) = post.updated_payload.as_object_mut() {
+        obj.remove("_memory_mode");
+    }
+
+    ToolDispatchResult {
+        allowed: true,
+        blocked_by: None,
+        reason,
+        sanitized_output: post.updated_payload,
+    }
+}
+
+async fn evaluate_pre_policy(
+    hooks: &HookEngine,
+    gateway: &Arc<ToolGateway>,
+    req: &ToolDispatchRequest,
+    memory_mode: MemoryMode,
+) -> (bool, Option<String>, String, serde_json::Value) {
+    let mut pre_payload = req.arguments.clone();
+    if let Some(obj) = pre_payload.as_object_mut() {
+        obj.entry("_memory_mode".to_string())
+            .or_insert_with(|| serde_json::Value::String(memory_mode.as_str().to_string()));
+    }
+
+    // 1. PreToolUse lifecycle hooks (MemoryIsolationGuard, SQL AST Guard, governance lock, custom webhooks)
     let pre = hooks
         .fire(&HookInvocation {
             run_id: req.run_id.clone(),
             agent: req.agent_name.clone(),
             event: HookEvent::PreToolUse,
             tool_name: Some(req.tool_name.clone()),
-            payload: req.arguments.clone(),
+            payload: pre_payload,
             unmet_criteria: vec![],
         })
         .await;
 
     if pre.verdict == HookVerdictKind::Deny {
-        return ToolDispatchResult {
-            allowed: false,
-            blocked_by: Some("pre_tool_use_hook".to_string()),
-            reason: pre.reasons.join("; "),
-            sanitized_output: serde_json::json!({}),
-        };
+        return (
+            false,
+            Some("pre_tool_use_hook".to_string()),
+            pre.reasons.join("; "),
+            serde_json::json!({}),
+        );
     }
 
-    // 2. Zero-Trust ToolGateway (Kill-Switch, OPA v1, Persistent Grants, MCP SHA-256 Pinning, Audit Chain)
-    let payload_str = serde_json::to_string(&pre.updated_payload).unwrap_or_default();
+    // 2. Zero-Trust ToolGateway (Kill-Switch, OPA v1, Persistent Grants, MCP SHA-256 Pinning)
+    // In private modes (`secret_readonly`/`detached`), hash only the mode & tool name so zero
+    // user-argument hashes can ever be correlated in the audit chain, and skip audit persistence if needed.
+    let payload_str = if memory_mode.allows_telemetry_persist() {
+        serde_json::to_string(&pre.updated_payload).unwrap_or_default()
+    } else {
+        format!("ephemeral:{}:{}", memory_mode.as_str(), req.tool_name)
+    };
     let mut hasher = Sha256::new();
     hasher.update(payload_str.as_bytes());
     let payload_sha256 = hex::encode(hasher.finalize());
@@ -102,36 +218,13 @@ pub async fn dispatch_tool_with_hooks(
 
     let policy = gateway.evaluate(&gw_req).await;
     if policy.decision != PolicyDecisionKind::Allow {
-        return ToolDispatchResult {
-            allowed: false,
-            blocked_by: Some("tool_gateway_policy".to_string()),
-            reason: policy.reason,
-            sanitized_output: serde_json::json!({}),
-        };
+        return (
+            false,
+            Some("tool_gateway_policy".to_string()),
+            policy.reason,
+            serde_json::json!({}),
+        );
     }
 
-    // 3. PostToolUse lifecycle hooks (secret redaction & structured telemetry)
-    let raw_output = serde_json::json!({
-        "status": "dispatched",
-        "tool": req.tool_name,
-        "args": pre.updated_payload,
-        "policy_reason": policy.reason,
-    });
-    let post = hooks
-        .fire(&HookInvocation {
-            run_id: req.run_id.clone(),
-            agent: req.agent_name.clone(),
-            event: HookEvent::PostToolUse,
-            tool_name: Some(req.tool_name.clone()),
-            payload: raw_output,
-            unmet_criteria: vec![],
-        })
-        .await;
-
-    ToolDispatchResult {
-        allowed: true,
-        blocked_by: None,
-        reason: policy.reason,
-        sanitized_output: post.updated_payload,
-    }
+    (true, None, policy.reason, pre.updated_payload)
 }

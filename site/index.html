@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NERO AI v0.7.0 — Rust Autonomous Intelligence OS</title>
+  <title>NERO AI v0.8.0 — Rust Autonomous Intelligence OS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -164,7 +164,7 @@
     .tag {
       display: inline-block; padding: 2px 8px; border-radius: 999px;
       font-family: var(--font-mono); font-size: 0.71rem; font-weight: 500;
-      border: 1px solid var(--hairline-strong);
+      border: 1px solid var(--hairline-strong); white-space: nowrap;
     }
     .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
     .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
@@ -175,7 +175,7 @@
     .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
     .panel {
       background: var(--surface); border: 1px solid var(--hairline);
-      border-radius: 10px; padding: 20px;
+      border-radius: 10px; padding: 20px; min-width: 0;
     }
     .panel h3 {
       font-family: var(--font-display); font-size: 1.02rem; margin: 0 0 8px;
@@ -211,7 +211,7 @@
     pre {
       margin: 12px 0 0; padding: 14px 16px; border-radius: 8px;
       background: var(--surface-raised); border: 1px solid var(--hairline);
-      overflow-x: auto; font-size: 0.80rem; line-height: 1.55;
+      overflow-x: auto; max-width: 100%; font-size: 0.80rem; line-height: 1.55;
     }
 
     footer { padding: 36px 0 56px; color: var(--muted); font-size: 0.83rem; }
@@ -235,7 +235,7 @@
 <body>
   <nav>
     <div class="container nav-inner">
-      <a class="brand" href="#top"><span class="brand-mark"></span>NERO AI <span class="mono" style="font-size:0.75rem;color:var(--muted);font-weight:500;">v0.7.0</span></a>
+      <a class="brand" href="#top"><span class="brand-mark"></span>NERO AI <span class="mono" style="font-size:0.75rem;color:var(--muted);font-weight:500;">v0.8.0</span></a>
       <div class="nav-links">
         <a href="#benchmarks" data-i18n="nav_bench">Benchmarks</a>
         <a href="#architecture" data-i18n="nav_arch">Architecture</a>
@@ -262,8 +262,8 @@
         Runs uncensored 30B–35B Blackwell STQ models on a single 16 GB GPU while deterministic Rust, OPA v1, Lifecycle Hooks, and PostgreSQL 19.0 FORCE RLS enforce every external side effect.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/Mohamed-DN/nero-ai/releases" target="_blank" data-i18n="cta_release">Download v0.7.0 Release</a>
-        <a class="btn" href="/" data-i18n="cta_console">Mission Control Console</a>
+        <a class="btn btn-primary" href="https://github.com/Mohamed-DN/nero-ai/releases" target="_blank" data-i18n="cta_release">Download v0.8.0 Release</a>
+        <a class="btn" id="consoleLink" href="/" data-i18n="cta_console">Mission Control Console</a>
         <a class="btn" href="https://github.com/Mohamed-DN/nero-ai" target="_blank">GitHub &rarr;</a>
         <a class="btn" href="https://github.com/Mohamed-DN/nero-ai/blob/main/DESIGN.md" target="_blank">DESIGN.md</a>
       </div>
@@ -372,9 +372,9 @@
 
       <div class="grid-2">
         <div class="panel">
-          <h3 data-i18n="a1_t">Control Plane, Harness &amp; Sentinel (Rust)</h3>
+          <h3 data-i18n="a1_t">Native Rust ReAct Harness, Hooks &amp; MCP 2.0</h3>
           <p data-i18n="a1_p">
-            nero-apid (:8000), nero-model-routerd (:8090), nero-gpu-managerd (:8091), and nero-tool-gatewayd (:8092). Enforces 7 Lifecycle Hooks, non-stop /goal Stop Gate, OPA v1.23.3 (16 rules), MCP SHA-256 pinning, and Sentinel DBA forecasting + AST SQL Guard.
+            Pure-Rust ReAct tool loop executing 11 real tools (SearXNG web_search, Anti-SSRF HTTPS web_fetch, MCP JSON-RPC 2.0 /mcp, disk SkillCatalog, SQL AST Guard) gated by 9 Lifecycle Hooks, Ghost (read-only) &amp; Blackbox (detached) memory isolation, and OPA v1.23.3.
           </p>
         </div>
         <div class="panel">
@@ -421,7 +421,7 @@
     <section id="audit">
       <div class="sec-head">
         <div>
-          <h2 data-i18n="audit_title">Honest 4-Axis Evaluation (v0.7.0)</h2>
+          <h2 data-i18n="audit_title">Honest 4-Axis Evaluation (v0.8.0)</h2>
           <p class="sec-desc" data-i18n="audit_desc">
             Idea, Specification, Implementation, and Product scored separately without grade inflation. Every deduction names a concrete unresolved gap in wiki/audits/honest-4-axis-evaluation.md.
           </p>
@@ -464,9 +464,11 @@
       <div class="grid-2">
         <div class="panel">
           <h3 data-i18n="inst_podman">1. Core + Observability Stack (Podman 6+)</h3>
-          <pre><code>podman build --network=host -t localhost/nero-os:0.7.0 -f Containerfile .
+          <pre><code>podman build --network=host -t localhost/nero-os:0.8.0 -f Containerfile .
 podman compose -f infrastructure/podman/podman-compose.yml \
-  -f infrastructure/podman/podman-compose.observability.yml up -d</code></pre>
+  -f infrastructure/podman/podman-compose.observability.yml up -d
+# Optional local *.darknero.com hosts (127.0.0.1 only):
+powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></pre>
         </div>
         <div class="panel">
           <h3 data-i18n="inst_basalt">2. Basalt v0.12.0 (RTX 5070 Ti 16 GB Blackwell)</h3>
@@ -480,13 +482,14 @@ podman compose -f infrastructure/podman/podman-compose.yml \
 
   <footer>
     <div class="container footer-inner">
-      <div><strong>NERO AI v0.7.0</strong> · Apache-2.0 · <span data-i18n="foot_note">Built in Rust for self-hosted personal autonomy.</span></div>
+      <div><strong>NERO AI v0.8.0</strong> · Apache-2.0 · <span data-i18n="foot_note">Built in Rust for self-hosted personal autonomy.</span></div>
       <div class="mono" style="font-size:0.78rem;">
-        <a href="/">Console (:8000)</a> ·
-        <a href="http://127.0.0.1:3000" target="_blank">Grafana</a> ·
-        <a href="http://127.0.0.1:8428/vmui" target="_blank">VictoriaMetrics</a> ·
-        <a href="http://127.0.0.1:6006" target="_blank">Phoenix</a> ·
-        <a href="http://127.0.0.1:6333/dashboard" target="_blank">Qdrant</a>
+        <a id="footConsole" href="/">app.darknero.com:8080</a> ·
+        <a href="http://grafana.darknero.com:8080" target="_blank">grafana</a> ·
+        <a href="http://metrics.darknero.com:8080/vmui" target="_blank">metrics</a> ·
+        <a href="http://traces.darknero.com:8080" target="_blank">traces</a> ·
+        <a href="http://vector.darknero.com:8080/dashboard" target="_blank">vector</a> ·
+        <a href="http://search.darknero.com:8080" target="_blank">search</a>
       </div>
     </div>
   </footer>
@@ -499,7 +502,7 @@ podman compose -f infrastructure/podman/podman-compose.yml \
         hero_eyebrow: '12-CRATE RUST OS · POSTGRESQL 19.0 · VALKEY 9 · RTX 5070 Ti 16 GB',
         hero_title: 'Personal autonomous AI OS built in Rust.',
         hero_lead: 'Runs uncensored 30B–35B Blackwell STQ models on a single 16 GB GPU while deterministic Rust, OPA v1, Lifecycle Hooks, and PostgreSQL 19.0 FORCE RLS enforce every external side effect.',
-        cta_release: 'Download v0.7.0 Release', cta_console: 'Mission Control Console',
+        cta_release: 'Download v0.8.0 Release', cta_console: 'Mission Control Console',
         kpi1_k: 'Muse 30B Unbound (Basalt)', kpi1_s: '3/3 Rust tests · 100% clean · 14.4 GiB VRAM',
         kpi2_k: 'Qwen4 35B-A3B STQ (Basalt)', kpi2_s: '648.8 burst · 97.8% expert hit · 1.16s RAG',
         kpi3_k: 'Data & Hot State', kpi3_s: 'pgvector 1.0.0 · 0 RLS leaks · 0 Redis',
@@ -511,8 +514,8 @@ podman compose -f infrastructure/podman/podman-compose.yml \
         bench_note: 'Why Qwen4 scored 0.370 despite 441.8 tok/s: during Clippy repair turns it inserted #[allow] or .unwrap() in doctests, and inspect_rust_diff() rejected both runs. Muse 30B solved all 3 tasks clean at 261.9 tok/s.',
         arch_title: 'Architecture & Live Portals',
         arch_desc: '12 pure-Rust crates packaged in one 135 MB rootless OCI image, paired with 4 observability containers (zero Redis, zero ClickHouse) and CPU local voice.',
-        a1_t: 'Control Plane, Harness & Sentinel (Rust)',
-        a1_p: 'nero-apid (:8000), nero-model-routerd (:8090), nero-gpu-managerd (:8091), and nero-tool-gatewayd (:8092). Enforces 7 Lifecycle Hooks, non-stop /goal Stop Gate, OPA v1.23.3 (16 rules), MCP SHA-256 pinning, and Sentinel DBA forecasting + AST SQL Guard.',
+        a1_t: 'Native Rust ReAct Harness, Hooks & MCP 2.0',
+        a1_p: 'Pure-Rust ReAct tool loop executing 11 real tools (SearXNG web_search, Anti-SSRF HTTPS web_fetch, MCP JSON-RPC 2.0 /mcp, disk SkillCatalog, SQL AST Guard) gated by 9 Lifecycle Hooks, Ghost (read-only) & Blackbox (detached) memory isolation, and OPA v1.23.3.',
         a2_t: 'Storage: PostgreSQL 19.0 + Valkey 9 + Qdrant Rust',
         a2_p: 'PostgreSQL 19.0 (pgvector 1.0.0) owns bi-temporal memory with FORCE RLS (0 leaked rows on spoofed bypass GUC). Valkey 9 holds HEXPIRE grants and instant HDEL revocations. Qdrant mirrors 1024-dim bge-m3 embeddings for 1.75 ms search and 2D cluster inspection.',
         a3_t: 'AI Observability & Time-Series Portals',
@@ -521,7 +524,7 @@ podman compose -f infrastructure/podman/podman-compose.yml \
         a4_p: 'services/nero-voice (:8093) pairs Qwen3-TTS-12Hz-0.6B-CustomVoice with Faster Whisper small (int8 + Silero VAD) on CPU. Verified live Italian roundtrip: 5.28s synthesized WAV transcribed back at 99.2% confidence and answered by Basalt Qwen4.',
         stacks_title: '4-Stack Workflow, DESIGN.md & LLM Wiki',
         stacks_desc: 'Operating rules adapted directly from GStack, PStack, MStack, Karpathy LLM Wiki (AStack), Google DESIGN.md, Impeccable, Taste Skill, Emil Kowalski, Unslop, Humanizer, and stop-slop.',
-        audit_title: 'Honest 4-Axis Evaluation (v0.7.0)',
+        audit_title: 'Honest 4-Axis Evaluation (v0.8.0)',
         audit_desc: 'Idea, Specification, Implementation, and Product scored separately without grade inflation. Every deduction names an unresolved gap in wiki/audits/honest-4-axis-evaluation.md.',
         ax1_t: 'Idea', ax1_p: 'Strong thesis: 100% Rust OS, uncensored Blackwell models under deterministic external Zero-Trust governance. Risk: solo maintenance load if scope sprawls.',
         ax2_t: 'Specification', ax2_p: '27 ADRs, JSON schemas, DESIGN.md, CONTEXT.md, Karpathy wiki, 16 OPA tests. Gap: older ADRs (0001–0020) still reference earlier Python/PG18 phase plans.',
@@ -539,7 +542,7 @@ podman compose -f infrastructure/podman/podman-compose.yml \
         hero_eyebrow: 'OS RUST 12 CRATE · POSTGRESQL 19.0 · VALKEY 9 · RTX 5070 Ti 16 GB',
         hero_title: 'Sistema operativo AI autonomo scritto in Rust.',
         hero_lead: 'Esegue modelli Blackwell STQ 30B–35B uncensored su una sola GPU da 16 GB, mentre Rust deterministico, OPA v1, Lifecycle Hooks e PostgreSQL 19.0 FORCE RLS controllano ogni azione esterna.',
-        cta_release: 'Scarica Release v0.7.0', cta_console: 'Console Mission Control',
+        cta_release: 'Scarica Release v0.8.0', cta_console: 'Console Mission Control',
         kpi1_k: 'Muse 30B Unbound (Basalt)', kpi1_s: '3/3 test Rust · 100% pulito · 14.4 GiB VRAM',
         kpi2_k: 'Qwen4 35B-A3B STQ (Basalt)', kpi2_s: '648.8 picco · 97.8% expert hit · 1.16s RAG',
         kpi3_k: 'Dati & Stato Caldo', kpi3_s: 'pgvector 1.0.0 · 0 leak RLS · 0 Redis',
@@ -551,8 +554,8 @@ podman compose -f infrastructure/podman/podman-compose.yml \
         bench_note: 'Perché Qwen4 ha preso 0.370 pur andando a 441.8 tok/s: nei fix Clippy ha inserito #[allow] o .unwrap() nei doctest e inspect_rust_diff() lo ha bloccato. Muse 30B ha risolto 3/3 task puliti a 261.9 tok/s.',
         arch_title: 'Architettura e Portali Live',
         arch_desc: '12 crate puri in Rust impacchettati in una singola immagine OCI rootless da 135 MB, affiancati da 4 container di observability (zero Redis, zero ClickHouse) e voce locale su CPU.',
-        a1_t: 'Control Plane, Harness e Sentinel (Rust)',
-        a1_p: 'nero-apid (:8000), nero-model-routerd (:8090), nero-gpu-managerd (:8091) e nero-tool-gatewayd (:8092). Applica 7 Lifecycle Hooks, Stop Gate su /goal, OPA v1.23.3 (16 regole), pinning MCP SHA-256 e Sentinel DBA + SQL AST Guard.',
+        a1_t: 'Harness ReAct Nativo Rust, Hooks e MCP 2.0',
+        a1_p: 'Loop agentico ReAct puro Rust con 11 tool reali (web_search SearXNG, web_fetch HTTPS Anti-SSRF, MCP JSON-RPC 2.0 /mcp, SkillCatalog da disco, SQL AST Guard) governati da 9 Lifecycle Hooks, modalità Ghost (solo lettura) & Blackbox (staccata) e OPA v1.23.3.',
         a2_t: 'Storage: PostgreSQL 19.0 + Valkey 9 + Qdrant Rust',
         a2_p: 'PostgreSQL 19.0 (pgvector 1.0.0) gestisce la memoria bitemporale con FORCE RLS (0 righe esposte su bypass falsificato). Valkey 9 gestisce grant HEXPIRE e revoca HDEL. Qdrant fa mirror degli embedding bge-m3 1024-dim per ricerca in 1.75 ms e mappa 2D.',
         a3_t: 'Portali AI Observability e Time-Series',
@@ -561,7 +564,7 @@ podman compose -f infrastructure/podman/podman-compose.yml \
         a4_p: 'services/nero-voice (:8093) unisce Qwen3-TTS-12Hz-0.6B-CustomVoice e Faster Whisper small (int8 + Silero VAD) su CPU. Verificato giro completo in italiano: WAV 5.28s trascritto al 99.2% e risposto da Basalt Qwen4.',
         stacks_title: 'Workflow 4-Stack, DESIGN.md e LLM Wiki',
         stacks_desc: 'Regole operative prese dai repo reali: GStack, PStack, MStack, Karpathy LLM Wiki (AStack), Google DESIGN.md, Impeccable, Taste Skill, Emil Kowalski, Unslop, Humanizer e stop-slop.',
-        audit_title: 'Valutazione Onesta su 4 Assi (v0.7.0)',
+        audit_title: 'Valutazione Onesta su 4 Assi (v0.8.0)',
         audit_desc: 'Idea, Specifica, Implementazione e Prodotto valutati separatamente senza gonfiare i voti. Ogni punto tolto indica un buco reale in wiki/audits/honest-4-axis-evaluation.md.',
         ax1_t: 'Idea', ax1_p: 'Tesi solida: OS 100% Rust, modelli Blackwell uncensored sotto governance Zero-Trust deterministica esterna. Rischio: carico di manutenzione per un solo operatore se lo scope cresce troppo.',
         ax2_t: 'Specifica', ax2_p: '27 ADR, JSON schema, DESIGN.md, CONTEXT.md, wiki Karpathy, 16 test OPA. Buco: gli ADR vecchi (0001–0020) citano ancora piani iniziali Python/PG18.',

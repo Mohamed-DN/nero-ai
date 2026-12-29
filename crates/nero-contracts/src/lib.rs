@@ -29,6 +29,48 @@ impl RiskClass {
     }
 }
 
+/// Session memory isolation mode enforced end-to-end across Chat, Harness, Hooks, and Observability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryMode {
+    /// Normal NERO mode: reads 10D memory & Qdrant, persists new episodes, emits OTLP traces.
+    #[default]
+    Standard,
+    /// Secret Read-Only ("Ghost"): reads NERO memory for full personal context, but writes
+    /// ZERO episodes, ZERO Qdrant sync, ZERO OTLP traces, and ZERO prompt cache entries.
+    #[serde(rename = "secret_readonly", alias = "secret_read_only")]
+    SecretReadOnly,
+    /// Completely Detached ("Blackbox"): reads ZERO NERO memory/profile and writes ZERO
+    /// episodes, ZERO OTLP traces, and ZERO prompt cache entries. Strictly volatile RAM only.
+    Detached,
+}
+
+impl MemoryMode {
+    #[must_use]
+    pub const fn allows_memory_read(self) -> bool {
+        matches!(self, Self::Standard | Self::SecretReadOnly)
+    }
+
+    #[must_use]
+    pub const fn allows_memory_write(self) -> bool {
+        matches!(self, Self::Standard)
+    }
+
+    #[must_use]
+    pub const fn allows_telemetry_persist(self) -> bool {
+        matches!(self, Self::Standard)
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::SecretReadOnly => "secret_readonly",
+            Self::Detached => "detached",
+        }
+    }
+}
+
 /// Agent autonomy tier (L0 Assistant -> L4 Extended Bounded Autonomy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum AutonomyLevel {

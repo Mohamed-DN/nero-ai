@@ -142,15 +142,15 @@ impl FleetRegistry {
     fn seed_homelab_fleet(&self) {
         for asset in [
             DatabaseAsset {
-                name: "nero-pg18-core".to_string(),
-                host: "vm-data.homelab.local".to_string(),
+                name: "nero-pg19-core".to_string(),
+                host: "vm-data.darknero.com".to_string(),
                 port: 5432,
                 engine: DbEngine::Postgresql,
-                version: "18.1".to_string(),
+                version: "19.0".to_string(),
                 environment: "lab".to_string(),
                 gateway_ref: Some("gw-proxmox-main".to_string()),
                 online: true,
-                owner_contact: Some("owner@homelab.local".to_string()),
+                owner_contact: Some("owner@darknero.com".to_string()),
                 storage_used_percent: 38.0,
                 max_tablespace_percent: 41.0,
                 replication_mode: ReplicationMode::PgStreaming,
@@ -527,7 +527,7 @@ mod tests {
         assert!(ok.is_ok());
 
         // Chaos strictly BLOCKED on non-sandbox ("lab")
-        let blocked = reg.plan_sandbox_chaos("nero-pg18-core", ChaosScenario::CpuLoadSpike, 30);
+        let blocked = reg.plan_sandbox_chaos("nero-pg19-core", ChaosScenario::CpuLoadSpike, 30);
         assert!(matches!(
             blocked,
             Err(ChaosError::NonSandboxForbidden(_, _))

@@ -72,7 +72,7 @@ impl Default for CircuitEntry {
     }
 }
 
-/// OpenAI-compatible chat completions request subset.
+/// OpenAI-compatible chat completions request subset (with native function/tool calling).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatCompletionRequest {
     pub model: String,
@@ -81,6 +81,13 @@ pub struct ChatCompletionRequest {
     pub temperature: Option<f64>,
     #[serde(default)]
     pub max_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<serde_json::Value>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_choice: Option<serde_json::Value>,
+    /// When `true` (used by `SecretReadOnly` / `Detached` sessions), bypasses router cache completely.
+    #[serde(default, skip_serializing)]
+    pub no_cache: bool,
 }
 
 /// OpenAI-compatible embeddings request subset.
@@ -491,9 +498,10 @@ impl ModelRouter {
     }
 
     /// Computes exact cache key for deterministic (`temperature == 0.0`) requests.
+    /// Always returns `None` when `req.no_cache` is set (e.g. Ghost / Blackbox private sessions).
     #[must_use]
     pub fn cache_key(req: &ChatCompletionRequest) -> Option<String> {
-        if req.temperature != Some(0.0) {
+        if req.no_cache || req.temperature != Some(0.0) {
             return None;
         }
         let serialized = serde_json::to_string(req).ok()?;
@@ -805,6 +813,9 @@ mod tests {
             messages: vec![serde_json::json!({"role": "user", "content": "classify"})],
             temperature: Some(0.0),
             max_tokens: Some(32),
+            tools: None,
+            tool_choice: None,
+            no_cache: false,
         };
         let key = ModelRouter::cache_key(&det).expect("cache key");
         router.put_cache(key.clone(), serde_json::json!({"cached": true}));
@@ -812,6 +823,12 @@ mod tests {
             router.get_cache(&key),
             Some(serde_json::json!({"cached": true}))
         );
+
+        let no_cache_req = ChatCompletionRequest {
+            no_cache: true,
+            ..det.clone()
+        };
+        assert!(ModelRouter::cache_key(&no_cache_req).is_none());
 
         let creative = ChatCompletionRequest {
             temperature: Some(0.7),

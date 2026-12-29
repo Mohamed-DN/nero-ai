@@ -1,0 +1,42 @@
+apiVersion: nero.ai/v3
+kind: Skill
+metadata:
+  name: web-research-verified
+  version: 1.0.0
+  author: nero-researcher
+  skill_kind: workflow
+  signed_by: null
+spec:
+  description: >
+    Performs private live web research using self-hosted SearXNG (web_search)
+    and Anti-SSRF protected HTTPS fetching (web_fetch), verifying primary
+    sources, release versions, and benchmarks before summarizing with URLs.
+  agent: nero-researcher
+  risk_class: R1
+  dependencies:
+    - tool:web_search
+    - tool:web_fetch
+  inputs_schema: schemas/input.json
+  outputs_schema: schemas/report.json
+  permissions:
+    database:
+      access: none
+    filesystem:
+      access: none
+    network:
+      egress: sandbox-internet
+  execution:
+    runtime: sandbox
+    timeout_seconds: 60
+    max_retries: 2
+    idempotent: true
+  validation:
+    unit_tests: tests/unit/
+    integration_tests: tests/integration/
+    eval_set: evals/golden.jsonl
+    min_success_rate: 0.90
+    security_review: required
+  lifecycle:
+    status: active
+    allow_auto_promote_low_risk: true
+    require_admin_signature: false

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NERO AI v0.7.0 — Mission Control</title>
+  <title>NERO AI v0.8.0 — Mission Control</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -48,11 +48,11 @@
       line-height: 1.5;
       -webkit-font-smoothing: antialiased;
     }
-    .mono, code { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .mono, code, pre { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
     .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
-    /* Workbench shell: 244px left rail + focused workspace */
-    .shell { display: grid; grid-template-columns: 244px 1fr; min-height: 100vh; }
+    /* Workbench shell: 252px left rail + focused workspace */
+    .shell { display: grid; grid-template-columns: 252px 1fr; min-height: 100vh; }
 
     aside.rail {
       background: var(--surface);
@@ -66,15 +66,15 @@
       padding: 4px 8px 16px; border-bottom: 1px solid var(--hairline); margin-bottom: 14px;
     }
     .brand-left { display: flex; align-items: center; gap: 9px; font-family: var(--font-display); font-weight: 700; font-size: 0.98rem; letter-spacing: -0.02em; }
-    .brand-dot { width: 9px; height: 9px; border-radius: 2px; background: var(--vermilion); }
+    .brand-dot { width: 9px; height: 9px; border-radius: 2px; background: var(--vermilion); flex-shrink: 0; }
     .ver { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); }
 
     .nav-group { display: flex; flex-direction: column; gap: 3px; }
     .nav-btn {
       width: 100%; text-align: left; border: 1px solid transparent; background: transparent;
       color: var(--muted); padding: 9px 10px; border-radius: 6px; cursor: pointer;
-      display: flex; align-items: center; justify-content: space-between;
-      font-family: var(--font-body); font-size: 0.87rem; font-weight: 500;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-family: var(--font-body); font-size: 0.86rem; font-weight: 500;
       transition: background 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out);
     }
     .nav-btn:hover { background: var(--surface-raised); color: var(--ink); }
@@ -84,7 +84,7 @@
       border-color: var(--hairline-strong);
       box-shadow: inset 2px 0 0 var(--vermilion);
     }
-    .nav-count { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); }
+    .nav-count { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
 
     .rail-section-label {
       font-family: var(--font-mono); font-size: 0.67rem; letter-spacing: 0.07em;
@@ -112,7 +112,7 @@
     .top-sub { font-size: 0.78rem; color: var(--muted); }
     .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-    .content { padding: 24px; max-width: 1240px; width: 100%; }
+    .content { padding: 24px; max-width: 1260px; width: 100%; }
     .view { display: none; animation: viewEnter 220ms var(--ease-out); }
     .view.active { display: block; }
     @keyframes viewEnter {
@@ -121,14 +121,19 @@
     }
 
     /* Controls & buttons */
-    button, select, input, textarea {
+    button, select, input, textarea, .btn-link {
       font-family: var(--font-body); font-size: 0.85rem; color: var(--ink);
       background: var(--surface); border: 1px solid var(--hairline-strong);
       border-radius: 6px; padding: 7px 11px;
       transition: border-color 140ms var(--ease-out), background 140ms var(--ease-out), transform 120ms var(--ease-out);
     }
+    .btn-link {
+      display: inline-flex; align-items: center; justify-content: center;
+      text-decoration: none; font-weight: 500; cursor: pointer; white-space: nowrap;
+    }
+    .btn-link:hover { background: var(--surface-raised); }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--vermilion); }
-    button { cursor: pointer; font-weight: 500; }
+    button { cursor: pointer; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
     button:hover { background: var(--surface-raised); }
     button:active { transform: scale(0.985); }
     button.primary { background: var(--vermilion); border-color: var(--vermilion); color: #FFFFFF; }
@@ -145,10 +150,12 @@
       display: inline-flex; align-items: center; gap: 5px;
       padding: 2px 9px; border-radius: 999px; font-family: var(--font-mono); font-size: 0.71rem;
       border: 1px solid var(--hairline-strong); color: var(--muted);
+      white-space: nowrap; flex-shrink: 0;
     }
     .pill.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
     .pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
     .pill.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+    .pill.vermilion { color: var(--vermilion); border-color: color-mix(in srgb, var(--vermilion) 50%, transparent); }
 
     /* Structured panels */
     .kpi-strip {
@@ -156,7 +163,7 @@
       border: 1px solid var(--hairline); border-radius: 10px;
       background: var(--surface); overflow: hidden; margin-bottom: 20px;
     }
-    .kpi-cell { padding: 14px 16px; border-right: 1px solid var(--hairline); }
+    .kpi-cell { padding: 14px 16px; border-right: 1px solid var(--hairline); min-width: 0; }
     .kpi-cell:last-child { border-right: none; }
     .kpi-label { font-family: var(--font-mono); font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
     .kpi-val { font-family: var(--font-display); font-size: 1.32rem; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
@@ -166,10 +173,10 @@
     .grid-even { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
     .panel {
       background: var(--surface); border: 1px solid var(--hairline);
-      border-radius: 10px; padding: 18px;
+      border-radius: 10px; padding: 18px; min-width: 0;
     }
     .panel-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
       margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline);
     }
     .panel-head h2 {
@@ -181,25 +188,46 @@
     }
     .row:last-child { border-bottom: none; }
     .muted { color: var(--muted); font-size: 0.80rem; }
-    .form-inline { display: flex; gap: 8px; margin-bottom: 12px; }
-    .form-inline input { flex: 1; min-width: 0; }
+    .form-inline { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .form-inline input { flex: 1; min-width: 140px; }
 
     /* Chat thread */
     .chat-log {
-      min-height: 290px; max-height: 430px; overflow-y: auto;
+      min-height: 270px; max-height: 410px; overflow-y: auto;
       background: var(--canvas); border: 1px solid var(--hairline); border-radius: 8px;
       padding: 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 12px;
     }
-    .msg { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--hairline); max-width: 92%; }
+    .msg { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--hairline); max-width: 94%; }
     .msg.user { align-self: flex-end; background: var(--surface-raised); }
     .msg.assistant { align-self: flex-start; background: var(--surface); width: 100%; }
-    .msg-meta { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 12px; }
+    .msg-meta { font-family: var(--font-mono); font-size: 0.70rem; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .msg-body { white-space: pre-wrap; word-break: break-word; font-size: 0.88rem; }
+    .tool-trace {
+      margin-top: 8px; padding: 8px 10px; border-radius: 6px;
+      background: var(--surface-raised); border: 1px solid var(--hairline);
+      font-family: var(--font-mono); font-size: 0.73rem; color: var(--muted);
+    }
+
+    /* Vault banner */
+    .vault-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 12px 14px; border-radius: 8px; margin-bottom: 14px;
+      border: 1px solid var(--hairline-strong); background: var(--surface-raised);
+    }
+    .vault-banner.ghost { border-left: 3px solid var(--warn); }
+    .vault-banner.blackbox { border-left: 3px solid var(--vermilion); }
+
+    .proof-bar {
+      margin-top: 10px; padding: 8px 12px; border-radius: 6px;
+      background: var(--canvas); border: 1px solid var(--hairline);
+      font-family: var(--font-mono); font-size: 0.74rem; color: var(--muted);
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+    }
 
     .bar { height: 6px; background: var(--surface-raised); border-radius: 999px; overflow: hidden; margin: 10px 0; }
     .bar > div { height: 100%; background: var(--vermilion); transition: width 240ms var(--ease-out); }
 
-    .portal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .portal-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
     .portal-card {
       display: block; text-decoration: none; color: inherit;
       background: var(--surface); border: 1px solid var(--hairline); border-radius: 8px; padding: 14px;
@@ -207,8 +235,22 @@
     }
     .portal-card:hover { border-color: var(--vermilion); transform: translateY(-1px); }
 
+    .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .chip {
+      padding: 3px 8px; border-radius: 6px; border: 1px solid var(--hairline-strong);
+      background: var(--canvas); font-family: var(--font-mono); font-size: 0.71rem; color: var(--muted);
+      cursor: pointer; user-select: none;
+    }
+    .chip.selected { border-color: var(--vermilion); color: var(--ink); background: var(--surface-raised); }
+
     .alpha-bar { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
     .alpha-bar button { padding: 3px 7px; font-family: var(--font-mono); font-size: 0.71rem; }
+
+    pre.code-out {
+      margin: 0; padding: 12px; border-radius: 8px; background: var(--canvas);
+      border: 1px solid var(--hairline); white-space: pre-wrap; word-break: break-word;
+      max-height: 280px; overflow-y: auto; font-size: 0.76rem; color: var(--ink);
+    }
 
     /* Command Palette */
     .palette-backdrop {
@@ -245,7 +287,7 @@
       <div>
         <div class="brand">
           <div class="brand-left"><span class="brand-dot"></span>NERO AI</div>
-          <span class="ver" id="verTag">v0.7.0</span>
+          <span class="ver" id="verTag">v0.8.0</span>
         </div>
 
         <nav class="nav-group" aria-label="Workspaces">
@@ -253,9 +295,13 @@
             <span data-i18n="nav_console">Console &amp; Chat</span>
             <span class="nav-count" id="navChatCount">0</span>
           </button>
+          <button class="nav-btn" data-view="vault" onclick="switchView('vault', this)">
+            <span data-i18n="nav_vault">Private Vault</span>
+            <span class="nav-count" style="color:var(--vermilion);">2 modes</span>
+          </button>
           <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)">
-            <span data-i18n="nav_harness">/goal &amp; Hooks</span>
-            <span class="nav-count" id="navHooksCount">4</span>
+            <span data-i18n="nav_harness">Harness, Tools &amp; /goal</span>
+            <span class="nav-count" id="navToolsCount">11</span>
           </button>
           <button class="nav-btn" data-view="observability" onclick="switchView('observability', this)">
             <span data-i18n="nav_obs">Observability &amp; Vector</span>
@@ -277,6 +323,7 @@
           <div class="sys-row"><span><span class="dot" id="dotVk"></span>Valkey 9</span><span class="mono muted" id="lblVk">...</span></div>
           <div class="sys-row"><span><span class="dot" id="dotOpa"></span>OPA v1</span><span class="mono muted" id="lblOpa">...</span></div>
           <div class="sys-row"><span><span class="dot" id="dotBas"></span>Basalt STQ</span><span class="mono muted" id="lblBas">...</span></div>
+          <div class="sys-row"><span><span class="dot" id="dotSx"></span>SearXNG</span><span class="mono muted" id="lblSx">...</span></div>
         </div>
       </div>
 
@@ -290,7 +337,7 @@
         </div>
         <div class="rail-tools">
           <button style="flex:1;" onclick="openPalette()">Cmd+K</button>
-          <a href="/site" target="_blank" style="flex:1;text-decoration:none;"><button type="button" style="width:100%;" data-i18n="btn_site">Site / Wiki</button></a>
+          <a id="siteLink" class="btn-link" href="/site" target="_blank" style="flex:1;" data-i18n="btn_site">Site / Wiki</a>
         </div>
       </div>
     </aside>
@@ -298,11 +345,11 @@
     <main class="workspace">
       <header class="topbar">
         <div>
-          <div class="top-title" id="topViewTitle">NERO AI v0.7.0 — RUST MISSION CONTROL</div>
-          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · PG19 + Valkey 9 + OPA v1 · Basalt Blackwell STQ + Ollama Failover</div>
+          <div class="top-title" id="topViewTitle">NERO AI v0.8.0 — RUST MISSION CONTROL</div>
+          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · PG19 + Valkey 9 + OPA v1 · Native ReAct Harness (Web/MCP/Skills) · *.darknero.com Local</div>
         </div>
         <div class="top-actions">
-          <input id="adminTokenInput" type="password" placeholder="Admin Token" style="width: 148px;" />
+          <input id="adminTokenInput" type="password" placeholder="Admin Token" data-i18n-ph="ph_admin" style="width: 148px;" />
           <select id="autonomySelect" onchange="setAutonomy(this.value)" aria-label="Autonomy ceiling">
             <option value="L0">L0</option>
             <option value="L1">L1</option>
@@ -316,7 +363,7 @@
       </header>
 
       <div class="content">
-        <!-- VIEW 1: CONSOLE & CHAT -->
+        <!-- VIEW 1: STANDARD CONSOLE & CHAT -->
         <section id="view-console" class="view active">
           <div class="kpi-strip">
             <div class="kpi-cell">
@@ -327,7 +374,7 @@
             <div class="kpi-cell">
               <div class="kpi-label" data-i18n="kpi_gpu">RTX 5070 Ti Lease</div>
               <div class="kpi-val" id="kpiGpu">Idle</div>
-              <div class="kpi-sub" id="kpiGpuSub">14,800 MiB safe ceiling</div>
+              <div class="kpi-sub" id="kpiGpuSub">0 / 14,800 MiB</div>
             </div>
             <div class="kpi-cell">
               <div class="kpi-label" data-i18n="kpi_mem">10D Memory + Vectors</div>
@@ -337,28 +384,35 @@
             <div class="kpi-cell">
               <div class="kpi-label" data-i18n="kpi_audit">Audit Chain &amp; Hooks</div>
               <div class="kpi-val" id="kpiAudit">OK</div>
-              <div class="kpi-sub" id="kpiHooksSub">0 blocked</div>
+              <div class="kpi-sub" id="kpiHooksSub">0 blocked / 0 fired</div>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="panel">
               <div class="panel-head">
-                <h2 data-i18n="chat_title">Local RTX 5070 Ti Chat (HippoRAG 2 Grounded)</h2>
-                <span id="chatMeta" class="pill ok">ready</span>
+                <h2 data-i18n="chat_title">Standard Chat (Memory Read+Write + Live Tools)</h2>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <label class="muted mono" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                    <input type="checkbox" id="chatToolsToggle" checked style="padding:0;width:auto;" />
+                    <span data-i18n="lbl_tools">Tools (Web/MCP/Skills)</span>
+                  </label>
+                  <span id="chatMeta" class="pill ok">ready</span>
+                </div>
               </div>
+              <div class="chip-row" id="activeSkillChips"></div>
               <div id="chatLog" class="chat-log">
-                <div class="muted" data-i18n="chat_empty">Ask NERO AI in English or Italian. Grounded in 10D memory and routed to Basalt STQ (Muse 30B / Qwen4 35B) with automatic Ollama failover.</div>
+                <div class="muted" data-i18n="chat_empty">Ask NERO AI in English or Italian. Grounded in 10D memory with real web_search, web_fetch, MCP JSON-RPC 2.0, skills, and SQL Guard tools.</div>
               </div>
               <div class="form-inline" style="margin-bottom:0;">
-                <select id="chatProfile" style="width: 165px;">
+                <select id="chatProfile" style="width: 170px;">
                   <option value="auto">Auto Reflex</option>
                   <option value="general">Core · Qwen4 35B STQ</option>
                   <option value="coder">Engineer · Muse 30B</option>
                   <option value="reflex">Reflex · Qwen3 4B</option>
                 </select>
-                <input id="chatInput" placeholder="Ask NERO AI..." onkeydown="if(event.key==='Enter') sendChat()" />
-                <button class="primary" onclick="sendChat()" data-i18n="btn_send">Send</button>
+                <input id="chatInput" placeholder="Ask NERO AI..." data-i18n-ph="ph_chat" onkeydown="if(event.key==='Enter') sendStandardChat()" />
+                <button class="primary" onclick="sendStandardChat()" data-i18n="btn_send">Send</button>
               </div>
             </div>
 
@@ -384,16 +438,130 @@
           </div>
         </section>
 
-        <!-- VIEW 2: /GOAL HARNESS & HOOKS -->
+        <!-- VIEW 2: PRIVATE VAULT — GHOST (SECRET READ-ONLY) & BLACKBOX (COMPLETELY DETACHED) -->
+        <section id="view-vault" class="view">
+          <div class="grid-even">
+            <!-- GHOST: SECRET READ-ONLY -->
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="ghost_title">Ghost Mode — Secret Read-Only</h2>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="pill warn" data-i18n="ghost_badge">READ: YES · WRITE: 0</span>
+                  <button class="danger" onclick="burnVault('ghost')" data-i18n="btn_burn">Burn RAM</button>
+                </div>
+              </div>
+              <div class="vault-banner ghost">
+                <div class="muted" data-i18n="ghost_desc">
+                  Reads NERO's 10D memory so it still knows your projects &amp; preferences, but saves NOTHING (0 memory writes, 0 Phoenix traces, 0 cache, 0 localStorage). memory_write is hard-blocked by PreToolUse hook.
+                </div>
+              </div>
+              <div id="ghostLog" class="chat-log">
+                <div class="muted" data-i18n="ghost_empty">Ghost session ready in volatile RAM only. Nothing you type here is persisted on disk, PG19, Qdrant, or Phoenix.</div>
+              </div>
+              <div class="form-inline" style="margin-bottom:0;">
+                <select id="ghostProfile" style="width: 150px;">
+                  <option value="general">Core · Qwen4</option>
+                  <option value="coder">Engineer · Muse</option>
+                  <option value="reflex">Reflex · Qwen3</option>
+                </select>
+                <input id="ghostInput" placeholder="Ask privately (reads memory, saves nothing)..." data-i18n-ph="ph_ghost" onkeydown="if(event.key==='Enter') sendVaultChat('ghost')" />
+                <button class="primary" onclick="sendVaultChat('ghost')" data-i18n="btn_send">Send</button>
+              </div>
+              <div id="ghostProof" class="proof-bar" data-i18n="proof_wait">Backend proof headers will appear here after your first turn.</div>
+            </div>
+
+            <!-- BLACKBOX: COMPLETELY DETACHED -->
+            <div class="panel">
+              <div class="panel-head">
+                <h2 data-i18n="bb_title">Blackbox Mode — Completely Detached</h2>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="pill vermilion" data-i18n="bb_badge">READ: 0 · WRITE: 0 · ISOLATED</span>
+                  <button class="danger" onclick="burnVault('blackbox')" data-i18n="btn_burn">Burn RAM</button>
+                </div>
+              </div>
+              <div class="vault-banner blackbox">
+                <div class="muted" data-i18n="bb_desc">
+                  100% air-gapped from NERO's memory, profile, and history. Reads ZERO memory, writes ZERO episodes/traces/cache, and hard-blocks ALL memory_* tools at hook priority 1.
+                </div>
+              </div>
+              <div id="blackboxLog" class="chat-log">
+                <div class="muted" data-i18n="bb_empty">Detached Blackbox ready in volatile RAM only. Zero memory context in, zero memory or traces out.</div>
+              </div>
+              <div class="form-inline" style="margin-bottom:0;">
+                <select id="blackboxProfile" style="width: 150px;">
+                  <option value="general">Core · Qwen4</option>
+                  <option value="coder">Engineer · Muse</option>
+                  <option value="reflex">Reflex · Qwen3</option>
+                </select>
+                <input id="blackboxInput" placeholder="Stateless prompt (zero memory read or write)..." data-i18n-ph="ph_bb" onkeydown="if(event.key==='Enter') sendVaultChat('blackbox')" />
+                <button class="primary" onclick="sendVaultChat('blackbox')" data-i18n="btn_send">Send</button>
+              </div>
+              <div id="blackboxProof" class="proof-bar" data-i18n="proof_wait">Backend proof headers will appear here after your first turn.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: HARNESS, REAL TOOLS, SKILLS, MCP & /GOAL -->
         <section id="view-harness" class="view">
+          <div class="panel" style="margin-bottom:18px;">
+            <div class="panel-head">
+              <h2 data-i18n="har_cap_title">NERO Native Rust Harness — Live Capabilities (Real Tools, Hooks, MCP, Skills)</h2>
+              <span class="pill ok" id="harWebBadge">SearXNG ...</span>
+            </div>
+            <div id="harSummary" class="muted" style="margin-bottom:12px;">Loading harness inventory...</div>
+            <div class="grid-even">
+              <div>
+                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_tools_lbl">Active Real Tools (11)</div>
+                <div id="harToolsList" class="muted"></div>
+              </div>
+              <div>
+                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_skills_lbl">Disk-Backed Skills (skills/) &amp; MCP Servers</div>
+                <div id="harSkillsList" class="muted" style="margin-bottom:12px;"></div>
+                <div id="harMcpList" class="muted"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-bottom:18px;">
+            <div class="panel-head">
+              <h2 data-i18n="tool_play_title">Live Tool Runner (PreToolUse Hook → OPA ToolGateway → Real Rust Executor → PostToolUse)</h2>
+              <span class="pill vermilion">POST /api/v1/harness/tools/execute</span>
+            </div>
+            <div class="form-inline">
+              <select id="toolExecName" onchange="fillToolTemplate()" style="width:170px;">
+                <option value="web_search">web_search (SearXNG)</option>
+                <option value="web_fetch">web_fetch (Anti-SSRF)</option>
+                <option value="skills_list">skills_list</option>
+                <option value="skills_load">skills_load</option>
+                <option value="mcp_list_tools">mcp_list_tools (/mcp)</option>
+                <option value="sql_inspect">sql_inspect</option>
+                <option value="memory_search">memory_search</option>
+                <option value="memory_write">memory_write</option>
+              </select>
+              <select id="toolExecMode" style="width:185px;">
+                <option value="standard">Mode: Standard</option>
+                <option value="secret_readonly">Mode: Ghost (Read-Only)</option>
+                <option value="detached">Mode: Blackbox (Detached)</option>
+              </select>
+              <input id="toolExecArgs" class="mono" value='{"query":"PostgreSQL 19 release","limit":3}' />
+              <button class="primary" onclick="runLiveTool()" data-i18n="btn_run_tool">Execute Tool</button>
+            </div>
+            <pre id="toolExecOut" class="code-out muted">Select a tool and MemoryMode above, then click Execute Tool to inspect real live execution and hook enforcement.</pre>
+          </div>
+
           <div class="grid-even">
             <div class="panel">
               <div class="panel-head">
-                <h2>Non-Stop /goal Harness &amp; Lifecycle Hooks</h2>
+                <h2>Non-Stop /goal Harness &amp; Stop Gate</h2>
                 <span class="pill ok" id="hooksBadge">0 hooks</span>
               </div>
               <div class="form-inline">
-                <input id="goalObjInput" placeholder="Objective (Stop Gate blocks early exit until criteria pass)..." />
+                <input id="goalObjInput" placeholder="Objective (Stop Gate blocks early exit until criteria pass)..." data-i18n-ph="ph_goal" />
+                <select id="goalModeSelect" style="width:140px;">
+                  <option value="standard">Standard</option>
+                  <option value="secret_readonly">Ghost RO</option>
+                  <option value="detached">Blackbox</option>
+                </select>
                 <button class="primary" onclick="startGoalRun()" data-i18n="btn_start_goal">Start /goal</button>
               </div>
               <div id="goalRunsList" class="muted">No active /goal runs yet.</div>
@@ -401,43 +569,32 @@
 
             <div class="panel">
               <div class="panel-head">
-                <h2 data-i18n="missions_title">Durable Missions</h2>
-                <span class="pill" id="missionCount">0</span>
+                <h2 data-i18n="hooks_test_title">Deterministic Hook Verifier</h2>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button onclick="testHookSql()" data-i18n="btn_test_sql">SQL Drop Block</button>
+                  <button onclick="testHookRedact()" data-i18n="btn_test_redact">Secret Redact</button>
+                  <button onclick="testHookStop()" data-i18n="btn_test_stop">Stop Gate</button>
+                  <button onclick="testHookGhost()" data-i18n="btn_test_ghost">Ghost Block</button>
+                </div>
               </div>
-              <div class="form-inline">
-                <input id="missionInput" placeholder="Launch mission (e.g. Audit PG19 indexes)..." />
-                <button class="primary" onclick="launchMission()" data-i18n="btn_launch">Launch</button>
-              </div>
-              <div id="missionsList" class="muted">Loading missions...</div>
+              <pre id="hookTestOut" class="code-out muted">Click any deterministic hook test above.</pre>
             </div>
-          </div>
-
-          <div class="panel" style="margin-top:18px;">
-            <div class="panel-head">
-              <h2 data-i18n="hooks_test_title">Live Hook Verifier (PreToolUse / PostToolUse / Stop)</h2>
-              <div style="display:flex;gap:6px;">
-                <button onclick="testHookSql()" data-i18n="btn_test_sql">Test SQL Drop Block</button>
-                <button onclick="testHookRedact()" data-i18n="btn_test_redact">Test Secret Redact</button>
-                <button onclick="testHookStop()" data-i18n="btn_test_stop">Test Stop Gate</button>
-              </div>
-            </div>
-            <pre id="hookTestOut" class="mono muted" style="margin:0;white-space:pre-wrap;">Click any deterministic hook test above.</pre>
           </div>
         </section>
 
-        <!-- VIEW 3: OBSERVABILITY & VECTOR -->
+        <!-- VIEW 4: OBSERVABILITY, VECTOR & LOCAL DARKNERO.COM DOMAINS -->
         <section id="view-observability" class="view">
           <div class="portal-grid" id="portalGrid"></div>
 
-          <div class="grid-even">
+          <div class="grid-even" style="margin-bottom:18px;">
             <div class="panel">
               <div class="panel-head">
-                <h2>AI Telemetry, Time-Series &amp; OTLP Spans</h2>
+                <h2 data-i18n="obs_title">AI Telemetry, Time-Series &amp; OTLP Spans</h2>
                 <span class="pill ok" id="obsMeta">0 OTLP spans</span>
               </div>
               <div id="obsSummary" class="muted" style="margin-bottom:10px;">Waiting for telemetry...</div>
               <svg id="aiSparkline" viewBox="0 0 420 96" style="width:100%;height:96px;background:var(--canvas);border:1px solid var(--hairline);border-radius:8px;">
-                <text x="14" y="52" fill="#8C95A2" font-size="11" font-family="JetBrains Mono, monospace">Run a chat turn to plot live tok/s and latency...</text>
+                <text x="14" y="52" fill="#8C95A2" font-size="11" font-family="JetBrains Mono, monospace">Run a Standard chat turn to plot live tok/s and latency...</text>
               </svg>
             </div>
 
@@ -448,15 +605,26 @@
               </div>
               <div id="vectorSyncOut" class="muted" style="margin-bottom:10px;">Collection: <span class="mono">nero_memory_v6</span> (Cosine 1024-dim)</div>
               <div class="form-inline">
-                <input id="vecSearchInput" placeholder="Semantic vector search (e.g. Rust E0382 Tokio)..." onkeydown="if(event.key==='Enter') searchQdrant()" />
+                <input id="vecSearchInput" placeholder="Semantic vector search (e.g. Rust E0382 Tokio)..." data-i18n-ph="ph_vec" onkeydown="if(event.key==='Enter') searchQdrant()" />
                 <button onclick="searchQdrant()" data-i18n="btn_search">Search</button>
               </div>
               <div id="vecSearchOut" class="muted"></div>
             </div>
           </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2 data-i18n="dom_title">Local-Only *.darknero.com Routing Table (127.0.0.1 Loopback Caddy Proxy)</h2>
+              <span class="pill ok">127.0.0.1:80 ONLY · ZERO PUBLIC EXPOSURE</span>
+            </div>
+            <div class="muted" style="margin-bottom:10px;" data-i18n="dom_desc">
+              All *.darknero.com domains stay strictly local on 127.0.0.1 (auto_https off). Run infrastructure/local-domains/setup-darknero-hosts.ps1 once in Administrator PowerShell to map them in Windows hosts.
+            </div>
+            <div id="domainsList" class="muted">Loading local domains...</div>
+          </div>
         </section>
 
-        <!-- VIEW 4: SENTINEL DBA FLEET -->
+        <!-- VIEW 5: SENTINEL DBA FLEET -->
         <section id="view-sentinel" class="view">
           <div class="grid-even">
             <div class="panel">
@@ -465,7 +633,7 @@
                 <span class="pill ok" id="fleetCount">0</span>
               </div>
               <div class="form-inline">
-                <input id="fleetSearch" placeholder="Filter by DB name or host..." oninput="loadFleet()" />
+                <input id="fleetSearch" placeholder="Filter by DB name or host..." data-i18n-ph="ph_fleet" oninput="loadFleet()" />
                 <button class="primary" onclick="runFleetAudit()" data-i18n="btn_audit">5-Pillar Audit</button>
               </div>
               <div class="alpha-bar" id="alphaBar"></div>
@@ -493,7 +661,7 @@
           </div>
         </section>
 
-        <!-- VIEW 5: GOVERNANCE & AUDIT -->
+        <!-- VIEW 6: GOVERNANCE & AUDIT -->
         <section id="view-governance" class="view">
           <div class="grid-even">
             <div class="panel">
@@ -511,11 +679,23 @@
                 <span class="pill" id="memCount">0</span>
               </div>
               <div class="form-inline">
-                <input id="memQueryInput" placeholder="Search memory (e.g. E0382)..." onkeydown="if(event.key==='Enter') searchMemory()" />
+                <input id="memQueryInput" placeholder="Search memory (e.g. E0382)..." data-i18n-ph="ph_mem" onkeydown="if(event.key==='Enter') searchMemory()" />
                 <button class="primary" onclick="searchMemory()" data-i18n="btn_search">Search</button>
               </div>
               <div id="memSearchOut" class="muted"></div>
             </div>
+          </div>
+
+          <div class="panel" style="margin-top:18px;">
+            <div class="panel-head">
+              <h2 data-i18n="missions_title">Durable Missions</h2>
+              <span class="pill" id="missionCount">0</span>
+            </div>
+            <div class="form-inline">
+              <input id="missionInput" placeholder="Launch mission (e.g. Audit PG19 indexes)..." data-i18n-ph="ph_mission" />
+              <button class="primary" onclick="launchMission()" data-i18n="btn_launch">Launch</button>
+            </div>
+            <div id="missionsList" class="muted">Loading missions...</div>
           </div>
         </section>
       </div>
@@ -525,48 +705,90 @@
   <!-- Cmd+K Command Palette -->
   <div id="paletteBackdrop" class="palette-backdrop" onclick="if(event.target===this) closePalette()">
     <div class="palette">
-      <input id="paletteQuery" placeholder="Type a command (e.g. sync, audit, chat, site, EN, IT)..." oninput="renderPalette()" />
+      <input id="paletteQuery" placeholder="Type a command (e.g. vault, ghost, blackbox, tools, sync, EN, IT)..." oninput="renderPalette()" />
       <div id="paletteItems"></div>
     </div>
   </div>
 
   <script>
+    const IS_DARKNERO = window.location.hostname.endsWith('darknero.com');
+
     const I18N = {
       en: {
-        nav_console: 'Console & Chat', nav_harness: '/goal & Hooks', nav_obs: 'Observability & Vector',
-        nav_sentinel: 'Sentinel DBA Fleet', nav_gov: 'Governance & Audit', rail_status: 'Live Runtime',
-        btn_site: 'Site / Wiki', top_sub: '12-Crate Rust OS · PG19 + Valkey 9 + OPA v1 · Basalt Blackwell STQ + Ollama Failover',
+        nav_console: 'Console & Chat', nav_vault: 'Private Vault', nav_harness: 'Harness, Tools & /goal',
+        nav_obs: 'Observability & Vector', nav_sentinel: 'Sentinel DBA Fleet', nav_gov: 'Governance & Audit',
+        rail_status: 'Live Runtime', btn_site: 'Site / Wiki',
+        top_sub: '12-Crate Rust OS · PG19 + Valkey 9 + OPA v1 · Native ReAct Harness (Web/MCP/Skills) · *.darknero.com Local',
         btn_refresh: 'Refresh', kpi_speed: 'Last Decode Speed', kpi_gpu: 'RTX 5070 Ti Lease',
         kpi_mem: '10D Memory + Vectors', kpi_audit: 'Audit Chain & Hooks',
-        chat_title: 'Local RTX 5070 Ti Chat (HippoRAG 2 Grounded)',
-        chat_empty: 'Ask NERO AI in English or Italian. Grounded in 10D memory and routed to Basalt STQ (Muse 30B / Qwen4 35B) with automatic Ollama failover.',
+        chat_title: 'Standard Chat (Memory Read+Write + Live Tools)', lbl_tools: 'Tools (Web/MCP/Skills)',
+        chat_empty: 'Ask NERO AI in English or Italian. Grounded in 10D memory with real web_search, web_fetch, MCP JSON-RPC 2.0, skills, and SQL Guard tools.',
         btn_send: 'Send', routes_title: 'Model Router Profiles', gpu_title: 'GPU Budget & Sensor',
-        btn_start_goal: 'Start /goal', missions_title: 'Durable Missions', btn_launch: 'Launch',
-        hooks_test_title: 'Live Hook Verifier (PreToolUse / PostToolUse / Stop)',
-        btn_test_sql: 'Test SQL Drop Block', btn_test_redact: 'Test Secret Redact', btn_test_stop: 'Test Stop Gate',
-        vec_title: 'Qdrant 1024-dim Vector Mirror (bge-m3)', btn_sync_vec: 'Sync Brain → Qdrant',
-        btn_search: 'Search', fleet_title: 'Sentinel High-Density Fleet (A–Z)', btn_audit: '5-Pillar Audit',
+        ghost_title: 'Ghost Mode — Secret Read-Only', ghost_badge: 'READ: YES · WRITE: 0',
+        ghost_desc: "Reads NERO's 10D memory so it still knows your projects & preferences, but saves NOTHING (0 memory writes, 0 Phoenix traces, 0 cache, 0 localStorage). memory_write is hard-blocked by PreToolUse hook.",
+        ghost_empty: 'Ghost session ready in volatile RAM only. Nothing you type here is persisted on disk, PG19, Qdrant, or Phoenix.',
+        bb_title: 'Blackbox Mode — Completely Detached', bb_badge: 'READ: 0 · WRITE: 0 · ISOLATED',
+        bb_desc: "100% air-gapped from NERO's memory, profile, and history. Reads ZERO memory, writes ZERO episodes/traces/cache, and hard-blocks ALL memory_* tools at hook priority 1.",
+        bb_empty: 'Detached Blackbox ready in volatile RAM only. Zero memory context in, zero memory or traces out.',
+        btn_burn: 'Burn RAM', proof_wait: 'Backend proof headers will appear here after your first turn.',
+        har_cap_title: 'NERO Native Rust Harness — Live Capabilities (Real Tools, Hooks, MCP, Skills)',
+        har_tools_lbl: 'Active Real Tools (11)', har_skills_lbl: 'Disk-Backed Skills (skills/) & MCP Servers',
+        tool_play_title: 'Live Tool Runner (PreToolUse Hook → OPA ToolGateway → Real Rust Executor → PostToolUse)',
+        btn_run_tool: 'Execute Tool', btn_start_goal: 'Start /goal',
+        hooks_test_title: 'Deterministic Hook Verifier', btn_test_sql: 'SQL Drop Block',
+        btn_test_redact: 'Secret Redact', btn_test_stop: 'Stop Gate', btn_test_ghost: 'Ghost Block',
+        obs_title: 'AI Telemetry, Time-Series & OTLP Spans', vec_title: 'Qdrant 1024-dim Vector Mirror (bge-m3)',
+        btn_sync_vec: 'Sync Brain → Qdrant', btn_search: 'Search',
+        dom_title: 'Local-Only *.darknero.com Routing Table (127.0.0.1 Loopback Caddy Proxy)',
+        dom_desc: 'All *.darknero.com domains stay strictly local on 127.0.0.1 (auto_https off). Run infrastructure/local-domains/setup-darknero-hosts.ps1 once in Administrator PowerShell to map them in Windows hosts.',
+        fleet_title: 'Sentinel High-Density Fleet (A–Z)', btn_audit: '5-Pillar Audit',
         sqlguard_title: 'Lexical / AST Read-Only SQL Guard', btn_verify_sql: 'Verify SQL',
         pve_title: 'Proxmox VE API v2 Status', grants_title: 'Persistent Grants (Valkey 9 HEXPIRE)',
-        mem_title: '10D Memory Search (HippoRAG 2 PPR)'
+        mem_title: '10D Memory Search (HippoRAG 2 PPR)', missions_title: 'Durable Missions', btn_launch: 'Launch',
+        ph_admin: 'Admin Token', ph_chat: 'Ask NERO AI...', ph_ghost: 'Ask privately (reads memory, saves nothing)...',
+        ph_bb: 'Stateless prompt (zero memory read or write)...', ph_goal: 'Objective (Stop Gate blocks early exit)...',
+        ph_vec: 'Semantic vector search (e.g. Rust E0382 Tokio)...', ph_fleet: 'Filter by DB name or host...',
+        ph_mem: 'Search memory (e.g. E0382)...', ph_mission: 'Launch mission (e.g. Audit PG19 indexes)...',
+        kill_off: 'KILL SWITCH: OFF', kill_on: 'KILL SWITCH: ACTIVE', ready: 'ready', idle: 'idle',
+        lat_prefix: 'Latency', turns_prefix: 'Turns', qdrant_synced: 'synced', blocked_lbl: 'blocked', fired_lbl: 'fired'
       },
       it: {
-        nav_console: 'Console e Chat', nav_harness: '/goal e Hooks', nav_obs: 'Observability e Vettori',
-        nav_sentinel: 'Flotta Sentinel DBA', nav_gov: 'Governance e Audit', rail_status: 'Runtime Attivo',
-        btn_site: 'Sito / Wiki', top_sub: 'OS Rust 12 Crate · PG19 + Valkey 9 + OPA v1 · Basalt Blackwell STQ + Failover Ollama',
+        nav_console: 'Console e Chat', nav_vault: 'Vault Privato', nav_harness: 'Harness, Tool e /goal',
+        nav_obs: 'Observability e Vettori', nav_sentinel: 'Flotta Sentinel DBA', nav_gov: 'Governance e Audit',
+        rail_status: 'Runtime Attivo', btn_site: 'Sito / Wiki',
+        top_sub: 'OS Rust 12 Crate · PG19 + Valkey 9 + OPA v1 · Harness ReAct Nativo (Web/MCP/Skills) · *.darknero.com Locale',
         btn_refresh: 'Aggiorna', kpi_speed: 'Ultima Velocità Decode', kpi_gpu: 'Lease RTX 5070 Ti',
         kpi_mem: 'Memoria 10D + Vettori', kpi_audit: 'Audit Chain e Hooks',
-        chat_title: 'Chat Locale RTX 5070 Ti (Memoria HippoRAG 2)',
-        chat_empty: 'Scrivi a NERO AI in italiano o inglese. Risposte ancorate alla memoria 10D su Basalt STQ (Muse 30B / Qwen4 35B) con failover Ollama.',
+        chat_title: 'Chat Standard (Memoria Lettura+Scrittura + Tool Live)', lbl_tools: 'Tool (Web/MCP/Skills)',
+        chat_empty: 'Scrivi a NERO AI in italiano o inglese. Ancorata alla memoria 10D con tool reali: web_search, web_fetch, MCP JSON-RPC 2.0, skills e SQL Guard.',
         btn_send: 'Invia', routes_title: 'Profili Model Router', gpu_title: 'Budget GPU e Sensore',
-        btn_start_goal: 'Avvia /goal', missions_title: 'Missioni Durevoli', btn_launch: 'Lancia',
-        hooks_test_title: 'Verifica Live Hooks (PreToolUse / PostToolUse / Stop)',
-        btn_test_sql: 'Test Blocco SQL Drop', btn_test_redact: 'Test Redact Segreti', btn_test_stop: 'Test Stop Gate',
-        vec_title: 'Mirror Vettoriale Qdrant 1024-dim (bge-m3)', btn_sync_vec: 'Sincronizza → Qdrant',
-        btn_search: 'Cerca', fleet_title: 'Flotta Sentinel Alta Densità (A–Z)', btn_audit: 'Audit 5 Pilastri',
-        sqlguard_title: 'SQL Guard Lessicale / AST Read-Only', btn_verify_sql: 'Verifica SQL',
+        ghost_title: 'Modalità Ghost — Segreta Solo Lettura', ghost_badge: 'LEGGE: SÌ · SALVA: 0',
+        ghost_desc: 'Legge la memoria 10D di NERO così conosce i tuoi progetti e preferenze, ma NON salva NULLA (0 scritture memoria, 0 trace Phoenix, 0 cache, 0 localStorage). memory_write bloccato da Hook PreToolUse.',
+        ghost_empty: 'Sessione Ghost pronta solo in RAM volatile. Nulla viene salvato su disco, PG19, Qdrant o Phoenix.',
+        bb_title: 'Modalità Blackbox — Completamente Staccata', bb_badge: 'LEGGE: 0 · SALVA: 0 · ISOLATA',
+        bb_desc: 'Completamente scollegata dalla memoria, profilo e cronologia di NERO. Legge ZERO memoria, scrive ZERO episodi/trace/cache e blocca tutti i tool memory_* a priorità hook 1.',
+        bb_empty: 'Blackbox staccata pronta solo in RAM volatile. Zero contesto memoria in ingresso, zero salvataggi in uscita.',
+        btn_burn: 'Azzera RAM', proof_wait: 'Gli header di prova dal backend Rust compariranno qui dopo il primo turno.',
+        har_cap_title: 'NERO Native Rust Harness — Capacità Reali (Tool, Hooks, MCP, Skills)',
+        har_tools_lbl: 'Tool Reali Attivi (11)', har_skills_lbl: 'Skill su Disco (skills/) e Server MCP',
+        tool_play_title: 'Esecutore Tool Live (PreToolUse Hook → OPA ToolGateway → Executor Rust → PostToolUse)',
+        btn_run_tool: 'Esegui Tool', btn_start_goal: 'Avvia /goal',
+        hooks_test_title: 'Verifica Deterministica Hooks', btn_test_sql: 'Blocco SQL Drop',
+        btn_test_redact: 'Redact Segreti', btn_test_stop: 'Stop Gate', btn_test_ghost: 'Blocco Ghost',
+        obs_title: 'Telemetria AI, Time-Series e Span OTLP', vec_title: 'Mirror Vettoriale Qdrant 1024-dim (bge-m3)',
+        btn_sync_vec: 'Sincronizza → Qdrant', btn_search: 'Cerca',
+        dom_title: 'Tabella Domini Locali *.darknero.com (Proxy Caddy 127.0.0.1)',
+        dom_desc: 'Tutti i domini *.darknero.com restano strettamente locali su 127.0.0.1 (auto_https off). Esegui una volta infrastructure/local-domains/setup-darknero-hosts.ps1 in PowerShell Amministratore per mapparli nel file hosts.',
+        fleet_title: 'Flotta Sentinel Alta Densità (A–Z)', btn_audit: 'Audit 5 Pilastri',
+        sqlguard_title: 'SQL Guard Lessicale / AST Solo Lettura', btn_verify_sql: 'Verifica SQL',
         pve_title: 'Stato Proxmox VE API v2', grants_title: 'Grant Persistenti (Valkey 9 HEXPIRE)',
-        mem_title: 'Ricerca Memoria 10D (HippoRAG 2 PPR)'
+        mem_title: 'Ricerca Memoria 10D (HippoRAG 2 PPR)', missions_title: 'Missioni Durevoli', btn_launch: 'Lancia',
+        ph_admin: 'Token Admin', ph_chat: 'Chiedi a NERO AI...', ph_ghost: 'Chiedi in segreto (legge memoria, non salva nulla)...',
+        ph_bb: 'Prompt isolato (zero lettura o scrittura memoria)...', ph_goal: 'Obiettivo (Stop Gate blocca uscite premature)...',
+        ph_vec: 'Ricerca semantica vettoriale (es. Rust E0382 Tokio)...', ph_fleet: 'Filtra per nome DB o host...',
+        ph_mem: 'Cerca in memoria (es. E0382)...', ph_mission: 'Lancia missione (es. Audit indici PG19)...',
+        kill_off: 'KILL SWITCH: OFF', kill_on: 'KILL SWITCH: ATTIVO', ready: 'pronto', idle: 'inattivo',
+        lat_prefix: 'Latenza', turns_prefix: 'Turni', qdrant_synced: 'sincronizzati', blocked_lbl: 'bloccati', fired_lbl: 'eseguiti'
       }
     };
 
@@ -574,7 +796,13 @@
     let killSwitchEnabled = false;
     let activeLetter = '';
     let chatTurns = 0;
+    let selectedSkills = new Set();
 
+    // STRICTLY VOLATILE IN-MEMORY BUFFERS — NEVER WRITTEN TO localStorage OR sessionStorage!
+    let ghostHistory = [];
+    let blackboxHistory = [];
+
+    function t(key) { return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key; }
     function esc(s) {
       return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     }
@@ -601,6 +829,15 @@
         const k = el.getAttribute('data-i18n');
         if (I18N[lang][k]) el.textContent = I18N[lang][k];
       });
+      document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+        const k = el.getAttribute('data-i18n-ph');
+        if (I18N[lang][k]) el.placeholder = I18N[lang][k];
+      });
+      const kb = document.getElementById('killBtn');
+      kb.textContent = killSwitchEnabled ? t('kill_on') : t('kill_off');
+      if (document.getElementById('chatMeta').textContent === 'ready' || document.getElementById('chatMeta').textContent === 'pronto') {
+        document.getElementById('chatMeta').textContent = t('ready');
+      }
     }
 
     function toggleTheme() {
@@ -619,17 +856,19 @@
     }
 
     const PALETTE_COMMANDS = [
-      { label: 'View: Console & RTX 5070 Ti Chat', run: () => switchView('console') },
-      { label: 'View: Non-Stop /goal Harness & Hooks', run: () => switchView('harness') },
-      { label: 'View: Observability, Time-Series & Qdrant Vector', run: () => switchView('observability') },
+      { label: 'View: Standard Console & Chat', run: () => switchView('console') },
+      { label: 'View: Private Vault (Ghost Read-Only & Blackbox Detached)', run: () => switchView('vault') },
+      { label: 'View: Harness, Real Tools, Skills, MCP & /goal', run: () => switchView('harness') },
+      { label: 'View: Observability, Qdrant & *.darknero.com Domains', run: () => switchView('observability') },
       { label: 'View: Sentinel DBA Fleet & SQL Guard', run: () => switchView('sentinel') },
       { label: 'View: Governance, Valkey Grants & Audit', run: () => switchView('governance') },
+      { label: 'Action: Burn Ghost RAM Session', run: () => { switchView('vault'); burnVault('ghost'); } },
+      { label: 'Action: Burn Blackbox RAM Session', run: () => { switchView('vault'); burnVault('blackbox'); } },
       { label: 'Action: Sync Memory → Qdrant 2D Vector Space', run: () => { switchView('observability'); syncQdrantVectors(); } },
-      { label: 'Action: Run 5-Pillar Fleet Compliance Audit', run: () => { switchView('sentinel'); runFleetAudit(); } },
-      { label: 'Language: Switch to English (EN)', run: () => setLang('en') },
-      { label: 'Lingua: Passa a Italiano (IT)', run: () => setLang('it') },
+      { label: 'Language: English (EN)', run: () => setLang('en') },
+      { label: 'Lingua: Italiano (IT)', run: () => setLang('it') },
       { label: 'Theme: Toggle Dark / Mineral Paper', run: () => toggleTheme() },
-      { label: 'Open: Bilingual Public Site & Wiki (/site)', run: () => window.open('/site', '_blank') }
+      { label: 'Open: Public Site & Wiki (/site)', run: () => window.open(IS_DARKNERO ? `http://darknero.com${window.location.port ? ':' + window.location.port : ''}` : '/site', '_blank') }
     ];
 
     function openPalette() {
@@ -655,36 +894,47 @@
     });
 
     function setDot(id, lblId, ok, textOk, textOff) {
-      const d = document.getElementById(id);
-      const l = document.getElementById(lblId);
-      d.className = 'dot ' + (ok ? 'ok' : 'warn');
-      l.textContent = ok ? textOk : textOff;
+      document.getElementById(id).className = 'dot ' + (ok ? 'ok' : 'warn');
+      document.getElementById(lblId).textContent = ok ? textOk : textOff;
+    }
+
+    function toggleSkillChip(name, el) {
+      if (selectedSkills.has(name)) { selectedSkills.delete(name); el.classList.remove('selected'); }
+      else { selectedSkills.add(name); el.classList.add('selected'); }
     }
 
     async function refreshAll() {
       try {
-        const [ovRes, hwRes, pveRes] = await Promise.all([
+        const [ovRes, hwRes, pveRes, capRes, domRes] = await Promise.all([
           fetch('/api/v1/overview'),
           fetch('/api/v1/gpu/hardware'),
-          fetch('/api/v1/sentinel/proxmox/status')
+          fetch('/api/v1/sentinel/proxmox/status'),
+          fetch('/api/v1/harness/capabilities'),
+          fetch('/api/v1/domains')
         ]);
         const data = await ovRes.json();
         const hw = await hwRes.json();
         const pve = await pveRes.json();
+        const cap = await capRes.json();
+        const dom = await domRes.json();
 
         document.getElementById('verTag').textContent = 'v' + data.version;
+        document.getElementById('topViewTitle').textContent = `NERO AI v${data.version} — RUST MISSION CONTROL`;
+        if (IS_DARKNERO) document.getElementById('siteLink').href = `http://darknero.com${window.location.port ? ':' + window.location.port : ''}`;
+
         killSwitchEnabled = data.governance.kill_switch;
         document.getElementById('autonomySelect').value = data.governance.autonomy_ceiling;
         const kb = document.getElementById('killBtn');
-        kb.textContent = killSwitchEnabled ? 'KILL SWITCH: ACTIVE' : 'KILL SWITCH: OFF';
+        kb.textContent = killSwitchEnabled ? t('kill_on') : t('kill_off');
         kb.className = killSwitchEnabled ? 'ok-btn' : 'danger';
 
         setDot('dotPg', 'lblPg', data.governance.postgres_connected, 'LIVE', 'LOCAL');
         setDot('dotVk', 'lblVk', data.governance.valkey_connected, 'LIVE', 'LOCAL');
         setDot('dotOpa', 'lblOpa', data.governance.opa_connected, 'LIVE', 'LOCAL');
+        setDot('dotSx', 'lblSx', cap.web_access && cap.web_access.searxng_reachable, 'LIVE', 'FALLBACK');
 
-        const har = data.harness || { hooks_registered: 0, goal_runs: 0 };
-        document.getElementById('navHooksCount').textContent = har.hooks_registered;
+        const har = data.harness || { hooks_registered: 0, tools_registered: 0, goal_runs: 0 };
+        document.getElementById('navToolsCount').textContent = har.tools_registered || (cap.tools || []).length;
         document.getElementById('hooksBadge').textContent = `${har.hooks_registered} hooks · ${har.goal_runs} runs`;
         document.getElementById('navGrantsCount').textContent = data.grants.length;
         document.getElementById('memCount').textContent = data.counts.memories;
@@ -692,15 +942,43 @@
         document.getElementById('kpiAudit').textContent = data.governance.audit_valid ? `OK (${data.governance.audit_events})` : 'BROKEN';
         document.getElementById('auditBadge').textContent = data.governance.audit_valid ? `Audit OK (${data.governance.audit_events})` : 'AUDIT BROKEN';
 
-        // GPU
+        // GPU — exact fields from GpuTelemetry (vram_budget_mb, active_model_id, swap_count, prefix_cache_hits)
         const g = data.gpu;
-        const pct = Math.min(100, Math.round((g.vram_used_mb / g.safe_budget_mb) * 100));
+        const budget = g.vram_budget_mb || hw.memory_total_mb || 14800;
+        const used = g.vram_used_mb || hw.memory_used_mb || 0;
+        const pct = Math.min(100, Math.round((used / budget) * 100));
+        const activeModel = g.active_model_id || t('idle');
         document.getElementById('vramBar').style.width = pct + '%';
-        document.getElementById('gpuState').textContent = g.active_model || 'idle';
-        document.getElementById('kpiGpu').textContent = g.active_model || 'Idle';
-        document.getElementById('kpiGpuSub').textContent = `${g.vram_used_mb}/${g.safe_budget_mb} MiB · ${hw.driver_version}`;
-        document.getElementById('gpuPanel').textContent = `${g.device_name} — ${g.vram_used_mb} / ${g.safe_budget_mb} MiB leased`;
-        document.getElementById('gpuDetails').textContent = `sensor: ${hw.nvidia_smi_available ? 'nvidia-smi' : hw.driver_version} · ${hw.temperature_c}°C · ${hw.power_watts}W · waiters: ${g.waiters}`;
+        document.getElementById('gpuState').textContent = activeModel;
+        document.getElementById('kpiGpu').textContent = activeModel;
+        document.getElementById('kpiGpuSub').textContent = `${used} / ${budget} MiB · ${hw.driver_version}`;
+        document.getElementById('gpuPanel').textContent = `${g.device_name} — ${used} / ${budget} MiB leased`;
+        document.getElementById('gpuDetails').textContent = `sensor: ${hw.nvidia_smi_available ? 'nvidia-smi' : hw.driver_version} · ${hw.temperature_c}°C · ${hw.power_watts}W · swaps: ${g.swap_count} · prefix hits: ${g.prefix_cache_hits}`;
+
+        // Harness Capabilities + Skill chips
+        const sxOk = cap.web_access && cap.web_access.searxng_reachable;
+        document.getElementById('harWebBadge').textContent = sxOk ? 'SearXNG LIVE + HTTPS' : 'HTTPS Fallback Active';
+        document.getElementById('harWebBadge').className = 'pill ' + (sxOk ? 'ok' : 'warn');
+        document.getElementById('harSummary').textContent = `${cap.architecture}`;
+        document.getElementById('harToolsList').innerHTML = (cap.tools || []).map(tl =>
+          `<div class="row"><div><strong class="mono">${esc(tl.name)}</strong> <span class="pill">${esc(tl.risk_class)}</span><div class="muted">${esc(tl.description)}</div></div><span class="pill ${tl.available_in_detached ? 'ok' : (tl.available_in_secret_readonly ? 'warn' : 'danger')}">${tl.available_in_detached ? 'ALL' : (tl.available_in_secret_readonly ? 'STD+GHOST' : 'STD ONLY')}</span></div>`
+        ).join('');
+        const diskSkills = cap.skills || [];
+        document.getElementById('harSkillsList').innerHTML = diskSkills.length
+          ? diskSkills.map(s => `<div class="row"><div><strong class="mono">${esc(s.name)}</strong> <span class="muted">v${esc(s.version)}</span><div class="muted">${esc(s.description)}</div></div><span class="pill">${esc(s.risk_class)}</span></div>`).join('')
+          : '<div class="muted">No disk skills found.</div>';
+        document.getElementById('harMcpList').innerHTML = (cap.mcp_servers || []).map(m =>
+          `<div class="row"><div><strong class="mono">MCP: ${esc(m.id)}</strong><div class="muted mono">${esc(m.endpoint_url)}</div></div><span class="pill ok">JSON-RPC 2.0</span></div>`
+        ).join('');
+        document.getElementById('activeSkillChips').innerHTML = diskSkills.map(s =>
+          `<span class="chip ${selectedSkills.has(s.name)?'selected':''}" onclick="toggleSkillChip('${esc(s.name)}', this)">+ skill:${esc(s.name)}</span>`
+        ).join('');
+
+        // Local *.darknero.com Domains table
+        document.getElementById('domainsList').innerHTML = (dom.routes || []).map(r => {
+          const href = IS_DARKNERO ? r.url : r.fallback;
+          return `<div class="row"><div><a href="${esc(href)}" target="_blank" style="text-decoration:none;color:var(--ink);"><strong class="mono">${esc(r.host)}</strong></a><div class="muted">${esc(r.service)}</div></div><span class="mono muted" style="font-size:0.74rem;">${esc(r.fallback)}</span></div>`;
+        }).join('');
 
         // Models
         document.getElementById('modelCount').textContent = data.models.length;
@@ -743,26 +1021,29 @@
         const basalt = portals.find(p => p.id === 'basalt');
         setDot('dotBas', 'lblBas', basalt && basalt.reachable, 'LIVE', 'OFF');
 
-        document.getElementById('portalGrid').innerHTML = portals.map(p =>
-          `<a class="portal-card" href="${esc(p.public_url)}" target="_blank">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+        document.getElementById('portalGrid').innerHTML = portals.map(p => {
+          const targetUrl = IS_DARKNERO && p.domain_url ? p.domain_url : p.public_url;
+          const domainLabel = p.domain_url ? p.domain_url.replace(/^https?:\/\//, '').split('/')[0] : '';
+          return `<a class="portal-card" href="${esc(targetUrl)}" target="_blank">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
               <strong style="font-family:var(--font-display);font-size:0.92rem;">${esc(p.name)}</strong>
               <span class="pill ${p.reachable ? 'ok' : 'warn'}">${p.reachable ? 'LIVE' : 'OFF'}</span>
             </div>
-            <div class="muted">${esc(p.role)}</div>
-          </a>`
-        ).join('');
+            <div class="muted" style="margin-bottom:6px;">${esc(p.role)}</div>
+            <div class="mono" style="font-size:0.71rem;color:var(--vermilion);">${esc(domainLabel)}</div>
+          </a>`;
+        }).join('');
 
         const s = ts.summary || {};
         document.getElementById('kpiTps').textContent = `${s.last_tps || 0} tok/s`;
-        document.getElementById('kpiLatency').textContent = `Latency: ${s.last_latency_ms || 0} ms · Turns: ${s.total_ai_requests || 0}`;
-        document.getElementById('kpiVecSub').textContent = `Qdrant: ${s.vector_points_synced || 0} synced`;
-        document.getElementById('kpiHooksSub').textContent = `${s.hooks_blocked || 0} blocked / ${s.hooks_fired || 0} fired`;
+        document.getElementById('kpiLatency').textContent = `${t('lat_prefix')}: ${s.last_latency_ms || 0} ms · ${t('turns_prefix')}: ${s.total_ai_requests || 0}`;
+        document.getElementById('kpiVecSub').textContent = `Qdrant: ${s.vector_points_synced || 0} ${t('qdrant_synced')}`;
+        document.getElementById('kpiHooksSub').textContent = `${s.hooks_blocked || 0} ${t('blocked_lbl')} / ${s.hooks_fired || 0} ${t('fired_lbl')}`;
         document.getElementById('navSpansCount').textContent = s.otlp_spans_exported || 0;
         document.getElementById('navChatCount').textContent = s.total_ai_requests || chatTurns;
-        document.getElementById('obsMeta').textContent = `${s.otlp_spans_exported || 0} OTLP spans · ${s.vector_points_synced || 0} vecs`;
+        document.getElementById('obsMeta').textContent = `${s.otlp_spans_exported || 0} OTLP · ${s.vector_points_synced || 0} vecs`;
         document.getElementById('obsSummary').textContent =
-          `AI turns: ${s.total_ai_requests || 0} · Tokens: ${s.total_tokens || 0} · Last speed: ${s.last_tps || 0} tok/s · Latency: ${s.last_latency_ms || 0} ms`;
+          `AI turns: ${s.total_ai_requests || 0} · Tokens: ${s.total_tokens || 0} · Speed: ${s.last_tps || 0} tok/s · Latency: ${s.last_latency_ms || 0} ms`;
 
         const pts = ts.points || [];
         if (pts.length > 0) {
@@ -780,17 +1061,25 @@
       } catch (_) {}
     }
 
-    async function sendChat() {
+    function renderToolTraces(traces) {
+      if (!traces || !traces.length) return '';
+      return traces.map(tr =>
+        `<div class="tool-trace"><strong>${tr.allowed ? 'TOOL' : 'BLOCKED'}</strong> ${esc(tr.tool_name)} (${tr.duration_ms}ms) → ${esc(tr.allowed ? tr.output_preview : (tr.blocked_by + ': ' + tr.reason))}</div>`
+      ).join('');
+    }
+
+    async function sendStandardChat() {
       const inp = document.getElementById('chatInput');
       const msg = inp.value.trim();
       if (!msg) return;
       const profile = document.getElementById('chatProfile').value;
+      const enableTools = document.getElementById('chatToolsToggle').checked;
       const log = document.getElementById('chatLog');
       const meta = document.getElementById('chatMeta');
       if (chatTurns === 0) log.innerHTML = '';
       chatTurns++;
 
-      log.innerHTML += `<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(profile)}</span></div><div class="msg-body">${esc(msg)}</div></div>`;
+      log.innerHTML += `<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(profile)} · standard</span></div><div class="msg-body">${esc(msg)}</div></div>`;
       inp.value = '';
       meta.textContent = 'running...';
       meta.className = 'pill warn';
@@ -799,7 +1088,13 @@
       try {
         const res = await fetch('/api/v1/chat', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ message: msg, profile })
+          body: JSON.stringify({
+            message: msg,
+            profile,
+            memory_mode: 'standard',
+            enable_tools: enableTools,
+            active_skills: Array.from(selectedSkills)
+          })
         });
         const data = await res.json();
         if (!res.ok) {
@@ -810,12 +1105,110 @@
         meta.textContent = `${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms`;
         meta.className = 'pill ok';
         const cites = (data.memory_citations || []).length ? `\n\n[Memory: ${data.memory_citations.join(', ')}]` : '';
-        log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>${esc(data.routed_agent)} (${esc(data.profile)})</span><span>${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms</span></div><div class="msg-body">${esc(data.reply + cites)}</div></div>`;
+        log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>${esc(data.routed_agent)} (${esc(data.profile)})</span><span>${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms</span></div><div class="msg-body">${esc(data.reply + cites)}</div>${renderToolTraces(data.tool_traces)}</div>`;
         log.scrollTop = log.scrollHeight;
         await refreshAll();
       } catch (e) {
         meta.textContent = 'offline'; meta.className = 'pill danger';
       }
+    }
+
+    async function sendVaultChat(which) {
+      const isGhost = which === 'ghost';
+      const memoryMode = isGhost ? 'secret_readonly' : 'detached';
+      const inp = document.getElementById(isGhost ? 'ghostInput' : 'blackboxInput');
+      const log = document.getElementById(isGhost ? 'ghostLog' : 'blackboxLog');
+      const proof = document.getElementById(isGhost ? 'ghostProof' : 'blackboxProof');
+      const profile = document.getElementById(isGhost ? 'ghostProfile' : 'blackboxProfile').value;
+      const historyArr = isGhost ? ghostHistory : blackboxHistory;
+      const msg = inp.value.trim();
+      if (!msg) return;
+
+      const memBefore = document.getElementById('kpiMem').textContent;
+      if (historyArr.length === 0) log.innerHTML = '';
+      log.innerHTML += `<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(memoryMode)}</span></div><div class="msg-body">${esc(msg)}</div></div>`;
+      inp.value = '';
+      proof.textContent = `Running ${memoryMode} turn (zero persistence)...`;
+      log.scrollTop = log.scrollHeight;
+
+      try {
+        const res = await fetch('/api/v1/chat', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            message: msg,
+            profile,
+            memory_mode: memoryMode,
+            history: historyArr,
+            enable_tools: true
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          proof.textContent = `Error: ${data.error || 'Backend error'}`;
+          return;
+        }
+        historyArr.push({ role: 'user', content: msg });
+        historyArr.push({ role: 'assistant', content: data.reply });
+
+        const hdrMode = res.headers.get('x-nero-memory-mode');
+        const hdrRead = res.headers.get('x-nero-memory-read');
+        const hdrSaved = res.headers.get('x-nero-memory-persisted');
+        const cites = (data.memory_citations || []).length ? `\n\n[Read-Only Memory: ${data.memory_citations.join(', ')}]` : '';
+
+        log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>${esc(data.routed_agent)} (${esc(memoryMode)})</span><span>${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms</span></div><div class="msg-body">${esc(data.reply + cites)}</div>${renderToolTraces(data.tool_traces)}</div>`;
+        log.scrollTop = log.scrollHeight;
+
+        proof.innerHTML =
+          `<span class="pill ${hdrSaved==='false'?'ok':'danger'}">X-NERO-Memory-Persisted: ${esc(hdrSaved)}</span>` +
+          `<span class="pill">Mode: ${esc(hdrMode)}</span>` +
+          `<span class="pill">Read: ${esc(hdrRead)}</span>` +
+          `<span>Server memories: ${esc(memBefore)} → ${esc(data.memory_count_after)}</span>`;
+      } catch (e) {
+        proof.textContent = 'Backend unreachable.';
+      }
+    }
+
+    function burnVault(which) {
+      if (which === 'ghost') {
+        ghostHistory = [];
+        document.getElementById('ghostLog').innerHTML = `<div class="muted">${esc(t('ghost_empty'))}</div>`;
+        document.getElementById('ghostProof').textContent = 'RAM buffer zeroed. Zero server artifacts existed.';
+      } else {
+        blackboxHistory = [];
+        document.getElementById('blackboxLog').innerHTML = `<div class="muted">${esc(t('bb_empty'))}</div>`;
+        document.getElementById('blackboxProof').textContent = 'RAM buffer zeroed. Zero server artifacts existed.';
+      }
+    }
+
+    function fillToolTemplate() {
+      const name = document.getElementById('toolExecName').value;
+      const samples = {
+        web_search: '{"query":"PostgreSQL 19 release","limit":3}',
+        web_fetch: '{"url":"https://www.postgresql.org/","max_chars":1200}',
+        skills_list: '{}',
+        skills_load: '{"name":"rust-debugger"}',
+        mcp_list_tools: '{"server_id":"nero-local"}',
+        sql_inspect: '{"sql":"SELECT 1; DROP TABLE users;"}',
+        memory_search: '{"query":"E0382","limit":3}',
+        memory_write: '{"subject":"test-note","content":"Should be blocked in Ghost/Blackbox"}'
+      };
+      document.getElementById('toolExecArgs').value = samples[name] || '{}';
+    }
+
+    async function runLiveTool() {
+      const tool_name = document.getElementById('toolExecName').value;
+      const memory_mode = document.getElementById('toolExecMode').value;
+      const out = document.getElementById('toolExecOut');
+      let args = {};
+      try { args = JSON.parse(document.getElementById('toolExecArgs').value || '{}'); }
+      catch (e) { out.textContent = 'Invalid JSON arguments: ' + e; return; }
+      out.textContent = `Executing ${tool_name} in mode=${memory_mode}...`;
+      const res = await fetch('/api/v1/harness/tools/execute', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ tool_name, arguments: args, memory_mode })
+      });
+      out.textContent = JSON.stringify(await res.json(), null, 2);
+      await refreshAll();
     }
 
     async function loadGoals() {
@@ -828,7 +1221,7 @@
         return `<div class="row">
           <div>
             <strong>${esc(r.objective)}</strong>
-            <div class="muted mono">${esc(r.profile)} · ${esc(r.status)} · iter ${r.current_iteration}/${r.max_iterations}${last ? ' · StopHook: ' + esc(last.stop_hook_verdict) : ''}</div>
+            <div class="muted mono">${esc(r.profile)} · ${esc(r.memory_mode || 'standard')} · ${esc(r.status)} · iter ${r.current_iteration}/${r.max_iterations}${last ? ' · StopHook: ' + esc(last.stop_hook_verdict) : ''}</div>
           </div>
           <div style="display:flex;gap:6px;">
             <button class="primary" onclick="stepGoalRun('${esc(r.id)}')">Step</button>
@@ -842,9 +1235,10 @@
       const inp = document.getElementById('goalObjInput');
       const objective = inp.value.trim();
       if (!objective) return;
+      const memory_mode = document.getElementById('goalModeSelect').value;
       await fetch('/api/v1/harness/goals', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ objective, profile: 'auto', max_iterations: 6, acceptance_criteria: ['verified_implementation', 'tests_passing'] })
+        body: JSON.stringify({ objective, profile: 'auto', memory_mode, enable_tools: true, max_iterations: 6, acceptance_criteria: ['verified_implementation', 'tests_passing'] })
       });
       inp.value = '';
       await refreshAll();
@@ -884,6 +1278,7 @@
     function testHookSql() { fireHookDemo({ run_id: 'ui', agent: 'nero-dba', event: 'pre_tool_use', tool_name: 'postgres.sql_query', payload: { sql: 'SELECT 1; DROP TABLE users;' }, unmet_criteria: [] }); }
     function testHookRedact() { fireHookDemo({ run_id: 'ui', agent: 'nero-engineer', event: 'post_tool_use', tool_name: 'shell.exec', payload: { stdout: 'Leaked ghp_1234567890abcdef1234567890 token' }, unmet_criteria: [] }); }
     function testHookStop() { fireHookDemo({ run_id: 'ui', agent: 'nero-engineer', event: 'stop', tool_name: null, payload: {}, unmet_criteria: ['cargo clippy green', 'all tests pass'] }); }
+    function testHookGhost() { fireHookDemo({ run_id: 'ui', agent: 'nero-core', event: 'pre_tool_use', tool_name: 'memory_write', payload: { _memory_mode: 'secret_readonly', subject: 'secret' }, unmet_criteria: [] }); }
 
     async function syncQdrantVectors() {
       const out = document.getElementById('vectorSyncOut');
@@ -907,6 +1302,7 @@
         : '<div class="muted">No vector matches (click Sync Brain → Qdrant first).</div>';
     }
 
+    // FIXED: uses exact FleetQueryResult.items & DatabaseAsset.online fields!
     async function loadFleet() {
       const q = document.getElementById('fleetSearch').value.trim();
       const p = new URLSearchParams();
@@ -918,19 +1314,23 @@
       document.getElementById('navFleetCount').textContent = f.total_fleet;
       const letters = Object.keys(f.alphabet_counts || {});
       document.getElementById('alphaBar').innerHTML =
-        `<button onclick="activeLetter='';loadFleet()">ALL</button>` +
+        `<button class="${activeLetter===''?'primary':''}" onclick="activeLetter='';loadFleet()">ALL</button>` +
         letters.map(l => `<button class="${activeLetter===l?'primary':''}" onclick="activeLetter='${l}';loadFleet()">${l} (${f.alphabet_counts[l]})</button>`).join('');
-      document.getElementById('fleetList').innerHTML = (f.targets || []).map(t =>
-        `<div class="row"><div><strong>${esc(t.name)}</strong><div class="muted mono">${esc(t.engine)} · ${esc(t.environment)} · ${esc(t.host)}</div></div><span class="pill ${t.status==='healthy'?'ok':'warn'}">${esc(t.status)}</span></div>`
+      const rows = f.items || [];
+      document.getElementById('fleetList').innerHTML = rows.map(db =>
+        `<div class="row"><div><strong>${esc(db.name)}</strong><div class="muted mono">${esc(db.engine)} v${esc(db.version)} · ${esc(db.environment)} · ${esc(db.host)}:${esc(db.port)}</div></div><span class="pill ${db.online?'ok':'danger'}">${db.online?'ONLINE':'OFFLINE'}</span></div>`
       ).join('') || '<div class="muted">No matching targets.</div>';
     }
 
+    // FIXED: uses exact DatabaseComplianceReport schema (database, overall, 5 pillars)
     async function runFleetAudit() {
       const res = await fetch('/api/v1/sentinel/fleet/audit', { method: 'POST' });
       const reports = await res.json();
-      document.getElementById('fleetList').innerHTML = reports.map(r =>
-        `<div class="row"><div><strong>${esc(r.target)}</strong><div class="muted">${r.pillars.filter(p=>p.passed).length}/5 pillars passed</div></div><span class="pill ${r.score_pct>=80?'ok':'warn'}">${r.score_pct}%</span></div>`
-      ).join('');
+      document.getElementById('fleetList').innerHTML = reports.map(r => {
+        const pillars = [r.census, r.performance, r.capacity, r.replication, r.best_practices];
+        const passed = pillars.filter(p => p && p.status === 'pass').length;
+        return `<div class="row"><div><strong>${esc(r.database)}</strong><div class="muted">${passed}/5 pillars pass</div></div><span class="pill ${r.overall==='pass'?'ok':(r.overall==='warning'?'warn':'danger')}">${esc(r.overall).toUpperCase()}</span></div>`;
+      }).join('');
     }
 
     async function testSqlGuard() {
@@ -950,12 +1350,13 @@
       });
       const hits = await res.json();
       document.getElementById('memSearchOut').innerHTML = hits.length
-        ? hits.map(h => `<div class="row"><div><strong>${esc(h.item.subject)}</strong><div class="muted">${esc(h.item.content)}</div></div><span class="pill">${Number(h.score).toFixed(2)}</span></div>`).join('')
+        ? hits.map(h => `<div class="row"><div><strong>${esc(h.item.subject)}</strong><div class="muted">${esc(h.item.content)}</div></div><span class="pill">${Number(h.rrf_score ?? h.score ?? 0).toFixed(3)}</span></div>`).join('')
         : '<div class="muted">No memory hits.</div>';
     }
 
-    async function setAutonomy(level) {
-      await fetch('/api/v1/governance/autonomy', { method: 'PUT', headers: adminHeaders(), body: JSON.stringify({ level }) });
+    // FIXED: sends `{ ceiling: level }` matching AutonomyReq
+    async function setAutonomy(ceiling) {
+      await fetch('/api/v1/governance/autonomy', { method: 'PUT', headers: adminHeaders(), body: JSON.stringify({ ceiling }) });
       await refreshAll();
     }
     async function toggleKillSwitch() {

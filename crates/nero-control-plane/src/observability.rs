@@ -41,6 +41,7 @@ pub struct PortalEndpointStatus {
     pub name: String,
     pub role: String,
     pub public_url: String,
+    pub domain_url: String,
     pub configured: bool,
     pub reachable: bool,
 }
@@ -75,6 +76,7 @@ pub struct ObservabilityEngine {
     victoriametrics_url: Option<String>,
     grafana_url: Option<String>,
     basalt_url: Option<String>,
+    searxng_url: Option<String>,
     series: RwLock<VecDeque<AiTelemetryPoint>>,
     pub chat_requests_total: AtomicU64,
     pub chat_tokens_total: AtomicU64,
@@ -119,6 +121,7 @@ impl ObservabilityEngine {
             victoriametrics_url: env_opt("NERO_VICTORIAMETRICS_URL"),
             grafana_url: env_opt("NERO_GRAFANA_URL"),
             basalt_url: env_opt("NERO_BASALT_BASE_URL"),
+            searxng_url: env_opt("NERO_SEARXNG_URL"),
             series: RwLock::new(VecDeque::with_capacity(MAX_TIMESERIES_POINTS)),
             chat_requests_total: AtomicU64::new(0),
             chat_tokens_total: AtomicU64::new(0),
@@ -421,12 +424,13 @@ impl ObservabilityEngine {
             .as_ref()
             .map(|u| u.trim_end_matches("/v1/traces").to_string());
 
-        let (vm_ok, graf_ok, phx_ok, qdr_ok, bas_ok) = tokio::join!(
+        let (vm_ok, graf_ok, phx_ok, qdr_ok, bas_ok, sx_ok) = tokio::join!(
             probe(&self.victoriametrics_url, "/health"),
             probe(&self.grafana_url, "/api/health"),
             probe(&phoenix_base, "/healthz"),
             probe(&self.qdrant_url, "/readyz"),
             probe(&self.basalt_url, "/models"),
+            probe(&self.searxng_url, "/"),
         );
 
         vec![
@@ -436,6 +440,9 @@ impl ObservabilityEngine {
                 role: "Unified AI, GPU, TSDB & PG19 Dashboards".to_string(),
                 public_url: "http://127.0.0.1:3000/d/nero-ai-v6-obs/nero-ai-v6-observability"
                     .to_string(),
+                domain_url:
+                    "http://grafana.darknero.com:8080/d/nero-ai-v6-obs/nero-ai-v6-observability"
+                        .to_string(),
                 configured: self.grafana_url.is_some(),
                 reachable: graf_ok,
             },
@@ -444,6 +451,7 @@ impl ObservabilityEngine {
                 name: "VictoriaMetrics vmui".to_string(),
                 role: "High-Compression Time-Series DB (PromQL / MetricsQL)".to_string(),
                 public_url: "http://127.0.0.1:8428/vmui".to_string(),
+                domain_url: "http://metrics.darknero.com:8080/vmui".to_string(),
                 configured: self.victoriametrics_url.is_some(),
                 reachable: vm_ok,
             },
@@ -452,6 +460,7 @@ impl ObservabilityEngine {
                 name: "Arize Phoenix".to_string(),
                 role: "OpenTelemetry LLM Traces, Eval Drift & RAG Visualizer".to_string(),
                 public_url: "http://127.0.0.1:6006".to_string(),
+                domain_url: "http://traces.darknero.com:8080".to_string(),
                 configured: phoenix_base.is_some(),
                 reachable: phx_ok,
             },
@@ -460,14 +469,25 @@ impl ObservabilityEngine {
                 name: "Qdrant Vector Portal".to_string(),
                 role: "100% Rust Vector DB & Interactive 2D Cluster Graph".to_string(),
                 public_url: "http://127.0.0.1:6333/dashboard".to_string(),
+                domain_url: "http://vector.darknero.com:8080/dashboard".to_string(),
                 configured: self.qdrant_url.is_some(),
                 reachable: qdr_ok,
+            },
+            PortalEndpointStatus {
+                id: "searxng".to_string(),
+                name: "SearXNG Web Search".to_string(),
+                role: "Self-Hosted Private Metasearch Engine for Harness web_search".to_string(),
+                public_url: "http://127.0.0.1:8888".to_string(),
+                domain_url: "http://search.darknero.com:8080".to_string(),
+                configured: self.searxng_url.is_some(),
+                reachable: sx_ok,
             },
             PortalEndpointStatus {
                 id: "basalt".to_string(),
                 name: "Basalt v0.12.0 Engine".to_string(),
                 role: "RTX 5070 Ti Blackwell STQ / DFlash-2 Live Stats".to_string(),
                 public_url: "http://127.0.0.1:8088/".to_string(),
+                domain_url: "http://llm.darknero.com:8080/".to_string(),
                 configured: self.basalt_url.is_some(),
                 reachable: bas_ok,
             },

@@ -1,8 +1,8 @@
-# NERO AI v0.7.0
+# NERO AI v0.8.0
 
-Self-hosted personal AI operating system written in Rust (12 crates, 6 release binaries, 135 MB rootless OCI image) for an NVIDIA RTX 5070 Ti 16 GB Blackwell GPU, PostgreSQL 19.0, Valkey 9, and rootless Podman 6+.
+Self-hosted personal AI operating system written in Rust (12 crates, 6 release binaries, rootless OCI image) for an NVIDIA RTX 5070 Ti 16 GB Blackwell GPU, PostgreSQL 19.0, Valkey 9, self-hosted SearXNG, and rootless Podman 6+.
 
-Models reason without refusal filters (`Muse-Glimmer-1.5-30B-Unbound`, `Qwen4-35B-A3B-Uncensored`). Rust, OPA v1, Lifecycle Hooks, and PostgreSQL 19 `FORCE RLS` control every external side effect.
+Models reason without refusal filters (`Muse-Glimmer-1.5-30B-Unbound`, `Qwen4-35B-A3B-Uncensored`). The **NERO Native Rust Harness** executes 11 real tools (`web_search`, Anti-SSRF `web_fetch`, MCP JSON-RPC 2.0 `/mcp`, disk-backed `skills/`, SQL AST Guard, 10D memory) under 9 Lifecycle Hooks, OPA v1, PostgreSQL 19 `FORCE RLS`, and two isolated privacy modes: **Ghost** (reads memory, writes zero) and **Blackbox** (completely detached, zero reads/writes/traces).
 
 [![CI](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Mohamed-DN/nero-ai)](https://github.com/Mohamed-DN/nero-ai/releases)
@@ -32,8 +32,8 @@ Full audit with evidence and gaps: [wiki/audits/honest-4-axis-evaluation.md](wik
 |---|---:|---|---|
 | **Idea** | **8.5 / 10** | Rust OS + uncensored Blackwell models + external deterministic Zero-Trust | Large surface area for one operator if scope expands further |
 | **Specification** | **8.0 / 10** | 27 ADRs, JSON schemas, [DESIGN.md](DESIGN.md), [CONTEXT.md](CONTEXT.md), [wiki/](wiki/index.md), 16 OPA tests | Legacy ADRs (`0001–0020`) still mention early Python/PG18 phase plans |
-| **Implementation** | **7.5 / 10** | 12 crates, 49 tests, live PG 19.0 (`pgvector 1.0.0`, 0 RLS leaks), Valkey 9, OPA v1, Basalt STQ, Arize Phoenix Protobuf OTLP, Qdrant 1024-dim search (1.75 ms), VictoriaMetrics, Grafana 13, Qwen3-TTS + Faster Whisper Italian roundtrip, 6/6 CI | `nero-apid` still keeps missions/goals/memory in RAM (SQLx write-through to PG19 pending); Proxmox API v2 untested on live host (`192.168.1.150` key missing); `wasmtime` WASI runner spec-only |
-| **Product** | **6.5 / 10** | Downloadable [v0.7.0 release](https://github.com/Mohamed-DN/nero-ai/releases), bilingual `EN \| IT` Mission Control (`/`) and public site (`/site`) built from [DESIGN.md](DESIGN.md) | Windows Podman still needs SSH loopback bridges for Basalt/Ollama; no multi-day overnight run logged yet |
+| **Implementation** | **8.0 / 10** | 12 crates, 53+ tests, **real ReAct harness (11 live tools, SearXNG `web_search`, `rustls-tls` Anti-SSRF `web_fetch`, built-in MCP `/mcp`, disk skills, 9 hooks)**, **Ghost (read-only) & Blackbox (detached) memory isolation**, local-only `*.darknero.com` Caddy proxy, live PG 19.0 (`pgvector 1.0.0`, 0 RLS leaks), Valkey 9, OPA v1, Basalt STQ, Phoenix OTLP, Qdrant 1024-dim, VictoriaMetrics, Grafana 13, Qwen3-TTS + Faster Whisper, 6/6 CI | `nero-apid` still keeps missions/goals/memory in RAM (SQLx write-through to PG19 pending); headless Playwright browser automation not embedded in Rust OCI; Proxmox API v2 untested on live host; `wasmtime` WASI runner spec-only |
+| **Product** | **7.2 / 10** | Downloadable [v0.8.0 release](https://github.com/Mohamed-DN/nero-ai/releases), bilingual `EN \| IT` Mission Control (`/`) with Private Vault & Live Tool Runner + public site (`/site`) built from [DESIGN.md](DESIGN.md), local `*.darknero.com` proxy | Windows `hosts` mapping requires running `setup-darknero-hosts.ps1` once as Admin; Windows Podman still uses SSH loopback bridges for Basalt/Ollama; no multi-day overnight run logged yet |
 
 ---
 
@@ -52,23 +52,28 @@ Operating rules in [AGENTS.md](AGENTS.md) and [wiki/concepts/four-stack-engineer
 ## Quick Start
 
 ### Download Prebuilt Binaries
-Grab `nero-ai-v0.7.0-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Mohamed-DN/nero-ai/releases).
+Grab `nero-ai-v0.8.0-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Mohamed-DN/nero-ai/releases).
 
-### Run the 11-Container Rootless Podman Stack (PG 19.0 + Valkey 9 + Observability)
+### Run the Rootless Podman Stack (PG 19.0 + Valkey 9 + SearXNG + `*.darknero.com` + Observability)
 ```bash
-podman build --network=host -t localhost/nero-os:0.7.0 -f Containerfile .
+podman build --network=host -t localhost/nero-os:0.8.0 -f Containerfile .
 podman compose \
   -f infrastructure/podman/podman-compose.yml \
   -f infrastructure/podman/podman-compose.observability.yml up -d
+
+# Optional: map local-only *.darknero.com subdomains to 127.0.0.1 (Windows Admin PowerShell)
+powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-darknero-hosts.ps1
 ```
 
-Local portals once running:
-- **Mission Control (`EN | IT`):** `http://127.0.0.1:8000/`
-- **Public Site & Wiki (`EN | IT`):** `http://127.0.0.1:8000/site`
-- **Grafana 13 OSS:** `http://127.0.0.1:3000/d/nero-ai-v6-obs/nero-ai-v6-observability`
-- **VictoriaMetrics `vmui`:** `http://127.0.0.1:8428/vmui`
-- **Arize Phoenix (OTLP Traces):** `http://127.0.0.1:6006`
-- **Qdrant Rust (2D Vector Graph):** `http://127.0.0.1:6333/dashboard`
+Local portals once running (loopback `127.0.0.1` ONLY — zero public exposure):
+- **Mission Control (`EN | IT`, Standard + Ghost + Blackbox):** `http://app.darknero.com:8080/` (or `http://127.0.0.1:8000/`)
+- **Public Site & Wiki (`EN | IT`):** `http://darknero.com:8080/` (or `http://127.0.0.1:8000/site`)
+- **API & Built-In MCP JSON-RPC 2.0:** `http://api.darknero.com:8080/mcp` (or `http://127.0.0.1:8000/mcp`)
+- **SearXNG Private Web Search:** `http://search.darknero.com:8080` (or `http://127.0.0.1:8888`)
+- **Grafana 13 OSS:** `http://grafana.darknero.com:8080/d/nero-ai-v6-obs/nero-ai-v6-observability` (or `http://127.0.0.1:3000`)
+- **VictoriaMetrics `vmui`:** `http://metrics.darknero.com:8080/vmui` (or `http://127.0.0.1:8428/vmui`)
+- **Arize Phoenix (OTLP Traces):** `http://traces.darknero.com:8080` (or `http://127.0.0.1:6006`)
+- **Qdrant Rust (2D Vector Graph):** `http://vector.darknero.com:8080/dashboard` (or `http://127.0.0.1:6333/dashboard`)
 
 ### Run Basalt v0.12.0 & Local Voice
 ```bash

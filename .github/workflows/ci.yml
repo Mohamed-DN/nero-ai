@@ -1,4 +1,4 @@
-name: NERO AI v0.7.0 — Rust-First Full CI (12 Crates + PG19 + Valkey 9 + OPA v1 + Harness + Observability)
+name: NERO AI v0.8.0 — Rust-First Full CI (12 Crates + PG19 + Valkey 9 + OPA v1 + Real ReAct Harness + Observability)
 
 on:
   push:
@@ -321,14 +321,14 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v0.7.0 NERO Instrument + /site + Live Chat + /goal Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
+          # 1. Verify Rust Control Plane UI (v0.8.0 NERO Instrument + /site + Vault + Harness + Cmd+K), W3C traceparent, live Valkey 9 & live OPA v1
           curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v0.7.0 — RUST MISSION CONTROL"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "Non-Stop /goal Harness"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "AI Telemetry, Time-Series"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v0.8.0 — RUST MISSION CONTROL"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "Ghost Mode — Secret Read-Only"
+          curl -fsS http://127.0.0.1:8000/ | grep -q "Blackbox Mode — Completely Detached"
           curl -fsS http://127.0.0.1:8000/site | grep -q "Personal autonomous AI OS built in Rust"
           curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
-          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.7.0"'
+          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.8.0"'
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
           echo "$TGW_HEALTH" | grep -q '"opa_connected":true'
@@ -353,7 +353,7 @@ jobs:
           # 4. Verify Rust Observation Masking, Claim-Check, HippoRAG 2 PPR, World Blast Radius & Anti-SSRF Egress
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/memory/ppr-search \
             -H "Content-Type: application/json" -d '{"query":"E0382"}' | grep -q "E0382"
-          curl -fsS http://127.0.0.1:8000/api/v1/world/blast-radius/vm:vm-data | grep -q "db:nero-pg18"
+          curl -fsS http://127.0.0.1:8000/api/v1/world/blast-radius/vm:vm-data | grep -q "db:nero-pg19"
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/egress/check \
             -H "Content-Type: application/json" -d '{"url":"http://169.254.169.254/latest/meta-data/"}' | grep -q '"allowed":false'
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/egress/check \
@@ -410,8 +410,8 @@ jobs:
             | grep -q '"action":"escalate_human"'
 
           curl -fsS "http://127.0.0.1:8000/api/v1/sentinel/fleet?letter=O" | grep -q "ora-rac-sandbox-01"
-          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/fleet/audit | grep -q "nero-pg18-core"
-          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan -H "Content-Type: application/json" -d '{"target":"nero-pg18-core","scenario":"cpu_load_spike","duration_secs":15}')" = "403" ]
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/fleet/audit | grep -q "nero-pg19-core"
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan -H "Content-Type: application/json" -d '{"target":"nero-pg19-core","scenario":"cpu_load_spike","duration_secs":15}')" = "403" ]
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/chaos/plan \
             -H "Content-Type: application/json" \
             -d '{"target":"ora-rac-sandbox-01","scenario":"lock_contention","duration_secs":15}' \
@@ -447,6 +447,26 @@ jobs:
           curl -fsS http://127.0.0.1:8000/api/v1/observability/portals | grep -q '"id":"victoriametrics"'
           curl -fsS http://127.0.0.1:8000/api/v1/observability/timeseries | grep -q '"hooks_fired":4'
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/observability/vector/sync | grep -q '"collection":"nero_memory_v6"'
+
+          # 7b. Verify v0.8.0 Real Harness Tools, Built-In MCP /mcp, Disk Skills, Ghost/Blackbox Isolation & *.darknero.com Domains
+          curl -fsS http://127.0.0.1:8000/api/v1/domains | grep -q "app.darknero.com"
+          curl -fsS http://127.0.0.1:8000/api/v1/harness/capabilities | grep -q "web_search"
+          curl -fsS http://127.0.0.1:8000/api/v1/harness/skills | grep -q "rust-debugger"
+          curl -fsS -X POST http://127.0.0.1:8000/mcp \
+            -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"name":"web_search"'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
+            -d '{"tool_name":"memory_write","arguments":{"subject":"ghost","content":"nope"},"memory_mode":"secret_readonly"}' \
+            | grep -q '"allowed":false'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
+            -d '{"tool_name":"memory_search","arguments":{"query":"E0382"},"memory_mode":"detached"}' \
+            | grep -q '"allowed":false'
+          curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/tools/execute \
+            -H "Content-Type: application/json" \
+            -d '{"tool_name":"web_fetch","arguments":{"url":"http://169.254.169.254/latest/meta-data/"},"memory_mode":"standard"}' \
+            | grep -q 'anti_ssrf_guard'
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_sentinel_forensic_incidents 1"

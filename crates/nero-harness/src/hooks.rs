@@ -17,6 +17,7 @@ use uuid::Uuid;
 #[serde(rename_all = "snake_case")]
 pub enum HookEvent {
     SessionStart,
+    UserPromptSubmit,
     PreToolUse,
     PostToolUse,
     OnError,
@@ -25,12 +26,15 @@ pub enum HookEvent {
     /// injects continuation instructions back into the loop so the agent never stops prematurely.
     Stop,
     SubagentStop,
+    SessionEnd,
 }
 
 /// Action taken by a hook implementation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum HookHandler {
+    /// Enforces `SecretReadOnly` (blocks memory writes) and `Detached` (blocks ALL memory reads & writes).
+    BuiltinMemoryIsolationGuard,
     /// Blocks dangerous SQL payloads on `PreToolUse` via `nero-sentinel::sql_guard`.
     BuiltinSqlReadOnlyGuard,
     /// Redacts API tokens/passwords from tool outputs on `PostToolUse`.
@@ -117,6 +121,15 @@ impl HookEngine {
 
     fn seed_default_hooks(&self) {
         for h in [
+            HookSpec {
+                id: "hook-pretool-memory-isolation".to_string(),
+                event: HookEvent::PreToolUse,
+                tool_matcher: "*".to_string(),
+                priority: 1,
+                enabled: true,
+                description: "Hard-blocks memory writes in secret_readonly mode and ALL memory access in detached mode.".to_string(),
+                handler: HookHandler::BuiltinMemoryIsolationGuard,
+            },
             HookSpec {
                 id: "hook-pretool-sql-guard".to_string(),
                 event: HookEvent::PreToolUse,
@@ -205,6 +218,34 @@ impl HookEngine {
         for hook in candidates {
             matched_hooks.push(hook.id.clone());
             match &hook.handler {
+                HookHandler::BuiltinMemoryIsolationGuard => {
+                    let mode = payload
+                        .get("_memory_mode")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("standard");
+                    let tool = inv.tool_name.as_deref().unwrap_or("");
+                    let tool_norm = tool.to_ascii_lowercase().replace('_', ".");
+                    let is_mem_write = matches!(
+                        tool_norm.as_str(),
+                        "memory.write"
+                            | "memory.ingest"
+                            | "memory.delete"
+                            | "memory.sync"
+                            | "qdrant.upsert"
+                    ) || tool_norm.starts_with("dreaming.");
+                    let is_any_mem = tool_norm.starts_with("memory.")
+                        || tool_norm.starts_with("qdrant.")
+                        || tool_norm.starts_with("dreaming.")
+                        || tool_norm.starts_with("world.");
+
+                    if mode == "secret_readonly" && is_mem_write {
+                        verdict = HookVerdictKind::Deny;
+                        reasons.push("secret_readonly_blocks_memory_write".to_string());
+                    } else if mode == "detached" && is_any_mem {
+                        verdict = HookVerdictKind::Deny;
+                        reasons.push("detached_mode_blocks_all_memory_access".to_string());
+                    }
+                }
                 HookHandler::BuiltinSqlReadOnlyGuard => {
                     if let Some(sql) = payload.get("sql").and_then(serde_json::Value::as_str) {
                         let res = inspect_sql(sql, SqlGuardMode::StrictReadOnly);
@@ -277,11 +318,19 @@ impl HookEngine {
             updated_payload: payload,
             evaluated_at: Timestamp::now(),
         };
-        let mut hist = self.history.write().unwrap_or_else(|e| e.into_inner());
-        hist.push(eval.clone());
-        if hist.len() > 256 {
-            let drain = hist.len() - 256;
-            hist.drain(0..drain);
+        // Never record hook payloads in history for secret_readonly or detached private sessions!
+        let mode = inv
+            .payload
+            .get("_memory_mode")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("standard");
+        if mode == "standard" {
+            let mut hist = self.history.write().unwrap_or_else(|e| e.into_inner());
+            hist.push(eval.clone());
+            if hist.len() > 256 {
+                let drain = hist.len() - 256;
+                hist.drain(0..drain);
+            }
         }
         eval
     }

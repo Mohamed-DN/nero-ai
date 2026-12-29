@@ -27,15 +27,17 @@ use nero_cognitive::{
     MastRuntimeGuard, MissionBudget, ReflexDecision, ReflexRouter, SpawnParams, WorldModel,
     WorldNode, WorldNodeType,
 };
-use nero_contracts::{AutonomyLevel, McpToolPin, PersistentGrant, RiskClass};
+use nero_contracts::{AutonomyLevel, McpToolPin, MemoryMode, PersistentGrant, RiskClass};
 use nero_evolution::{
     DreamingEngine, DreamingSession, DreamingTrigger, IndependentEvaluator, ModelArena,
     RecursiveSelfImprovementEngine, SkillFactory,
 };
 use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
 use nero_harness::{
-    dispatch_tool_with_hooks, GoalRun, HookEvaluation, HookInvocation, HookSpec, HookVerdictKind,
-    NeroHarness, StartGoalRequest, ToolDispatchRequest, ToolDispatchResult,
+    compute_descriptor_sha256, dispatch_and_execute_tool, dispatch_tool_with_hooks, run_agent_turn,
+    AgentTurnInput, EphemeralTurn, GoalRun, HookEvaluation, HookInvocation, HookSpec,
+    HookVerdictKind, McpServerConfig, NeroHarness, StartGoalRequest, ToolDispatchRequest,
+    ToolDispatchResult, ToolExecutor,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -65,7 +67,7 @@ use uuid::Uuid;
 
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
 const PUBLIC_SITE_HTML: &str = include_str!("../../../site/index.html");
-pub const VERSION: &str = "0.7.0";
+pub const VERSION: &str = "0.8.0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -186,11 +188,22 @@ impl NeroControlPlane {
             expires_at: None,
         });
 
+        // Cryptographically SHA-256 pin every built-in `nero-local` MCP tool descriptor
+        for (tool_name, _desc, sha) in builtin_mcp_tool_descriptors(&self.harness.tools) {
+            self.gateway.pin_mcp_tool(McpToolPin {
+                server_id: "nero-local".to_string(),
+                tool_name,
+                descriptor_sha256: sha,
+                approved_by: "bootstrap:nero-local".to_string(),
+                pinned_at: Timestamp::now(),
+            });
+        }
+
         for (key, ntype, name) in [
             ("host:proxmox", WorldNodeType::Server, "Proxmox VE"),
-            ("vm:vm-data", WorldNodeType::Vm, "vm-data (PG18 + Valkey 9)"),
+            ("vm:vm-data", WorldNodeType::Vm, "vm-data (PG19 + Valkey 9)"),
             ("vm:vm-control", WorldNodeType::Vm, "vm-control (Rust OS)"),
-            ("db:nero-pg18", WorldNodeType::Database, "PostgreSQL 18"),
+            ("db:nero-pg19", WorldNodeType::Database, "PostgreSQL 19.0"),
             (
                 "hw:rtx-5070-ti",
                 WorldNodeType::Hardware,
@@ -205,9 +218,9 @@ impl NeroControlPlane {
             });
         }
         self.world.link("vm:vm-data", "runs_on", "host:proxmox");
-        self.world.link("db:nero-pg18", "runs_on", "vm:vm-data");
+        self.world.link("db:nero-pg19", "runs_on", "vm:vm-data");
         self.world
-            .link("vm:vm-control", "depends_on", "db:nero-pg18");
+            .link("vm:vm-control", "depends_on", "db:nero-pg19");
 
         let goal = self.goals.create_goal(Goal {
             id: Uuid::new_v4().to_string(),
@@ -235,8 +248,8 @@ impl NeroControlPlane {
 
         let mut milestone = MemoryItem::new(
             MemoryKind::Autobiographical,
-            "nero:v4-rust-launch",
-            "NERO AI v4.0 launched as a 100% Rust-First Autonomous Intelligence OS with Valkey 9, PG18 FORCE RLS, OPA v1, CaMeL, MCP 2026-07-28, and Observation Masking.",
+            "nero:v0.8-rust-os",
+            "NERO AI v0.8.0 runs on a 12-crate pure-Rust OS with PostgreSQL 19.0 (FORCE RLS + pgvector 1.0), Valkey 9, OPA v1, real ReAct tool harness (SearXNG web_search, Anti-SSRF web_fetch, MCP JSON-RPC 2.0, disk skills, 9 hooks), Ghost/Blackbox memory isolation, and local *.darknero.com routing.",
             MemoryTrust::User,
         );
         milestone.source_type = "manual".to_string();
@@ -449,10 +462,42 @@ struct NeroChatReq {
     /// `"auto"` uses ReflexRouter; or explicit `"general"`, `"coder"`, `"reflex"`.
     #[serde(default = "default_chat_profile")]
     profile: String,
+    /// `"standard"` (read+write), `"secret_readonly"` (Ghost: reads memory, zero writes/traces),
+    /// or `"detached"` (Blackbox: zero reads, zero writes, zero traces).
+    #[serde(default)]
+    memory_mode: MemoryMode,
+    /// Optional volatile client-side turn history (never persisted server-side in Ghost/Blackbox).
+    #[serde(default)]
+    history: Vec<EphemeralTurn>,
+    /// Enables real ReAct / OpenAI tool calling (`web_search`, `web_fetch`, `mcp_*`, `skills_*`, `sql_inspect`).
+    #[serde(default = "default_true_flag")]
+    enable_tools: bool,
+    /// Optional skill names from `skills/` to inject into the system prompt.
+    #[serde(default)]
+    active_skills: Vec<String>,
     #[serde(default)]
     temperature: Option<f64>,
     #[serde(default)]
     max_tokens: Option<u32>,
+}
+
+const fn default_true_flag() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+struct ExecuteToolReq {
+    tool_name: String,
+    #[serde(default)]
+    arguments: serde_json::Value,
+    #[serde(default)]
+    memory_mode: MemoryMode,
+    #[serde(default = "default_exec_agent")]
+    agent_name: String,
+}
+
+fn default_exec_agent() -> String {
+    "nero-core".to_string()
 }
 
 fn default_chat_profile() -> String {
@@ -485,9 +530,11 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
     Router::new()
         .route("/", get(ui_handler))
         .route("/site", get(public_site_handler))
+        .route("/mcp", post(mcp_jsonrpc_handler))
         .route("/metrics", get(metrics_handler))
         .route("/api/v1/health", get(health_handler))
         .route("/api/v1/overview", get(overview_handler))
+        .route("/api/v1/domains", get(local_domains_handler))
         .route("/api/v1/events/stream", get(sse_handler))
         .route("/api/v1/missions", get(list_missions).post(create_mission))
         .route("/api/v1/missions/{id}/{action}", post(control_mission))
@@ -539,6 +586,12 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/sentinel/sql-packs", get(sentinel_sql_packs))
         .route("/api/v1/sentinel/chaos/plan", post(sentinel_chaos_plan))
         .route("/api/v1/sentinel/proxmox/status", get(sentinel_proxmox))
+        .route("/api/v1/harness/capabilities", get(harness_capabilities))
+        .route("/api/v1/harness/skills", get(harness_list_disk_skills))
+        .route(
+            "/api/v1/harness/mcp/servers",
+            get(harness_list_mcp_servers).post(harness_register_mcp_server),
+        )
         .route(
             "/api/v1/harness/hooks",
             get(harness_list_hooks).post(harness_register_hook),
@@ -548,6 +601,7 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
             "/api/v1/harness/tools/dispatch",
             post(harness_dispatch_tool),
         )
+        .route("/api/v1/harness/tools/execute", post(harness_execute_tool))
         .route(
             "/api/v1/harness/goals",
             get(harness_list_goals).post(harness_start_goal),
@@ -720,7 +774,7 @@ async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde
             "goals": goals.len(),
             "world_nodes": st.world.list_nodes().len(),
             "memories": memories_len,
-            "skills": st.skills.list_skills().len(),
+            "skills": st.skills.list_skills().len() + st.harness.skills.list().len(),
             "evolution_nodes": st.rsi.list_archive().len(),
             "dreaming_sessions": st.dreaming.list_sessions().len(),
             "claim_check_blobs": st.artifacts.count(),
@@ -733,7 +787,11 @@ async fn overview_handler(State(st): State<Arc<NeroControlPlane>>) -> Json<serde
         "models": models,
         "sentinel": st.sentinel.summary_json(),
         "harness": {
+            "name": "NERO Native Rust Harness",
             "hooks_registered": st.harness.hooks.list().len(),
+            "tools_registered": st.harness.tools.list_tool_descriptors().len(),
+            "disk_skills_loaded": st.harness.skills.list().len(),
+            "mcp_servers": st.harness.tools.list_mcp_servers().len(),
             "goal_runs": st.harness.goals.list_runs().len(),
         },
     }))
@@ -971,7 +1029,7 @@ async fn gpu_hardware(State(st): State<Arc<NeroControlPlane>>) -> Json<HardwareG
 async fn autonomous_chat(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<NeroChatReq>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
     let started = std::time::Instant::now();
     let reflex = ReflexRouter::classify(&req.message);
     let profile = if req.profile.trim().is_empty() || req.profile == "auto" {
@@ -986,115 +1044,380 @@ async fn autonomous_chat(
         req.profile.clone()
     };
 
-    let scopes = vec!["global".to_string(), "shared:agents".to_string()];
-    let hits = st
-        .memory
-        .multi_hop_ppr_search(&req.message, &scopes, false, 3);
-    let citations: Vec<String> = hits.iter().map(|h| h.citation.clone()).collect();
-    let mem_context = if hits.is_empty() {
-        "No prior memory hits.".to_string()
-    } else {
-        hits.iter()
-            .map(|h| format!("- {} ({}): {}", h.item.subject, h.citation, h.item.content))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-
-    let system_prompt = format!(
-        "You are NERO AI v{VERSION}, a personal autonomous Rust OS assistant (active agent: {}). \
-         Ground answers concisely using retrieved memory when relevant:\n{mem_context}",
-        reflex.target_agent
-    );
-
-    let completion_req = ChatCompletionRequest {
-        model: profile.clone(),
-        messages: vec![
-            serde_json::json!({ "role": "system", "content": system_prompt }),
-            serde_json::json!({ "role": "user", "content": req.message }),
-        ],
-        temperature: req.temperature.or(Some(0.2)),
-        max_tokens: req.max_tokens.or(Some(2048)),
-    };
-
-    let raw = st
-        .router
-        .route_chat_completion(&completion_req)
-        .await
-        .map_err(|(code, msg)| (code, Json(serde_json::json!({ "error": msg }))))?;
-
-    let raw_content = raw["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default();
-    let reply = if !raw_content.trim().is_empty() {
-        raw_content.to_string()
-    } else {
-        raw["choices"][0]["message"]["reasoning_content"]
-            .as_str()
-            .or_else(|| raw["choices"][0]["message"]["reasoning"].as_str())
-            .unwrap_or_default()
-            .to_string()
-    };
-
-    let mut episode = MemoryItem::new(
-        MemoryKind::Episode,
-        format!("chat:{profile}"),
-        format!(
-            "User: {} | NERO: {}",
-            req.message,
-            reply.chars().take(240).collect::<String>()
-        ),
-        MemoryTrust::User,
-    );
-    episode.source_type = "chat".to_string();
-    episode.source_ref = format!("agent:{}", reflex.target_agent);
-    let _ = st.memory.ingest(episode);
+    let run_id = Uuid::new_v4().to_string();
+    let turn = run_agent_turn(
+        AgentTurnInput {
+            run_id: &run_id,
+            profile: &profile,
+            routed_agent: &reflex.target_agent,
+            message: &req.message,
+            history: &req.history,
+            memory_mode: req.memory_mode,
+            enable_tools: req.enable_tools,
+            active_skills: &req.active_skills,
+            temperature: req.temperature,
+            max_tokens: req.max_tokens,
+            max_tool_rounds: 4,
+            version: VERSION,
+        },
+        &st.router,
+        &st.harness.hooks,
+        &st.gateway,
+        &st.harness.tools,
+        &st.memory,
+        &st.harness.skills,
+    )
+    .await
+    .map_err(|(code, msg)| (code, Json(serde_json::json!({ "error": msg }))))?;
 
     let latency_ms = started.elapsed().as_millis() as u64;
-    let prompt_tokens = raw["usage"]["prompt_tokens"].as_u64().unwrap_or(0);
-    let completion_tokens = raw["usage"]["completion_tokens"].as_u64().unwrap_or(0);
     let fallback_tps = if latency_ms > 0 {
-        (completion_tokens as f64) / (latency_ms as f64 / 1000.0)
+        (turn.completion_tokens as f64) / (latency_ms as f64 / 1000.0)
     } else {
         0.0
     };
-    let tps = raw["timings"]["predicted_per_second"]
-        .as_f64()
-        .unwrap_or(fallback_tps);
-    st.observability.record_ai_sample(AiTelemetryPoint {
-        recorded_at: Timestamp::now(),
-        event_kind: "chat".to_string(),
-        profile: profile.clone(),
-        routed_agent: reflex.target_agent.clone(),
-        latency_ms,
-        prompt_tokens,
-        completion_tokens,
-        tokens_per_sec: (tps * 100.0).round() / 100.0,
-        memory_citations: citations.len(),
-        success: true,
-    });
-    let span_name = format!("nero.chat.{profile}");
-    st.observability
-        .emit_openinference_span(OpenInferenceSpan {
-            span_name: &span_name,
-            openinference_kind: "LLM",
-            model_name: &profile,
-            input_preview: &req.message,
-            output_preview: &reply,
-            latency_ms,
-            prompt_tokens,
-            completion_tokens,
-        })
-        .await;
+    let tps = turn.timings_tps.unwrap_or(fallback_tps);
+    let tps_rounded = (tps * 100.0).round() / 100.0;
 
-    Ok(Json(serde_json::json!({
-        "reply": reply,
+    // STRICT MEMORY ISOLATION ENFORCEMENT:
+    // Only `MemoryMode::Standard` persists episodes, AI telemetry ring buffer, and Phoenix OTLP traces!
+    // `SecretReadOnly` ("Ghost") & `Detached` ("Blackbox") leave ZERO server-side traces or memory writes.
+    let persisted = req.memory_mode.allows_memory_write();
+    if persisted {
+        let mut episode = MemoryItem::new(
+            MemoryKind::Episode,
+            format!("chat:{profile}"),
+            format!(
+                "User: {} | NERO: {}",
+                req.message,
+                turn.reply.chars().take(240).collect::<String>()
+            ),
+            MemoryTrust::User,
+        );
+        episode.source_type = "chat".to_string();
+        episode.source_ref = format!("agent:{}", reflex.target_agent);
+        let _ = st.memory.ingest(episode);
+
+        st.observability.record_ai_sample(AiTelemetryPoint {
+            recorded_at: Timestamp::now(),
+            event_kind: "chat".to_string(),
+            profile: profile.clone(),
+            routed_agent: reflex.target_agent.clone(),
+            latency_ms,
+            prompt_tokens: turn.prompt_tokens,
+            completion_tokens: turn.completion_tokens,
+            tokens_per_sec: tps_rounded,
+            memory_citations: turn.memory_citations.len(),
+            success: true,
+        });
+        let span_name = format!("nero.chat.{profile}");
+        st.observability
+            .emit_openinference_span(OpenInferenceSpan {
+                span_name: &span_name,
+                openinference_kind: "LLM",
+                model_name: &profile,
+                input_preview: &req.message,
+                output_preview: &turn.reply,
+                latency_ms,
+                prompt_tokens: turn.prompt_tokens,
+                completion_tokens: turn.completion_tokens,
+            })
+            .await;
+    }
+
+    let body = Json(serde_json::json!({
+        "reply": turn.reply,
         "profile": profile,
         "routed_agent": reflex.target_agent,
-        "memory_citations": citations,
+        "memory_mode": req.memory_mode,
+        "memory_read": req.memory_mode.allows_memory_read(),
+        "memory_persisted": persisted,
+        "memory_count_after": st.memory.list_items().len(),
+        "memory_citations": turn.memory_citations,
+        "tool_traces": turn.tool_traces,
         "latency_ms": latency_ms,
-        "tokens_per_sec": (tps * 100.0).round() / 100.0,
-        "usage": raw.get("usage").cloned().unwrap_or_else(|| serde_json::json!({})),
-    })))
+        "tokens_per_sec": tps_rounded,
+        "usage": turn.raw_usage,
+    }));
+
+    let mut resp = body.into_response();
+    let hdrs = resp.headers_mut();
+    hdrs.insert(
+        "x-nero-memory-mode",
+        HeaderValue::from_static(req.memory_mode.as_str()),
+    );
+    hdrs.insert(
+        "x-nero-memory-read",
+        HeaderValue::from_static(if req.memory_mode.allows_memory_read() {
+            "true"
+        } else {
+            "false"
+        }),
+    );
+    hdrs.insert(
+        "x-nero-memory-persisted",
+        HeaderValue::from_static(if persisted { "true" } else { "false" }),
+    );
+    if !persisted {
+        hdrs.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, no-cache, max-age=0"),
+        );
+    }
+    Ok(resp)
+}
+
+async fn local_domains_handler() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "base_domain": "darknero.com",
+        "proxy_bind": "127.0.0.1:8080",
+        "scope": "local_loopback_only_127_0_0_1",
+        "routes": [
+            { "host": "darknero.com:8080", "url": "http://darknero.com:8080", "fallback": "http://127.0.0.1:8000/site", "service": "Public Product, Benchmarks & Wiki Site (EN/IT)" },
+            { "host": "app.darknero.com:8080", "url": "http://app.darknero.com:8080", "fallback": "http://127.0.0.1:8000/", "service": "NERO Mission Control (Standard, Ghost & Blackbox)" },
+            { "host": "api.darknero.com:8080", "url": "http://api.darknero.com:8080", "fallback": "http://127.0.0.1:8000/api/v1/health", "service": "Control Plane REST, OpenAI /v1 & MCP /mcp" },
+            { "host": "grafana.darknero.com:8080", "url": "http://grafana.darknero.com:8080", "fallback": "http://127.0.0.1:3000", "service": "Grafana OSS Dashboards (PG19 + VictoriaMetrics)" },
+            { "host": "metrics.darknero.com:8080", "url": "http://metrics.darknero.com:8080/vmui", "fallback": "http://127.0.0.1:8428/vmui", "service": "VictoriaMetrics TSDB (MetricsQL)" },
+            { "host": "traces.darknero.com:8080", "url": "http://traces.darknero.com:8080", "fallback": "http://127.0.0.1:6006", "service": "Arize Phoenix OpenInference Traces" },
+            { "host": "vector.darknero.com:8080", "url": "http://vector.darknero.com:8080/dashboard", "fallback": "http://127.0.0.1:6333/dashboard", "service": "Qdrant 100% Rust Vector DB" },
+            { "host": "search.darknero.com:8080", "url": "http://search.darknero.com:8080", "fallback": "http://127.0.0.1:8888", "service": "SearXNG Private Web Search" },
+            { "host": "llm.darknero.com:8080", "url": "http://llm.darknero.com:8080", "fallback": "http://127.0.0.1:8088", "service": "Basalt v0.12.0 RTX 5070 Ti Engine" },
+            { "host": "voice.darknero.com:8080", "url": "http://voice.darknero.com:8080", "fallback": "http://127.0.0.1:8093", "service": "NERO Voice (Qwen3-TTS + Faster Whisper)" }
+        ]
+    }))
+}
+
+async fn harness_capabilities(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
+    let searxng_reachable = st.harness.tools.probe_searxng().await;
+    Json(serde_json::json!({
+        "name": "NERO Native Rust Autonomous Harness",
+        "version": VERSION,
+        "architecture": "Pure-Rust ReAct OpenAI Tool Loop + 9 Lifecycle Hooks + Zero-Trust ToolGateway (OPA v1 + Valkey 9 + Anti-SSRF) + MCP Streamable HTTP JSON-RPC 2.0 + Disk SkillCatalog + Non-Stop /goal Loop",
+        "memory_modes": [
+            { "id": "standard", "label": "Standard", "reads_memory": true, "writes_memory": true, "emits_traces": true },
+            { "id": "secret_readonly", "label": "Ghost (Secret Read-Only)", "reads_memory": true, "writes_memory": false, "emits_traces": false },
+            { "id": "detached", "label": "Blackbox (Completely Detached)", "reads_memory": false, "writes_memory": false, "emits_traces": false }
+        ],
+        "web_access": {
+            "https_client": "reqwest 0.12 (rustls-tls) + hard Anti-SSRF guard",
+            "searxng_url": st.harness.tools.searxng_url(),
+            "searxng_reachable": searxng_reachable,
+            "fallback_search": "Wikipedia HTTPS API when SearXNG offline",
+            "browser_automation": "not_running_in_container (external Playwright optional)"
+        },
+        "tools": st.harness.tools.list_tool_descriptors(),
+        "hooks": st.harness.hooks.list(),
+        "skills": st.harness.skills.list(),
+        "mcp_servers": st.harness.tools.list_mcp_servers(),
+        "builtin_mcp_endpoint": "/mcp"
+    }))
+}
+
+async fn harness_list_disk_skills(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "skills_dir": st.harness.skills.root_dir(),
+        "items": st.harness.skills.list(),
+    }))
+}
+
+async fn harness_list_mcp_servers(
+    State(st): State<Arc<NeroControlPlane>>,
+) -> Json<Vec<McpServerConfig>> {
+    Json(st.harness.tools.list_mcp_servers())
+}
+
+async fn harness_register_mcp_server(
+    State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
+    Json(cfg): Json<McpServerConfig>,
+) -> Result<(StatusCode, Json<McpServerConfig>), StatusCode> {
+    if !st.gateway.verify_admin_headers(&headers) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    st.harness.tools.register_mcp_server(cfg.clone());
+    Ok((StatusCode::CREATED, Json(cfg)))
+}
+
+async fn harness_execute_tool(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<ExecuteToolReq>,
+) -> Json<ToolDispatchResult> {
+    let dispatch_req = ToolDispatchRequest {
+        run_id: Uuid::new_v4().to_string(),
+        step_index: 0,
+        agent_name: req.agent_name,
+        autonomy: AutonomyLevel::L3,
+        model_variant: nero_contracts::AlignmentVariant::Uncensored,
+        tool_name: req.tool_name.clone(),
+        risk_class: ToolExecutor::risk_class_for(&req.tool_name),
+        target_project: "nero-ai".to_string(),
+        target_environment: "sandbox".to_string(),
+        arguments: req.arguments,
+        mcp_server_id: None,
+        mcp_descriptor_sha256: None,
+    };
+
+    let res = dispatch_and_execute_tool(
+        &st.harness.hooks,
+        &st.gateway,
+        &st.harness.tools,
+        &st.memory,
+        &st.harness.skills,
+        req.memory_mode,
+        &dispatch_req,
+    )
+    .await;
+
+    if req.memory_mode.allows_telemetry_persist() {
+        st.observability.record_hook_eval(!res.allowed);
+    }
+    Json(res)
+}
+
+/// Built-in Streamable HTTP MCP JSON-RPC 2.0 Server (`POST /mcp`)
+/// Exposes NERO's real tools via standard Model Context Protocol (`initialize`, `tools/list`, `tools/call`).
+async fn mcp_jsonrpc_handler(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(body): Json<serde_json::Value>,
+) -> Json<serde_json::Value> {
+    let id = body.get("id").cloned().unwrap_or(serde_json::Value::Null);
+    let method = body["method"].as_str().unwrap_or_default();
+
+    match method {
+        "initialize" => Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "protocolVersion": "2025-03-26",
+                "serverInfo": {
+                    "name": "nero-ai-mcp",
+                    "version": VERSION
+                },
+                "capabilities": {
+                    "tools": { "listChanged": false }
+                }
+            }
+        })),
+        "tools/list" => {
+            let tools: Vec<serde_json::Value> = builtin_mcp_tool_descriptors(&st.harness.tools)
+                .into_iter()
+                .map(|(_name, mut entry, hash)| {
+                    if let Some(obj) = entry.as_object_mut() {
+                        obj.insert(
+                            "descriptor_sha256".to_string(),
+                            serde_json::Value::String(hash),
+                        );
+                    }
+                    entry
+                })
+                .collect();
+            Json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": { "tools": tools }
+            }))
+        }
+        "tools/call" => {
+            let tool_name = body["params"]["name"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let arguments = body["params"]
+                .get("arguments")
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({}));
+            if tool_name.starts_with("mcp_") {
+                return Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "error": { "code": -32602, "message": "recursive mcp_* invocation blocked on local server" }
+                }));
+            }
+            let canonical_sha = body["params"]["descriptor_sha256"]
+                .as_str()
+                .map(ToString::to_string)
+                .or_else(|| {
+                    builtin_mcp_tool_descriptors(&st.harness.tools)
+                        .into_iter()
+                        .find(|(n, _, _)| n == &tool_name)
+                        .map(|(_, _, sha)| sha)
+                });
+            let dispatch_req = ToolDispatchRequest {
+                run_id: Uuid::new_v4().to_string(),
+                step_index: 0,
+                agent_name: "mcp-client".to_string(),
+                autonomy: AutonomyLevel::L3,
+                model_variant: nero_contracts::AlignmentVariant::Uncensored,
+                tool_name: tool_name.clone(),
+                risk_class: ToolExecutor::risk_class_for(&tool_name),
+                target_project: "nero-ai".to_string(),
+                target_environment: "sandbox".to_string(),
+                arguments,
+                mcp_server_id: Some("nero-local".to_string()),
+                mcp_descriptor_sha256: canonical_sha,
+            };
+            let res = dispatch_and_execute_tool(
+                &st.harness.hooks,
+                &st.gateway,
+                &st.harness.tools,
+                &st.memory,
+                &st.harness.skills,
+                MemoryMode::Standard,
+                &dispatch_req,
+            )
+            .await;
+
+            if res.allowed {
+                let text = serde_json::to_string_pretty(&res.sanitized_output)
+                    .unwrap_or_else(|_| "{}".to_string());
+                Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "content": [{ "type": "text", "text": text }],
+                        "isError": false
+                    }
+                }))
+            } else {
+                Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "content": [{ "type": "text", "text": format!("Blocked ({:?}): {}", res.blocked_by, res.reason) }],
+                        "isError": true
+                    }
+                }))
+            }
+        }
+        _ => Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": -32601, "message": format!("Method '{method}' not found") }
+        })),
+    }
+}
+
+fn builtin_mcp_tool_descriptors(tools: &ToolExecutor) -> Vec<(String, serde_json::Value, String)> {
+    tools
+        .openai_tool_definitions(MemoryMode::Standard)
+        .into_iter()
+        .filter_map(|t| {
+            let f = &t["function"];
+            let name = f["name"].as_str()?.to_string();
+            if name.starts_with("mcp_") {
+                return None;
+            }
+            let entry = serde_json::json!({
+                "name": name,
+                "description": f["description"],
+                "inputSchema": f["parameters"],
+            });
+            let hash = compute_descriptor_sha256(&entry);
+            Some((name, entry, hash))
+        })
+        .collect()
 }
 
 async fn list_skills(State(st): State<Arc<NeroControlPlane>>) -> Json<serde_json::Value> {
@@ -1365,8 +1688,11 @@ async fn harness_step_goal(
         .step_once(
             &id,
             &st.harness.hooks,
+            &st.gateway,
+            &st.harness.tools,
             &st.router,
             &st.memory,
+            &st.harness.skills,
             &req.satisfied_criterion_ids,
         )
         .await
@@ -1509,7 +1835,65 @@ mod tests {
         );
         assert!(cp
             .sentinel
-            .plan_sandbox_chaos("nero-pg18-core", ChaosScenario::CpuLoadSpike, 15)
+            .plan_sandbox_chaos("nero-pg19-core", ChaosScenario::CpuLoadSpike, 15)
             .is_err());
+
+        // Verify built-in MCP JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`)
+        let mcp_init = mcp_jsonrpc_handler(
+            State(Arc::clone(&cp)),
+            Json(serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"})),
+        )
+        .await;
+        assert_eq!(mcp_init.0["result"]["serverInfo"]["name"], "nero-ai-mcp");
+
+        let mcp_list = mcp_jsonrpc_handler(
+            State(Arc::clone(&cp)),
+            Json(serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})),
+        )
+        .await;
+        let mcp_tools = mcp_list.0["result"]["tools"].as_array().expect("mcp tools");
+        assert!(mcp_tools.iter().any(|t| t["name"] == "web_search"));
+        assert!(mcp_tools.iter().any(|t| t["name"] == "sql_inspect"));
+
+        let mcp_call = mcp_jsonrpc_handler(
+            State(Arc::clone(&cp)),
+            Json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": { "name": "sql_inspect", "arguments": { "sql": "SELECT 1" } }
+            })),
+        )
+        .await;
+        assert_eq!(mcp_call.0["result"]["isError"], false);
+
+        // Verify MemoryMode isolation via direct tool execution
+        let initial_mem = cp.memory.list_items().len();
+        let ro_write = harness_execute_tool(
+            State(Arc::clone(&cp)),
+            Json(ExecuteToolReq {
+                tool_name: "memory_write".to_string(),
+                arguments: serde_json::json!({ "subject": "ghost", "content": "must not persist" }),
+                memory_mode: MemoryMode::SecretReadOnly,
+                agent_name: "nero-core".to_string(),
+            }),
+        )
+        .await;
+        assert!(!ro_write.0.allowed);
+        assert_eq!(ro_write.0.blocked_by.as_deref(), Some("pre_tool_use_hook"));
+        assert_eq!(cp.memory.list_items().len(), initial_mem);
+
+        let det_read = harness_execute_tool(
+            State(Arc::clone(&cp)),
+            Json(ExecuteToolReq {
+                tool_name: "memory_search".to_string(),
+                arguments: serde_json::json!({ "query": "E0382" }),
+                memory_mode: MemoryMode::Detached,
+                agent_name: "nero-core".to_string(),
+            }),
+        )
+        .await;
+        assert!(!det_read.0.allowed);
+        assert_eq!(det_read.0.blocked_by.as_deref(), Some("pre_tool_use_hook"));
     }
 }
