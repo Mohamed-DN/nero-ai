@@ -375,6 +375,15 @@ impl PermanentMemoryEngine {
         item
     }
 
+    /// Removes a memory item by ID from RAM (used for atomic rollback when PG persistence fails).
+    pub fn remove_item(&self, id: &str) -> Option<MemoryItem> {
+        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        guard
+            .links
+            .retain(|l| l.src_item_id != id && l.dst_item_id != id);
+        guard.items.remove(id)
+    }
+
     /// Creates an explicit Zettelkasten / HippoRAG graph edge between two existing memories.
     pub fn add_link(
         &self,

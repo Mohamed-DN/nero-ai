@@ -372,6 +372,14 @@ impl GoalHarnessEngine {
         }
     }
 
+    /// Removes a `/goal` run from RAM (used for atomic rollback when PG persistence fails).
+    pub fn remove_run(&self, run_id: &str) -> Option<GoalRun> {
+        self.runs
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(run_id)
+    }
+
     pub fn stop_run(&self, run_id: &str) -> Option<GoalRun> {
         let mut guard = self.runs.write().unwrap_or_else(|e| e.into_inner());
         let run = guard.get_mut(run_id)?;

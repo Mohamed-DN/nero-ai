@@ -220,10 +220,37 @@ class RestartTest(unittest.TestCase):
                     )
                     self.assertEqual(failed, b"503")
                     self.assertEqual(json.loads(http("/api/v1/persistence/status"))["write_errors_total"], 2)
+                    # Atomic RAM rollback: failed stream write & failed 503 fork must leave ZERO drift in RAM!
+                    ram_sessions = json.loads(http("/api/v1/harness/sessions"))
+                    self.assertEqual(len(ram_sessions), 1)
+                    ram_orig = json.loads(http(f"/api/v1/harness/sessions/{original}"))
+                    self.assertEqual(len(ram_orig["events"]), 4)
+                    # Also verify failed 503 compact rolls back RAM cleanly without leaving compacted state!
+                    compact_503 = pod(
+                        "exec",
+                        "-i",
+                        api,
+                        "curl",
+                        "-sS",
+                        "--max-time",
+                        "8",
+                        "-o",
+                        "/dev/null",
+                        "-w",
+                        "%{http_code}",
+                        "-H",
+                        "Content-Type: application/json",
+                        "--data-binary",
+                        "@-",
+                        f"http://127.0.0.1:8000/api/v1/harness/sessions/{original}/compact",
+                        data=b'{"keep_tail":2}',
+                    )
+                    self.assertEqual(compact_503, b"503")
+                    ram_after_compact = json.loads(http(f"/api/v1/harness/sessions/{original}"))
+                    self.assertEqual(len(ram_after_compact["events"]), 4)
+                    self.assertIsNone(ram_after_compact.get("compacted_summary"))
                     pod(*psql, "-c", "GRANT UPDATE ON tasks.harness_sessions TO nero_runtime")
-                    # Throw away the failed in-memory writes before testing the copy workflow.
-                    remove(api)
-                    start()
+                    # No restart needed: RAM stayed 100% consistent with PostgreSQL across all 503 rollbacks!
                     message = {
                         "message": "third turn",
                         "profile": "general",

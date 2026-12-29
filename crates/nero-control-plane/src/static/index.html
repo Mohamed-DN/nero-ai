@@ -1821,6 +1821,9 @@
       }
     }
 
+    const vaultEpoch = { ghost: 0, blackbox: 0 };
+    const vaultAbort = { ghost: null, blackbox: null };
+
     async function sendVaultChat(which) {
       const isGhost = which === 'ghost';
       const memoryMode = isGhost ? 'secret_readonly' : 'detached';
@@ -1830,7 +1833,11 @@
       const profile = document.getElementById(isGhost ? 'ghostProfile' : 'blackboxProfile').value;
       const historyArr = isGhost ? ghostHistory : blackboxHistory;
       const msg = inp.value.trim();
-      if (!msg || busy) return;
+      if (!msg || busy || vaultAbort[which]) return;
+
+      const myEpoch = vaultEpoch[which];
+      const controller = new AbortController();
+      vaultAbort[which] = controller;
 
       const memBefore = document.getElementById('kpiMem').textContent;
       if (historyArr.length === 0) log.innerHTML = '';
@@ -1842,6 +1849,7 @@
       try {
         const res = await fetch('/api/v1/chat', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
+          signal: controller.signal,
           body: JSON.stringify({
             message: msg,
             profile,
@@ -1850,13 +1858,16 @@
             enable_tools: true
           })
         });
+        if (vaultEpoch[which] !== myEpoch) return;
         const data = await res.json();
+        if (vaultEpoch[which] !== myEpoch) return;
         if (!res.ok) {
           proof.textContent = `Error: ${data.error || 'Backend error'}`;
           return;
         }
-        historyArr.push({ role: 'user', content: msg });
-        historyArr.push({ role: 'assistant', content: data.reply });
+        const activeHist = isGhost ? ghostHistory : blackboxHistory;
+        activeHist.push({ role: 'user', content: msg });
+        activeHist.push({ role: 'assistant', content: data.reply });
 
         const hdrMode = res.headers.get('x-nero-memory-mode');
         const hdrRead = res.headers.get('x-nero-memory-read');
@@ -1872,19 +1883,29 @@
           `<span class="pill">Read: ${esc(hdrRead)}</span>` +
           `<span>Server memories: ${esc(memBefore)} → ${esc(data.memory_count_after)}</span>`;
       } catch (e) {
+        if (e?.name === 'AbortError' || vaultEpoch[which] !== myEpoch) return;
         proof.textContent = 'Backend unreachable.';
+      } finally {
+        if (vaultAbort[which] === controller) vaultAbort[which] = null;
       }
     }
 
     function burnVault(which) {
+      vaultEpoch[which] += 1;
+      if (vaultAbort[which]) {
+        vaultAbort[which].abort();
+        vaultAbort[which] = null;
+      }
       if (which === 'ghost') {
         ghostHistory = [];
+        document.getElementById('ghostInput').value = '';
         document.getElementById('ghostLog').innerHTML = `<div class="muted">${esc(t('ghost_empty'))}</div>`;
-        document.getElementById('ghostProof').textContent = 'RAM buffer zeroed. Zero server artifacts existed.';
+        document.getElementById('ghostProof').textContent = 'RAM buffer zeroed. In-flight requests aborted. Zero server artifacts existed.';
       } else {
         blackboxHistory = [];
+        document.getElementById('blackboxInput').value = '';
         document.getElementById('blackboxLog').innerHTML = `<div class="muted">${esc(t('bb_empty'))}</div>`;
-        document.getElementById('blackboxProof').textContent = 'RAM buffer zeroed. Zero server artifacts existed.';
+        document.getElementById('blackboxProof').textContent = 'RAM buffer zeroed. In-flight requests aborted. Zero server artifacts existed.';
       }
     }
 

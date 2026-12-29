@@ -1338,14 +1338,16 @@ async fn ingest_memory(
         item.trust = MemoryTrust::Internal;
     }
     let saved = st.memory.ingest(item);
-    st.pg
+    if let Err(e) = st
+        .pg
         .record_write("ingest_memory", st.pg.persist_memory_item(&saved).await)
-        .map_err(|e| {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-            )
-        })?;
+    {
+        st.memory.remove_item(&saved.id);
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+        ));
+    }
     Ok((StatusCode::CREATED, Json(saved)))
 }
 
@@ -1766,6 +1768,7 @@ async fn autonomous_chat_stream(
                 if persisted {
                     if let Some(ref sid) = active_session_id {
                         session_storage = "failed";
+                        let prev_sess = st_bg.harness.sessions.get(sid);
                         let _ = st_bg.harness.sessions.append(
                             sid,
                             SessionEventInput {
@@ -1792,6 +1795,9 @@ async fn autonomous_chat_stream(
                                 } else {
                                     "volatile"
                                 };
+                            } else if let Some(prev) = prev_sess {
+                                // Atomic rollback: never leave unpersisted turns in RAM on PG failure
+                                st_bg.harness.sessions.restore(prev);
                             }
                         }
                     }
@@ -2526,14 +2532,16 @@ async fn harness_start_goal(
 ) -> Result<(StatusCode, Json<GoalRun>), (StatusCode, Json<serde_json::Value>)> {
     let run = st.harness.goals.create_run(&req);
     if run.memory_mode.allows_memory_write() {
-        st.pg
+        if let Err(e) = st
+            .pg
             .record_write("harness_start_goal", st.pg.upsert_goal_run(&run).await)
-            .map_err(|e| {
-                (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-                )
-            })?;
+        {
+            st.harness.goals.remove_run(&run.id);
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+            ));
+        }
     }
     Ok((StatusCode::CREATED, Json(run)))
 }
@@ -2607,14 +2615,16 @@ async fn harness_create_session(
     Json(req): Json<CreateSessionReq>,
 ) -> Result<(StatusCode, Json<HarnessSession>), (StatusCode, Json<serde_json::Value>)> {
     let sess = st.harness.sessions.create(req.title, req.profile);
-    st.pg
+    if let Err(e) = st
+        .pg
         .record_write("harness_create_session", st.pg.upsert_session(&sess).await)
-        .map_err(|e| {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-            )
-        })?;
+    {
+        st.harness.sessions.remove(&sess.id);
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+        ));
+    }
     Ok((StatusCode::CREATED, Json(sess)))
 }
 
@@ -2639,9 +2649,14 @@ async fn harness_fork_session(
         .sessions
         .fork(&id, req.at_seq, req.title)
         .ok_or(StatusCode::NOT_FOUND)?;
-    st.pg
+    if st
+        .pg
         .record_write("harness_fork_session", st.pg.upsert_session(&forked).await)
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .is_err()
+    {
+        st.harness.sessions.remove(&forked.id);
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
     Ok((StatusCode::CREATED, Json(forked)))
 }
 
@@ -2650,6 +2665,7 @@ async fn harness_compact_session(
     Path(id): Path<String>,
     Json(req): Json<CompactSessionReq>,
 ) -> Result<Json<CompactionReport>, StatusCode> {
+    let before = st.harness.sessions.get(&id).ok_or(StatusCode::NOT_FOUND)?;
     let rep = st
         .harness
         .sessions
@@ -2657,9 +2673,14 @@ async fn harness_compact_session(
         .ok_or(StatusCode::NOT_FOUND)?;
     let sess = st.harness.sessions.get(&id).ok_or(StatusCode::NOT_FOUND)?;
     let write = st.pg.upsert_session(&sess).await;
-    st.pg
+    if st
+        .pg
         .record_write("harness_compact_session", write)
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        .is_err()
+    {
+        st.harness.sessions.restore(before);
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
     Ok(Json(rep))
 }
 
@@ -2708,17 +2729,16 @@ async fn harness_create_schedule(
             Json(serde_json::json!({ "error": e })),
         )
     })?;
-    st.pg
-        .record_write(
-            "harness_create_schedule",
-            st.pg.upsert_scheduled_job(&job).await,
-        )
-        .map_err(|e| {
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
-            )
-        })?;
+    if let Err(e) = st.pg.record_write(
+        "harness_create_schedule",
+        st.pg.upsert_scheduled_job(&job).await,
+    ) {
+        let _ = st.harness.scheduler.delete(&job.id);
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({ "error": "pg_persistence_failed", "detail": e })),
+        ));
+    }
     Ok((StatusCode::CREATED, Json(job)))
 }
 

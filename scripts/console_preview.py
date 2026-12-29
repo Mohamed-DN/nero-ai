@@ -1,17 +1,27 @@
-"""Start or stop a standalone local console preview. Requires Podman and cached images."""
+"""Start or stop an authenticated, network-sandboxed local console preview.
+
+Defaults to a Podman `--internal` network (zero Internet/LAN egress), dropped Linux
+capabilities (`--cap-drop=ALL`, `no-new-privileges`), and an ephemeral per-pod access
+token enforced by Caddy (1-click tokenized URL -> HttpOnly SameSite=Strict cookie).
+Pass `--allow-models` to `start` only when you explicitly want the preview pod to reach
+host Basalt/Ollama model bridges instead of running air-gapped.
+"""
 
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import time
 from pathlib import Path
-from urllib.request import ProxyHandler, build_opener
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 POD = "nero-console-preview"
+NET_INTERNAL = "nero-console-preview-internal"
 OWNER = "io.nero.console.preview"
-LABEL = OWNER + "=v1"
+LABEL = OWNER + "=v2"
 URL = "http://127.0.0.1:8792"
 IMAGES = {
     "pg": "docker.io/pgvector/pgvector:pg19",
@@ -40,7 +50,7 @@ def owned():
     info = json.loads(pod("pod", "inspect", POD))
     if isinstance(info, list):
         (info,) = info
-    if info.get("Labels", {}).get(OWNER) != "v1":
+    if info.get("Labels", {}).get(OWNER) not in ("v1", "v2"):
         raise RuntimeError("Pod name already in use by another application")
     ports = info["InfraConfig"]["PortBindings"]
     if ports != {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": "8792"}]}:
@@ -51,16 +61,42 @@ def owned():
     return True
 
 
-def create():
+def preview_token():
+    raw = pod("inspect", "--format", "{{json .Config.Env}}", POD + "-web")
+    for entry in json.loads(raw):
+        if entry.startswith("NERO_PREVIEW_TOKEN="):
+            return entry.split("=", 1)[1]
+    return ""
+
+
+def create(allow_models=False):
     for image in IMAGES.values():
         if not exists("image", image):
             raise RuntimeError(f"Missing local image {image}")
     for key in IMAGES:
         if exists("container", POD + "-" + key):
             raise RuntimeError(f"Name conflict for preview {key}")
+
+    pod_net_args = []
+    if not allow_models:
+        if not exists("network", NET_INTERNAL):
+            pod("network", "create", "--internal", "--label", LABEL, NET_INTERNAL)
+        pod_net_args = ["--network", NET_INTERNAL]
+
     preview_id = pod(
-        "pod", "create", "--name", POD, "--label", LABEL, "--share", "net", "-p", "127.0.0.1:8792:8080"
+        "pod",
+        "create",
+        "--name",
+        POD,
+        "--label",
+        LABEL,
+        "--share",
+        "net",
+        *pod_net_args,
+        "-p",
+        "127.0.0.1:8792:8080",
     )
+    token = secrets.token_hex(24)
 
     def add(key, *opts, command=()):
         pod(
@@ -89,16 +125,23 @@ def create():
             f"{ROOT / 'database/migrations'}:/docker-entrypoint-initdb.d:ro",
             command=("postgres", "-c", "listen_addresses=127.0.0.1"),
         )
-        add("cache", command=("valkey-server", "--bind", "127.0.0.1", "--appendonly", "yes"))
+        add(
+            "cache",
+            "--security-opt=no-new-privileges:true",
+            command=("valkey-server", "--bind", "127.0.0.1", "--appendonly", "yes"),
+        )
         add(
             "policy",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "--read-only",
             "-v",
             f"{ROOT / 'policies/tools.rego'}:/policies/tools.rego:ro",
             command=("run", "--server", "--addr=127.0.0.1:8181", "/policies"),
         )
-        # No production token enters this pod. Protect admin-only routes even in local previews.
-        add(
-            "api",
+        api_env = [
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
             "--entrypoint",
             "/bin/sh",
             "-e",
@@ -111,44 +154,73 @@ def create():
             "NERO_VALKEY_ADDR=valkey://127.0.0.1:6379/0",
             "-e",
             "NERO_OPA_URL=http://127.0.0.1:8181/v1/data/nero/tools",
-            "-e",
-            "NERO_BASALT_BASE_URL=http://host.containers.internal:8081/v1",
-            "-e",
-            "NERO_LLM_BASE_URL=http://host.containers.internal:11435/v1",
+        ]
+        if allow_models:
+            api_env.extend(
+                [
+                    "-e",
+                    "NERO_BASALT_BASE_URL=http://host.containers.internal:8081/v1",
+                    "-e",
+                    "NERO_LLM_BASE_URL=http://host.containers.internal:11435/v1",
+                ]
+            )
+        add(
+            "api",
+            *api_env,
             command=(
                 "-ec",
                 "read -r NERO_ADMIN_TOKEN < /proc/sys/kernel/random/uuid && export NERO_ADMIN_TOKEN; exec nero-apid",
             ),
         )
-        add("web", "-v", f"{ROOT / 'infrastructure/podman/preview.Caddyfile'}:/etc/caddy/Caddyfile:ro")
+        add(
+            "web",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            "-e",
+            f"NERO_PREVIEW_TOKEN={token}",
+            "-v",
+            f"{ROOT / 'infrastructure/podman/preview.Caddyfile'}:/etc/caddy/Caddyfile:ro",
+        )
     except Exception:
-        # No member has been started or accepted data at this stage.
         pod("pod", "rm", "--force", preview_id)
         raise
 
 
 def ready():
-    with http.open(URL + "/api/v1/persistence/status", timeout=4) as response:
+    token = preview_token()
+    if not token:
+        raise RuntimeError("Preview pod is missing NERO_PREVIEW_TOKEN (recreate with destroy + start)")
+
+    # Verify fail-closed 401 when unauthenticated
+    try:
+        with http.open(URL + "/", timeout=4):
+            raise RuntimeError("Preview allowed unauthenticated GET / (expected 401)")
+    except HTTPError as exc:
+        if exc.code != 401:
+            raise RuntimeError(f"Expected 401 unauthenticated, got HTTP {exc.code}") from exc
+
+    auth_headers = {"Authorization": f"Bearer {token}"}
+    with http.open(Request(URL + "/api/v1/persistence/status", headers=auth_headers), timeout=4) as response:
         status = json.load(response)
     if not status.get("connected") or status.get("write_errors_total") != 0:
         raise RuntimeError("Preview storage unhealthy")
-    with http.open(URL + "/api/v1/overview", timeout=5) as response:
+    with http.open(Request(URL + "/api/v1/overview", headers=auth_headers), timeout=5) as response:
         overview = json.load(response)
     if not all(
         overview["governance"].get(k)
         for k in ("postgres_connected", "valkey_connected", "opa_connected", "admin_auth_enabled")
     ):
         raise RuntimeError("Check preview dependencies")
-    with http.open(URL + "/", timeout=4) as response:
+    with http.open(Request(URL + "/", headers=auth_headers), timeout=4) as response:
         source = (ROOT / "crates/nero-control-plane/src/static/index.html").read_bytes()
         if response.read().replace(b"\r\n", b"\n") != source.replace(b"\r\n", b"\n"):
             raise RuntimeError("Preview HTML differs from this checkout")
-    print("Preview ready", URL)
+    print(f"Preview ready (authenticated + sandboxed): {URL}/?preview_token={token}")
 
 
-def start():
+def start(allow_models=False):
     if not owned():
-        create()
+        create(allow_models=allow_models)
     for key in IMAGES:
         name = POD + "-" + key
         if pod("inspect", "--format", "{{.State.Running}}", name) != "true":
@@ -187,13 +259,24 @@ def start():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["start", "stop", "status"])
-    action = parser.parse_args().action
-    if action == "start":
-        start()
+    parser.add_argument("action", choices=["start", "stop", "status", "destroy"])
+    parser.add_argument(
+        "--allow-models",
+        action="store_true",
+        help="Connect preview pod to host model bridges instead of air-gapped --internal network.",
+    )
+    args = parser.parse_args()
+    if args.action == "start":
+        start(allow_models=args.allow_models)
+    elif args.action == "destroy":
+        if owned():
+            pod("pod", "rm", "--force", POD)
+        if exists("network", NET_INTERNAL):
+            pod("network", "rm", "--force", NET_INTERNAL)
+        print("Preview pod and internal network removed.")
     elif not owned():
         raise SystemExit("Preview pod not created")
-    elif action == "stop":
+    elif args.action == "stop":
         pod("pod", "stop", "--time", "10", POD)
         print("Preview stopped. Containers and data retained.")
     else:

@@ -157,6 +157,14 @@ impl SessionLogStore {
         Some(ev)
     }
 
+    /// Removes a session from in-memory RAM (used for atomic rollback when PG persistence fails).
+    pub fn remove(&self, id: &str) -> Option<HarnessSession> {
+        self.sessions
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(id)
+    }
+
     /// DeepSeek `dsh`-style non-destructive session fork at a specific sequence number (or latest).
     pub fn fork(
         &self,

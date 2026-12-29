@@ -101,6 +101,69 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_vault_burn_cancels_inflight_response(self):
+        errors = []
+
+        def respond(route):
+            req = route.request
+            if urlsplit(req.url).path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="en-US", viewport={"width": 1280, "height": 820})
+            page.set_default_timeout(4000)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.evaluate("switchView('vault')")
+            # Simulate an in-flight /api/v1/chat whose response arrives AFTER Burn RAM is clicked,
+            # verifying BOTH AbortSignal firing AND epoch guard discarding a late-resolving payload.
+            page.evaluate("""() => {
+                window.__vaultAborted = false;
+                window.__resolveLate = null;
+                window.fetch = (url, opts) => {
+                    if (url === '/api/v1/chat') {
+                        opts?.signal?.addEventListener('abort', () => { window.__vaultAborted = true; });
+                        return new Promise((resolve) => {
+                            window.__resolveLate = () => resolve({
+                                ok: true,
+                                headers: new Headers({
+                                    'x-nero-memory-mode': 'secret_readonly',
+                                    'x-nero-memory-read': 'true',
+                                    'x-nero-memory-persisted': 'false'
+                                }),
+                                json: async () => ({
+                                    reply: 'LATE_SECRET_LEAK',
+                                    routed_agent: 'nero-core',
+                                    tokens_per_sec: 100,
+                                    latency_ms: 50,
+                                    memory_citations: [],
+                                    tool_traces: [],
+                                    memory_count_after: 1
+                                })
+                            });
+                        });
+                    }
+                    return Promise.resolve({ ok: false, json: async () => ({}) });
+                };
+            }""")
+            page.fill("#ghostInput", "top secret prompt")
+            page.click("#view-vault .panel:first-child button.primary")
+            page.wait_for_selector("#ghostLog:has-text('top secret prompt')")
+            page.click("#view-vault .panel:first-child button.danger")
+            self.assertTrue(page.evaluate("window.__vaultAborted"))
+            page.evaluate("window.__resolveLate && window.__resolveLate()")
+            page.wait_for_timeout(150)
+            self.assertNotIn("top secret prompt", page.inner_text("#ghostLog"))
+            self.assertNotIn("LATE_SECRET_LEAK", page.inner_text("#ghostLog"))
+            self.assertEqual(page.evaluate("ghostHistory.length"), 0)
+            self.assertEqual(page.input_value("#ghostInput"), "")
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_goal_workflow(self):
         requests = []
         runs = []

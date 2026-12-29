@@ -13,6 +13,24 @@
 		header Referrer-Policy "no-referrer"
 		@cross header Sec-Fetch-Site cross-site
 		respond @cross 403
+
+		# 1-click ephemeral preview session bootstrap: sets HttpOnly SameSite=Strict cookie & strips token from URL
+		@login {
+			method GET
+			query preview_token={$NERO_PREVIEW_TOKEN}
+		}
+		handle @login {
+			header Set-Cookie "nero_preview={$NERO_PREVIEW_TOKEN}; Path=/; HttpOnly; SameSite=Strict"
+			redir * / 303
+		}
+
+		# Fail-closed preview authentication: every request needs Bearer token or HttpOnly session cookie
+		@unauth {
+			not header Authorization "Bearer {$NERO_PREVIEW_TOKEN}"
+			not header_regexp Cookie "(?:^|;\s*)nero_preview={$NERO_PREVIEW_TOKEN}(?:;|$)"
+		}
+		respond @unauth "Preview token required" 401
+
 		@write {
 			not method GET HEAD
 			not header Origin http://127.0.0.1:8792
