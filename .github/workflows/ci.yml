@@ -343,18 +343,23 @@ jobs:
           done
 
           # 1. Verify Rust Control Plane UI (v0.9.0 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
-          curl -fsSI http://127.0.0.1:8000/ | grep -iq "traceparent:"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "NERO AI v0.9.0 — RUST MISSION CONTROL"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "Ghost Mode — Secret Read-Only"
-          curl -fsS http://127.0.0.1:8000/ | grep -q "Blackbox Mode — Completely Detached"
-          curl -fsS http://127.0.0.1:8000/site | grep -q "Personal autonomous AI OS built in Rust"
-          curl -fsS http://127.0.0.1:8000/llms.txt | grep -q "NERO AI"
-          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"runtime":"rust"'
-          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"version":"0.9.0"'
-          curl -fsS http://127.0.0.1:8000/api/v1/health | grep -q '"postgres_connected":true'
+          UI_HDRS=$(curl -fsSI http://127.0.0.1:8000/)
+          grep -iq "traceparent:" <<< "$UI_HDRS"
+          UI_HTML=$(curl -fsS http://127.0.0.1:8000/)
+          grep -q "NERO AI v0.9.0 — RUST MISSION CONTROL" <<< "$UI_HTML"
+          grep -q "Ghost Mode — Secret Read-Only" <<< "$UI_HTML"
+          grep -q "Blackbox Mode — Completely Detached" <<< "$UI_HTML"
+          SITE_HTML=$(curl -fsS http://127.0.0.1:8000/site)
+          grep -q "Personal autonomous AI OS built in Rust" <<< "$SITE_HTML"
+          LLMS_TXT=$(curl -fsS http://127.0.0.1:8000/llms.txt)
+          grep -q "NERO AI" <<< "$LLMS_TXT"
+          HEALTH_JSON=$(curl -fsS http://127.0.0.1:8000/api/v1/health)
+          grep -q '"runtime":"rust"' <<< "$HEALTH_JSON"
+          grep -q '"version":"0.9.0"' <<< "$HEALTH_JSON"
+          grep -q '"postgres_connected":true' <<< "$HEALTH_JSON"
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
-          echo "$TGW_HEALTH" | grep -q '"valkey_connected":true'
-          echo "$TGW_HEALTH" | grep -q '"opa_connected":true'
+          grep -q '"valkey_connected":true' <<< "$TGW_HEALTH"
+          grep -q '"opa_connected":true' <<< "$TGW_HEALTH"
 
           # 2. Verify Admin Auth rejects unauthenticated mutations (401!) on BOTH nero-apid and nero-tool-gatewayd
           [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/governance/kill-switch -H "Content-Type: application/json" -d '{"enabled":true}')" = "401" ]
@@ -472,12 +477,10 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/observability/vector/sync | grep -q '"collection":"nero_memory_v6"'
 
           # 7b. Verify v0.9.0 Real Harness Tools (12), Built-In MCP /mcp, Disk Skills, Ghost/Blackbox Zero-SQL Proof, PG 19.0 Persistence, Sessions (Fork/Compact/ShareGPT) & Cron Scheduler
-          curl -fsS http://127.0.0.1:8000/api/v1/domains | grep -q "app.darknero.com"
-          curl -fsS http://127.0.0.1:8000/api/v1/harness/capabilities | grep -q "skill_create"
-          curl -fsS http://127.0.0.1:8000/api/v1/harness/skills | grep -q "rust-debugger"
-          curl -fsS -X POST http://127.0.0.1:8000/mcp \
-            -H "Content-Type: application/json" \
-            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"name":"web_search"'
+          grep -q "app.darknero.com" <<< "$(curl -fsS http://127.0.0.1:8000/api/v1/domains)"
+          grep -q "skill_create" <<< "$(curl -fsS http://127.0.0.1:8000/api/v1/harness/capabilities)"
+          grep -q "rust-debugger" <<< "$(curl -fsS http://127.0.0.1:8000/api/v1/harness/skills)"
+          grep -q '"name":"web_search"' <<< "$(curl -fsS -X POST http://127.0.0.1:8000/mcp -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 
           # Snapshot live PG 19.0 row counts BEFORE Ghost/Blackbox
           PG_BEFORE=$(curl -fsS http://127.0.0.1:8000/api/v1/persistence/status)
@@ -538,12 +541,13 @@ jobs:
             -H "Content-Type: application/json" -d '{}' | grep -q '"launched_goal:'
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
-          curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_sentinel_forensic_incidents 1"
-          curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_harness_hooks_blocked_total 2"
-          curl -fsS http://127.0.0.1:8000/metrics | grep -q "nero_api_requests_total"
-          curl -fsS http://127.0.0.1:8092/metrics | grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1"
-          curl -fsS http://127.0.0.1:8091/metrics | grep -q "nero_gpu_vram_budget_mb 14800"
-          curl -fsS http://127.0.0.1:8090/metrics | grep -q "nero_router_open_circuits 0"
-          curl -fsS http://127.0.0.1:8090/v1/models | grep -q "qwen4-35b-a3b-uncensored-stq-16gb"
+          APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)
+          grep -q "nero_sentinel_forensic_incidents 1" <<< "$APID_METRICS"
+          grep -q "nero_harness_hooks_blocked_total 2" <<< "$APID_METRICS"
+          grep -q "nero_api_requests_total" <<< "$APID_METRICS"
+          grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1" <<< "$(curl -fsS http://127.0.0.1:8092/metrics)"
+          grep -q "nero_gpu_vram_budget_mb 14800" <<< "$(curl -fsS http://127.0.0.1:8091/metrics)"
+          grep -q "nero_router_open_circuits 0" <<< "$(curl -fsS http://127.0.0.1:8090/metrics)"
+          grep -q "qwen4-35b-a3b-uncensored-stq-16gb" <<< "$(curl -fsS http://127.0.0.1:8090/v1/models)"
 
           echo "LIVE 6-SERVICE PURE-RUST v6.0 E2E (nero-apid + Harness + 3 Rust Daemons + OPA v1 + Valkey 9): 100% PASSED!"
