@@ -356,7 +356,7 @@
         </table>
       </div>
       <p class="sec-desc" style="margin-top:12px;" data-i18n="bench_note">
-        Why Qwen4 scored 0.370 despite 441.8 tok/s: during Clippy repair turns it inserted #[allow] or .unwrap() in doctests, and inspect_rust_diff() rejected both runs. Muse 30B solved all 3 tasks clean at 261.9 tok/s.
+        Why Qwen4 scored 0.435 despite 406.1 tok/s: it failed both multi-file tasks (0/2) and inserted #[allow] or suppressed checks on 4/5 tasks, caught by inspect_rust_diff(). Muse 30B solved 5/5 tasks cleanly (2/2 multi-file on 1st try) at 318.4 tok/s in 49.7s.
       </p>
     </section>
 
@@ -511,7 +511,7 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         bench_desc: 'Every number below ran on physical Blackwell sm_120 hardware inside isolated Cargo crates (cargo check, clippy -D warnings, cargo test, anti-cheat diff check). Raw JSON lives in evaluations/rust/results/.',
         th_model: 'Model', th_role: 'Role', th_engine: 'Engine & KV', th_compile: 'Compile',
         th_tests: 'Tests', th_clean: 'Anti-Cheat', th_speed: 'Avg / Peak tok/s', th_vram: 'VRAM', th_score: 'Score',
-        bench_note: 'Why Qwen4 scored 0.370 despite 441.8 tok/s: during Clippy repair turns it inserted #[allow] or .unwrap() in doctests, and inspect_rust_diff() rejected both runs. Muse 30B solved all 3 tasks clean at 261.9 tok/s.',
+        bench_note: 'Why Qwen4 scored 0.435 despite 406.1 tok/s: it failed both multi-file tasks (0/2) and inserted #[allow] or suppressed checks on 4/5 tasks, caught by inspect_rust_diff(). Muse 30B solved 5/5 tasks cleanly (2/2 multi-file on 1st try) at 318.4 tok/s in 49.7s.',
         arch_title: 'Architecture & Live Portals',
         arch_desc: '12 pure-Rust crates packaged in one 135 MB rootless OCI image, paired with 4 observability containers (zero Redis, zero ClickHouse) and CPU local voice.',
         a1_t: 'Native Rust ReAct Harness (Hermes × DeepSeek Synthesis)',
@@ -551,7 +551,7 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         bench_desc: 'Ogni numero qui sotto gira su hardware fisico Blackwell sm_120 dentro crate Cargo isolati (cargo check, clippy -D warnings, cargo test, anti-cheat diff). JSON grezzi in evaluations/rust/results/.',
         th_model: 'Modello', th_role: 'Ruolo', th_engine: 'Engine & KV', th_compile: 'Compila',
         th_tests: 'Test', th_clean: 'Anti-Cheat', th_speed: 'Media / Picco tok/s', th_vram: 'VRAM', th_score: 'Score',
-        bench_note: 'Perché Qwen4 ha preso 0.370 pur andando a 441.8 tok/s: nei fix Clippy ha inserito #[allow] o .unwrap() nei doctest e inspect_rust_diff() lo ha bloccato. Muse 30B ha risolto 3/3 task puliti a 261.9 tok/s.',
+        bench_note: 'Perché Qwen4 ha preso 0.435 pur andando a 406.1 tok/s: ha fallito entrambi i task multi-file (0/2) e inserito #[allow] o soppressioni in 4/5 task, bloccati da inspect_rust_diff(). Muse 30B ha risolto 5/5 task puliti (2/2 multi-file al 1° tentativo) a 318.4 tok/s in 49.7s.',
         arch_title: 'Architettura e Portali Live',
         arch_desc: '12 crate puri in Rust impacchettati in una singola immagine OCI rootless da 135 MB, affiancati da 4 container di observability (zero Redis, zero ClickHouse) e voce locale su CPU.',
         a1_t: 'Harness ReAct Nativo Rust (Sintesi Hermes × DeepSeek)',
