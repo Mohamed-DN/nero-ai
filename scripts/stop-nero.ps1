@@ -11,7 +11,7 @@ $ErrorActionPreference = "Continue"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $PidFile = Join-Path $env:TEMP "nero-ai-launcher-pids.json"
 
-Write-Host "=== NERO AI v0.10.0 — Graceful Shutdown ===" -ForegroundColor Yellow
+Write-Host "=== NERO AI v1.0.0 — Graceful Shutdown ===" -ForegroundColor Yellow
 
 if (Test-Path $PidFile) {
     $items = Get-Content $PidFile -Raw | ConvertFrom-Json

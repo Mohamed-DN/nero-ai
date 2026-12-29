@@ -19,7 +19,10 @@ use axum::{
     extract::{Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
-    response::{Html, IntoResponse, Response},
+    response::{
+        sse::{Event as SseEvent, KeepAlive, Sse},
+        Html, IntoResponse, Response,
+    },
     routing::{delete, get, patch, post, put},
     Json, Router,
 };
@@ -39,10 +42,11 @@ use nero_evolution::{
 use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
 use nero_harness::{
     compute_descriptor_sha256, dispatch_and_execute_tool, dispatch_tool_with_hooks,
-    next_matching_utc, run_agent_turn, AgentTurnInput, CompactionReport, CreateScheduleRequest,
-    EphemeralTurn, GoalRun, HarnessSession, HookEvaluation, HookInvocation, HookSpec,
-    HookVerdictKind, McpServerConfig, NeroHarness, ScheduledJob, SessionEventInput, SessionSummary,
-    StartGoalRequest, ToolDispatchRequest, ToolDispatchResult, ToolExecutor,
+    execute_wasm_sandbox, next_matching_utc, run_agent_turn, AgentTurnInput, CompactionReport,
+    CreateScheduleRequest, EphemeralTurn, GoalRun, HarnessSession, HookEvaluation, HookInvocation,
+    HookSpec, HookVerdictKind, McpServerConfig, NeroHarness, ScheduledJob, SessionEventInput,
+    SessionSummary, StartGoalRequest, ToolDispatchRequest, ToolDispatchResult, ToolExecutor,
+    WasmExecRequest, WasmExecResult,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -64,16 +68,18 @@ use nero_sentinel::{
 use nero_tool_gateway::{egress::EgressDecision, AuditVerification, ToolGateway};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, RwLock,
 };
+use tokio_stream::wrappers::ReceiverStream;
 use uuid::Uuid;
 
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
 const PUBLIC_SITE_HTML: &str = include_str!("../../../site/index.html");
 const LLMS_TXT: &str = include_str!("../../../llms.txt");
-pub const VERSION: &str = "0.10.0";
+pub const VERSION: &str = "1.0.0";
 
 /// Startup summary of rows hydrated from PostgreSQL 19.0 into `nero-apid`.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -712,6 +718,7 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/agents/reflex", post(classify_reflex))
         .route("/api/v1/agents/spawn", post(spawn_specialist))
         .route("/api/v1/chat", post(autonomous_chat))
+        .route("/api/v1/chat/stream", post(autonomous_chat_stream))
         .route("/api/v1/gpu/status", get(gpu_status))
         .route("/api/v1/gpu/hardware", get(gpu_hardware))
         .route("/api/v1/skills", get(list_skills))
@@ -757,6 +764,7 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
             post(harness_dispatch_tool),
         )
         .route("/api/v1/harness/tools/execute", post(harness_execute_tool))
+        .route("/api/v1/harness/wasm/run", post(harness_wasm_run))
         .route(
             "/api/v1/harness/goals",
             get(harness_list_goals).post(harness_start_goal),
@@ -1438,6 +1446,271 @@ async fn autonomous_chat(
     Ok(resp)
 }
 
+/// Real Server-Sent Events (SSE) streaming chat (`POST /api/v1/chat/stream`).
+/// Emits `meta` (tier prefix SHA + mode), `tool_trace` events, `delta` reply chunks, and `done`
+/// while preserving identical Ghost (`secret_readonly`) & Blackbox (`detached`) zero-write isolation.
+async fn autonomous_chat_stream(
+    State(st): State<Arc<NeroControlPlane>>,
+    Json(req): Json<NeroChatReq>,
+) -> Result<Response, (StatusCode, Json<serde_json::Value>)> {
+    let started = std::time::Instant::now();
+    let reflex = ReflexRouter::classify(&req.message);
+    let profile = if req.profile.trim().is_empty() || req.profile == "auto" {
+        if reflex.target_agent == "nero-rust-engineer" {
+            "coder".to_string()
+        } else if !reflex.requires_gpu {
+            "reflex".to_string()
+        } else {
+            "general".to_string()
+        }
+    } else {
+        req.profile.clone()
+    };
+
+    let mut effective_history = req.history.clone();
+    let mut compacted_summary: Option<String> = None;
+    let active_session_id = if req.memory_mode.allows_memory_write() {
+        req.session_id.clone()
+    } else {
+        None
+    };
+    if let Some(ref sid) = active_session_id {
+        if let Some(sess) = st.harness.sessions.get(sid) {
+            compacted_summary = sess.compacted_summary;
+            if effective_history.is_empty() {
+                effective_history = sess
+                    .events
+                    .into_iter()
+                    .filter(|e| e.role == "user" || e.role == "assistant")
+                    .map(|e| EphemeralTurn {
+                        role: e.role,
+                        content: e.content,
+                        reasoning_content: e.reasoning_content,
+                    })
+                    .collect();
+            }
+        }
+    }
+
+    let persisted = req.memory_mode.allows_memory_write();
+    let mode_for_hdr = req.memory_mode;
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<SseEvent, Infallible>>(64);
+
+    let st_bg = Arc::clone(&st);
+    let msg_bg = req.message.clone();
+    let prof_bg = profile.clone();
+    let agent_bg = reflex.target_agent.clone();
+    let skills_bg = req.active_skills.clone();
+    let effort_bg = req.reasoning_effort.clone();
+    let temp_bg = req.temperature;
+    let max_tok_bg = req.max_tokens;
+    let enable_tools_bg = req.enable_tools;
+
+    tokio::spawn(async move {
+        let _ = tx
+            .send(Ok(SseEvent::default().event("status").data(
+                serde_json::json!({
+                    "stage": "running",
+                    "profile": prof_bg,
+                    "routed_agent": agent_bg,
+                    "memory_mode": mode_for_hdr.as_str(),
+                })
+                .to_string(),
+            )))
+            .await;
+
+        let run_id = Uuid::new_v4().to_string();
+        match run_agent_turn(
+            AgentTurnInput {
+                run_id: &run_id,
+                profile: &prof_bg,
+                routed_agent: &agent_bg,
+                message: &msg_bg,
+                history: &effective_history,
+                compacted_summary: compacted_summary.as_deref(),
+                memory_mode: mode_for_hdr,
+                enable_tools: enable_tools_bg,
+                active_skills: &skills_bg,
+                reasoning_effort: effort_bg.as_deref(),
+                temperature: temp_bg,
+                max_tokens: max_tok_bg,
+                max_tool_rounds: 4,
+                version: VERSION,
+            },
+            &st_bg.router,
+            &st_bg.harness.hooks,
+            &st_bg.gateway,
+            &st_bg.harness.tools,
+            &st_bg.memory,
+            &st_bg.harness.skills,
+        )
+        .await
+        {
+            Ok(turn) => {
+                let latency_ms = started.elapsed().as_millis() as u64;
+                let fallback_tps = if latency_ms > 0 {
+                    (turn.completion_tokens as f64) / (latency_ms as f64 / 1000.0)
+                } else {
+                    0.0
+                };
+                let tps_rounded =
+                    ((turn.timings_tps.unwrap_or(fallback_tps)) * 100.0).round() / 100.0;
+
+                if persisted {
+                    if let Some(ref sid) = active_session_id {
+                        let _ = st_bg.harness.sessions.append(
+                            sid,
+                            SessionEventInput {
+                                role: "user".to_string(),
+                                content: msg_bg.clone(),
+                                ..SessionEventInput::default()
+                            },
+                        );
+                        let _ = st_bg.harness.sessions.append(
+                            sid,
+                            SessionEventInput {
+                                role: "assistant".to_string(),
+                                content: turn.reply.clone(),
+                                reasoning_content: turn.reasoning_content.clone(),
+                                ..SessionEventInput::default()
+                            },
+                        );
+                        if let Some(updated_sess) = st_bg.harness.sessions.get(sid) {
+                            let _ = st_bg.pg.upsert_session(&updated_sess).await;
+                        }
+                    }
+                    let mut episode = MemoryItem::new(
+                        MemoryKind::Episode,
+                        format!("chat:{prof_bg}"),
+                        format!(
+                            "User: {} | NERO: {}",
+                            msg_bg,
+                            turn.reply.chars().take(240).collect::<String>()
+                        ),
+                        MemoryTrust::User,
+                    );
+                    episode.source_type = "chat".to_string();
+                    episode.source_ref = format!("agent:{agent_bg}");
+                    let saved_ep = st_bg.memory.ingest(episode);
+                    let _ = st_bg.pg.persist_memory_item(&saved_ep).await;
+                    st_bg.observability.record_ai_sample(AiTelemetryPoint {
+                        recorded_at: Timestamp::now(),
+                        event_kind: "chat_stream".to_string(),
+                        profile: prof_bg.clone(),
+                        routed_agent: agent_bg.clone(),
+                        latency_ms,
+                        prompt_tokens: turn.prompt_tokens,
+                        completion_tokens: turn.completion_tokens,
+                        tokens_per_sec: tps_rounded,
+                        memory_citations: turn.memory_citations.len(),
+                        success: true,
+                    });
+                }
+
+                let _ = tx
+                    .send(Ok(SseEvent::default().event("meta").data(
+                        serde_json::json!({
+                            "profile": prof_bg,
+                            "routed_agent": agent_bg,
+                            "memory_mode": mode_for_hdr.as_str(),
+                            "memory_read": mode_for_hdr.allows_memory_read(),
+                            "memory_persisted": persisted,
+                            "prompt_tiers": turn.prompt_tiers,
+                            "parallel_batches": turn.parallel_batches,
+                            "runaway_breaks": turn.runaway_breaks,
+                        })
+                        .to_string(),
+                    )))
+                    .await;
+
+                for tr in &turn.tool_traces {
+                    let _ = tx
+                        .send(Ok(SseEvent::default().event("tool_trace").data(
+                            serde_json::to_string(tr).unwrap_or_else(|_| "{}".to_string()),
+                        )))
+                        .await;
+                }
+
+                // Stream reply smoothly in word-preserving chunks
+                let chars: Vec<char> = turn.reply.chars().collect();
+                for chunk in chars.chunks(36) {
+                    let piece: String = chunk.iter().collect();
+                    let _ = tx
+                        .send(Ok(SseEvent::default()
+                            .event("delta")
+                            .data(serde_json::json!({ "text": piece }).to_string())))
+                        .await;
+                }
+
+                let _ = tx
+                    .send(Ok(SseEvent::default().event("done").data(
+                        serde_json::json!({
+                            "reply": turn.reply,
+                            "profile": prof_bg,
+                            "routed_agent": agent_bg,
+                            "memory_mode": mode_for_hdr,
+                            "memory_read": mode_for_hdr.allows_memory_read(),
+                            "memory_persisted": persisted,
+                            "memory_count_after": st_bg.memory.list_items().len(),
+                            "memory_citations": turn.memory_citations,
+                            "prompt_tiers": turn.prompt_tiers,
+                            "parallel_batches": turn.parallel_batches,
+                            "runaway_breaks": turn.runaway_breaks,
+                            "tool_traces": turn.tool_traces,
+                            "session_id": active_session_id,
+                            "latency_ms": latency_ms,
+                            "tokens_per_sec": tps_rounded,
+                        })
+                        .to_string(),
+                    )))
+                    .await;
+            }
+            Err((code, err_msg)) => {
+                let _ = tx
+                    .send(Ok(SseEvent::default().event("error").data(
+                        serde_json::json!({
+                            "status": code.as_u16(),
+                            "error": err_msg,
+                        })
+                        .to_string(),
+                    )))
+                    .await;
+            }
+        }
+    });
+
+    let sse = Sse::new(ReceiverStream::new(rx)).keep_alive(KeepAlive::default());
+    let mut resp = sse.into_response();
+    let hdrs = resp.headers_mut();
+    hdrs.insert(
+        "x-nero-memory-mode",
+        HeaderValue::from_static(mode_for_hdr.as_str()),
+    );
+    hdrs.insert(
+        "x-nero-memory-read",
+        HeaderValue::from_static(if mode_for_hdr.allows_memory_read() {
+            "true"
+        } else {
+            "false"
+        }),
+    );
+    hdrs.insert(
+        "x-nero-memory-persisted",
+        HeaderValue::from_static(if persisted { "true" } else { "false" }),
+    );
+    if !persisted {
+        hdrs.insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store, no-cache, max-age=0"),
+        );
+    }
+    Ok(resp)
+}
+
+async fn harness_wasm_run(Json(req): Json<WasmExecRequest>) -> Json<WasmExecResult> {
+    Json(execute_wasm_sandbox(&req))
+}
+
 async fn local_domains_handler() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "base_domain": "darknero.com",
@@ -1587,21 +1860,45 @@ async fn harness_execute_tool(
     Json(res)
 }
 
-/// Built-in Streamable HTTP MCP JSON-RPC 2.0 Server (`POST /mcp`)
-/// Exposes NERO's real tools via standard Model Context Protocol (`initialize`, `tools/list`, `tools/call`).
+/// Built-in Streamable HTTP MCP JSON-RPC 2.0 Server (`POST /mcp`, MCP 2026-07-28 Hardened).
+/// Enforces DNS-rebinding `Origin` validation (HTTP 403) and stateless transport (HTTP 400 on legacy `Mcp-Session-Id`).
 async fn mcp_jsonrpc_handler(
     State(st): State<Arc<NeroControlPlane>>,
+    headers: HeaderMap,
     Json(body): Json<serde_json::Value>,
-) -> Json<serde_json::Value> {
+) -> Response {
+    if headers.contains_key("mcp-session-id") {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "jsonrpc": "2.0",
+                "error": { "code": -32600, "message": "legacy Mcp-Session-Id rejected (MCP 2026-07-28 stateless transport)" }
+            })),
+        )
+            .into_response();
+    }
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        if !is_allowed_local_mcp_origin(origin) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "error": { "code": -32001, "message": format!("forbidden MCP Origin '{origin}' (DNS rebinding guard)") }
+                })),
+            )
+                .into_response();
+        }
+    }
+
     let id = body.get("id").cloned().unwrap_or(serde_json::Value::Null);
     let method = body["method"].as_str().unwrap_or_default();
 
-    match method {
-        "initialize" => Json(serde_json::json!({
+    let payload = match method {
+        "initialize" => serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
             "result": {
-                "protocolVersion": "2025-03-26",
+                "protocolVersion": "2026-07-28",
                 "serverInfo": {
                     "name": "nero-ai-mcp",
                     "version": VERSION
@@ -1610,7 +1907,7 @@ async fn mcp_jsonrpc_handler(
                     "tools": { "listChanged": false }
                 }
             }
-        })),
+        }),
         "tools/list" => {
             let tools: Vec<serde_json::Value> = builtin_mcp_tool_descriptors(&st.harness.tools)
                 .into_iter()
@@ -1624,11 +1921,11 @@ async fn mcp_jsonrpc_handler(
                     entry
                 })
                 .collect();
-            Json(serde_json::json!({
+            serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": id,
                 "result": { "tools": tools }
-            }))
+            })
         }
         "tools/call" => {
             let tool_name = body["params"]["name"]
@@ -1644,7 +1941,8 @@ async fn mcp_jsonrpc_handler(
                     "jsonrpc": "2.0",
                     "id": id,
                     "error": { "code": -32602, "message": "recursive mcp_* invocation blocked on local server" }
-                }));
+                }))
+                .into_response();
             }
             let canonical_sha = body["params"]["descriptor_sha256"]
                 .as_str()
@@ -1683,31 +1981,48 @@ async fn mcp_jsonrpc_handler(
             if res.allowed {
                 let text = serde_json::to_string_pretty(&res.sanitized_output)
                     .unwrap_or_else(|_| "{}".to_string());
-                Json(serde_json::json!({
+                serde_json::json!({
                     "jsonrpc": "2.0",
                     "id": id,
                     "result": {
                         "content": [{ "type": "text", "text": text }],
                         "isError": false
                     }
-                }))
+                })
             } else {
-                Json(serde_json::json!({
+                serde_json::json!({
                     "jsonrpc": "2.0",
                     "id": id,
                     "result": {
                         "content": [{ "type": "text", "text": format!("Blocked ({:?}): {}", res.blocked_by, res.reason) }],
                         "isError": true
                     }
-                }))
+                })
             }
         }
-        _ => Json(serde_json::json!({
+        _ => serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
             "error": { "code": -32601, "message": format!("Method '{method}' not found") }
-        })),
-    }
+        }),
+    };
+    Json(payload).into_response()
+}
+
+fn is_allowed_local_mcp_origin(origin: &str) -> bool {
+    let trimmed = origin.trim().to_ascii_lowercase();
+    let without_scheme = trimmed
+        .strip_prefix("http://")
+        .or_else(|| trimmed.strip_prefix("https://"))
+        .unwrap_or(&trimmed);
+    let host_port = without_scheme.split('/').next().unwrap_or("");
+    let host = if let Some(rest) = host_port.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "darknero.com")
+        || host.ends_with(".darknero.com")
 }
 
 fn builtin_mcp_tool_descriptors(tools: &ToolExecutor) -> Vec<(String, serde_json::Value, String)> {
@@ -2430,25 +2745,67 @@ mod tests {
             .plan_sandbox_chaos("nero-pg19-core", ChaosScenario::CpuLoadSpike, 15)
             .is_err());
 
-        // Verify built-in MCP JSON-RPC 2.0 server (`initialize`, `tools/list`, `tools/call`)
-        let mcp_init = mcp_jsonrpc_handler(
+        // Verify built-in MCP 2026-07-28 JSON-RPC 2.0 server (`Origin` 403, legacy session 400, `initialize`, `tools/list`, `tools/call`)
+        let mut evil_hdrs = HeaderMap::new();
+        evil_hdrs.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://evil.example"),
+        );
+        let evil_resp = mcp_jsonrpc_handler(
             State(Arc::clone(&cp)),
+            evil_hdrs,
+            Json(serde_json::json!({"jsonrpc": "2.0", "id": 0, "method": "tools/list"})),
+        )
+        .await;
+        assert_eq!(evil_resp.status(), StatusCode::FORBIDDEN);
+
+        let mut legacy_hdrs = HeaderMap::new();
+        legacy_hdrs.insert("mcp-session-id", HeaderValue::from_static("old-session"));
+        let legacy_resp = mcp_jsonrpc_handler(
+            State(Arc::clone(&cp)),
+            legacy_hdrs,
+            Json(serde_json::json!({"jsonrpc": "2.0", "id": 0, "method": "tools/list"})),
+        )
+        .await;
+        assert_eq!(legacy_resp.status(), StatusCode::BAD_REQUEST);
+
+        let mut ok_hdrs = HeaderMap::new();
+        ok_hdrs.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("http://app.darknero.com:8080"),
+        );
+        let mcp_init_resp = mcp_jsonrpc_handler(
+            State(Arc::clone(&cp)),
+            ok_hdrs.clone(),
             Json(serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "initialize"})),
         )
         .await;
-        assert_eq!(mcp_init.0["result"]["serverInfo"]["name"], "nero-ai-mcp");
+        assert_eq!(mcp_init_resp.status(), StatusCode::OK);
+        let init_bytes = axum::body::to_bytes(mcp_init_resp.into_body(), 1024 * 1024)
+            .await
+            .expect("body");
+        let mcp_init: serde_json::Value = serde_json::from_slice(&init_bytes).expect("json");
+        assert_eq!(mcp_init["result"]["serverInfo"]["name"], "nero-ai-mcp");
+        assert_eq!(mcp_init["result"]["protocolVersion"], "2026-07-28");
 
-        let mcp_list = mcp_jsonrpc_handler(
+        let mcp_list_resp = mcp_jsonrpc_handler(
             State(Arc::clone(&cp)),
+            ok_hdrs.clone(),
             Json(serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})),
         )
         .await;
-        let mcp_tools = mcp_list.0["result"]["tools"].as_array().expect("mcp tools");
+        let list_bytes = axum::body::to_bytes(mcp_list_resp.into_body(), 1024 * 1024)
+            .await
+            .expect("body");
+        let mcp_list: serde_json::Value = serde_json::from_slice(&list_bytes).expect("json");
+        let mcp_tools = mcp_list["result"]["tools"].as_array().expect("mcp tools");
         assert!(mcp_tools.iter().any(|t| t["name"] == "web_search"));
         assert!(mcp_tools.iter().any(|t| t["name"] == "sql_inspect"));
+        assert!(mcp_tools.iter().any(|t| t["name"] == "wasm_exec"));
 
-        let mcp_call = mcp_jsonrpc_handler(
+        let mcp_call_resp = mcp_jsonrpc_handler(
             State(Arc::clone(&cp)),
+            ok_hdrs,
             Json(serde_json::json!({
                 "jsonrpc": "2.0",
                 "id": 3,
@@ -2457,7 +2814,11 @@ mod tests {
             })),
         )
         .await;
-        assert_eq!(mcp_call.0["result"]["isError"], false);
+        let call_bytes = axum::body::to_bytes(mcp_call_resp.into_body(), 1024 * 1024)
+            .await
+            .expect("body");
+        let mcp_call: serde_json::Value = serde_json::from_slice(&call_bytes).expect("json");
+        assert_eq!(mcp_call["result"]["isError"], false);
 
         // Verify MemoryMode isolation via direct tool execution
         let initial_mem = cp.memory.list_items().len();

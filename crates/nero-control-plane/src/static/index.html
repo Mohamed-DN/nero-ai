@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NERO AI v0.10.0 — Mission Control</title>
+  <title>NERO AI v1.0.0 — Mission Control</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -287,7 +287,7 @@
       <div>
         <div class="brand">
           <div class="brand-left"><span class="brand-dot"></span>NERO AI</div>
-          <span class="ver" id="verTag">v0.10.0</span>
+          <span class="ver" id="verTag">v1.0.0</span>
         </div>
 
         <nav class="nav-group" aria-label="Workspaces">
@@ -301,7 +301,7 @@
           </button>
           <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)">
             <span data-i18n="nav_harness">Harness, Tools &amp; /goal</span>
-            <span class="nav-count" id="navToolsCount">13</span>
+            <span class="nav-count" id="navToolsCount">14</span>
           </button>
           <button class="nav-btn" data-view="observability" onclick="switchView('observability', this)">
             <span data-i18n="nav_obs">Observability &amp; Vector</span>
@@ -346,8 +346,8 @@
     <main class="workspace">
       <header class="topbar">
         <div>
-          <div class="top-title" id="topViewTitle">NERO AI v0.10.0 — RUST MISSION CONTROL</div>
-          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · Full PG19 Durability (Mem/Sessions/Goals/Cron) + Valkey 9 + OPA v1 · 13-Tool Hermes × DeepSeek Harness</div>
+          <div class="top-title" id="topViewTitle">NERO AI v1.0.0 — RUST MISSION CONTROL</div>
+          <div class="top-sub" data-i18n="top_sub">12-Crate Rust OS · Full PG19 Durability + Valkey 9 + OPA v1 + wasmi 2.0 Sandbox · SSE Stream + 14-Tool Harness</div>
         </div>
         <div class="top-actions">
           <input id="adminTokenInput" type="password" placeholder="Admin Token" data-i18n-ph="ph_admin" style="width: 148px;" />
@@ -519,7 +519,7 @@
             <div id="harSummary" class="muted" style="margin-bottom:12px;">Loading harness inventory...</div>
             <div class="grid-even">
               <div>
-                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_tools_lbl">Active Real Tools (13)</div>
+                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_tools_lbl">Active Real Tools (14)</div>
                 <div id="harToolsList" class="muted"></div>
               </div>
               <div>
@@ -547,6 +547,7 @@
                 <option value="memory_write">memory_write</option>
                 <option value="session_search">session_search (Hermes)</option>
                 <option value="skill_create">skill_create (Hermes)</option>
+                <option value="wasm_exec">wasm_exec (wasmi 2.0 Sandbox)</option>
               </select>
               <select id="toolExecMode" style="width:185px;">
                 <option value="standard">Mode: Standard</option>
@@ -585,6 +586,8 @@
                   <button onclick="testHookRedact()" data-i18n="btn_test_redact">Secret Redact</button>
                   <button onclick="testHookStop()" data-i18n="btn_test_stop">Stop Gate</button>
                   <button onclick="testHookGhost()" data-i18n="btn_test_ghost">Ghost Block</button>
+                  <button onclick="testWasmClean()">Wasm Add(19,23)</button>
+                  <button class="danger" onclick="testWasmOof()">Kill Wasm Loop</button>
                 </div>
               </div>
               <pre id="hookTestOut" class="code-out muted">Click any deterministic hook test above.</pre>
@@ -761,7 +764,7 @@
         nav_console: 'Console & Chat', nav_vault: 'Private Vault', nav_harness: 'Harness, Tools & /goal',
         nav_obs: 'Observability & Vector', nav_sentinel: 'Sentinel DBA Fleet', nav_gov: 'Governance & Audit',
         rail_status: 'Live Runtime', btn_site: 'Site / Wiki',
-        top_sub: '12-Crate Rust OS · Full PG19 Durability (Mem/Sessions/Goals/Cron) + Valkey 9 + OPA v1 · 13-Tool Hermes × DeepSeek Harness',
+        top_sub: '12-Crate Rust OS · Full PG19 Durability + Valkey 9 + OPA v1 + wasmi 2.0 Sandbox · SSE Stream + 14-Tool Harness',
         btn_refresh: 'Refresh', kpi_speed: 'Last Decode Speed', kpi_gpu: 'RTX 5070 Ti Lease',
         kpi_mem: '10D Memory + Vectors', kpi_audit: 'Audit Chain & Hooks',
         chat_title: 'Standard Chat (Memory Read+Write + Live Tools)', lbl_tools: 'Tools (Web/MCP/Skills)',
@@ -775,7 +778,7 @@
         bb_empty: 'Detached Blackbox ready in volatile RAM only. Zero memory context in, zero memory or traces out.',
         btn_burn: 'Burn RAM', proof_wait: 'Backend proof headers will appear here after your first turn.',
         har_cap_title: 'NERO Native Rust Harness — Live Capabilities (Real Tools, Hooks, MCP, Skills)',
-        har_tools_lbl: 'Active Real Tools (13)', har_skills_lbl: 'Disk-Backed Skills (skills/) & MCP Servers',
+        har_tools_lbl: 'Active Real Tools (14)', har_skills_lbl: 'Disk-Backed Skills (skills/) & MCP Servers',
         sess_title: 'Append-Only Sessions (PG19 Durable · Fork · Compact · ShareGPT)', btn_new_sess: 'New Session',
         ph_sess: 'New session title (e.g. PG19 query plan debug)...',
         sched_title: 'Native Rust Cron Scheduler (PG19 Durable + 30s Worker)',
@@ -804,7 +807,7 @@
         nav_console: 'Console e Chat', nav_vault: 'Vault Privato', nav_harness: 'Harness, Tool e /goal',
         nav_obs: 'Observability e Vettori', nav_sentinel: 'Flotta Sentinel DBA', nav_gov: 'Governance e Audit',
         rail_status: 'Runtime Attivo', btn_site: 'Sito / Wiki',
-        top_sub: 'OS Rust 12 Crate · Durabilità PG19 Completa (Mem/Sessioni/Goal/Cron) + Valkey 9 + OPA v1 · Harness 13 Tool Hermes × DeepSeek',
+        top_sub: 'OS Rust 12 Crate · Durabilità PG19 Completa + Valkey 9 + OPA v1 + Sandbox wasmi 2.0 · Stream SSE + 14 Tool',
         btn_refresh: 'Aggiorna', kpi_speed: 'Ultima Velocità Decode', kpi_gpu: 'Lease RTX 5070 Ti',
         kpi_mem: 'Memoria 10D + Vettori', kpi_audit: 'Audit Chain e Hooks',
         chat_title: 'Chat Standard (Memoria Lettura+Scrittura + Tool Live)', lbl_tools: 'Tool (Web/MCP/Skills)',
@@ -818,7 +821,7 @@
         bb_empty: 'Blackbox staccata pronta solo in RAM volatile. Zero contesto memoria in ingresso, zero salvataggi in uscita.',
         btn_burn: 'Azzera RAM', proof_wait: 'Gli header di prova dal backend Rust compariranno qui dopo il primo turno.',
         har_cap_title: 'NERO Native Rust Harness — Capacità Reali (Tool, Hooks, MCP, Skills)',
-        har_tools_lbl: 'Tool Reali Attivi (13)', har_skills_lbl: 'Skill su Disco (skills/) e Server MCP',
+        har_tools_lbl: 'Tool Reali Attivi (14)', har_skills_lbl: 'Skill su Disco (skills/) e Server MCP',
         sess_title: 'Sessioni Append-Only (PG19 Durevoli · Fork · Compact · ShareGPT)', btn_new_sess: 'Nuova Sessione',
         ph_sess: 'Titolo nuova sessione (es. Debug piani PG19)...',
         sched_title: 'Cron Scheduler Nativo Rust (PG19 Durevole + Worker 30s)',
@@ -1141,12 +1144,20 @@
 
       log.innerHTML += `<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(profile)} · standard${effort ? ' · ' + esc(effort) : ''}</span></div><div class="msg-body">${esc(msg)}</div></div>`;
       inp.value = '';
-      meta.textContent = 'running...';
+      meta.textContent = 'streaming...';
       meta.className = 'pill warn';
+      const msgEl = document.createElement('div');
+      msgEl.className = 'msg assistant';
+      msgEl.innerHTML = `<div class="msg-meta"><span class="m-agent">NERO (${esc(profile)})</span><span class="m-stat">SSE streaming...</span></div><div class="msg-body"></div><div class="m-traces"></div>`;
+      log.appendChild(msgEl);
+      const bodyEl = msgEl.querySelector('.msg-body');
+      const agentEl = msgEl.querySelector('.m-agent');
+      const statEl = msgEl.querySelector('.m-stat');
+      const tracesEl = msgEl.querySelector('.m-traces');
       log.scrollTop = log.scrollHeight;
 
       try {
-        const res = await fetch('/api/v1/chat', {
+        const res = await fetch('/api/v1/chat/stream', {
           method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({
             message: msg,
@@ -1158,20 +1169,57 @@
             session_id: activeSessionId
           })
         });
-        const data = await res.json();
-        if (!res.ok) {
+        if (!res.ok || !res.body) {
           meta.textContent = 'error'; meta.className = 'pill danger';
-          log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>ERROR</span></div><div class="msg-body">${esc(data.error || 'Backend error')}</div></div>`;
+          bodyEl.textContent = 'Backend stream error';
           return;
         }
-        meta.textContent = `${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms`;
-        meta.className = 'pill ok';
-        const cites = (data.memory_citations || []).length ? `\n\n[Memory: ${data.memory_citations.join(', ')}]` : '';
-        const pfx = data.prompt_tiers && data.prompt_tiers.stable_prefix_sha256 ? ` · kv:${data.prompt_tiers.stable_prefix_sha256.slice(0, 8)}` : '';
-        const par = data.parallel_batches ? ` · par:${data.parallel_batches}` : '';
-        log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>${esc(data.routed_agent)} (${esc(data.profile)})</span><span>${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms${esc(pfx)}${esc(par)}</span></div><div class="msg-body">${esc(data.reply + cites)}</div>${renderToolTraces(data.tool_traces)}</div>`;
-        log.scrollTop = log.scrollHeight;
-        await refreshAll();
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        let curEvent = 'message';
+        let finalData = null;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() || '';
+          for (const line of lines) {
+            if (line.startsWith('event:')) { curEvent = line.slice(6).trim(); }
+            else if (line.startsWith('data:')) {
+              const raw = line.slice(5).trim();
+              if (!raw) continue;
+              let payload;
+              try { payload = JSON.parse(raw); } catch { continue; }
+              if (curEvent === 'delta' && payload.text) {
+                bodyEl.textContent += payload.text;
+                log.scrollTop = log.scrollHeight;
+              } else if (curEvent === 'tool_trace') {
+                tracesEl.innerHTML += renderToolTraces([payload]);
+              } else if (curEvent === 'done') {
+                finalData = payload;
+              } else if (curEvent === 'error') {
+                meta.textContent = 'error'; meta.className = 'pill danger';
+                bodyEl.textContent = payload.error || 'Inference error';
+              }
+            }
+          }
+        }
+        if (finalData) {
+          meta.textContent = `${finalData.tokens_per_sec || 0} tok/s · ${finalData.latency_ms} ms`;
+          meta.className = 'pill ok';
+          const cites = (finalData.memory_citations || []).length ? `\n\n[Memory: ${finalData.memory_citations.join(', ')}]` : '';
+          const pfx = finalData.prompt_tiers && finalData.prompt_tiers.stable_prefix_sha256 ? ` · kv:${finalData.prompt_tiers.stable_prefix_sha256.slice(0, 8)}` : '';
+          const par = finalData.parallel_batches ? ` · par:${finalData.parallel_batches}` : '';
+          agentEl.textContent = `${finalData.routed_agent} (${finalData.profile})`;
+          statEl.textContent = `${finalData.tokens_per_sec || 0} tok/s · ${finalData.latency_ms} ms${pfx}${par}`;
+          bodyEl.textContent = (finalData.reply || bodyEl.textContent) + cites;
+          if (!tracesEl.innerHTML && finalData.tool_traces) tracesEl.innerHTML = renderToolTraces(finalData.tool_traces);
+          log.scrollTop = log.scrollHeight;
+          await refreshAll();
+        }
       } catch (e) {
         meta.textContent = 'offline'; meta.className = 'pill danger';
       }
@@ -1256,7 +1304,8 @@
         memory_search: '{"query":"E0382","limit":3}',
         memory_write: '{"subject":"test-note","content":"Should be blocked in Ghost/Blackbox"}',
         session_search: '{"query":"PG19","limit":5}',
-        skill_create: '{"name":"pg19-bloat-audit","description":"Check PG19 dead tuples safely","instructions":"Run read-only pg_stat_user_tables inspection via sql_inspect."}'
+        skill_create: '{"name":"pg19-bloat-audit","description":"Check PG19 dead tuples safely","instructions":"Run read-only pg_stat_user_tables inspection via sql_inspect."}',
+        wasm_exec: '{"wat":"(module (func (export \\"add\\") (param i64 i64) (result i64) local.get 0 local.get 1 i64.add))","function":"add","args":[19,23],"fuel_limit":10000}'
       };
       document.getElementById('toolExecArgs').value = samples[name] || '{}';
     }
@@ -1466,6 +1515,14 @@
     function testHookRedact() { fireHookDemo({ run_id: 'ui', agent: 'nero-engineer', event: 'post_tool_use', tool_name: 'shell.exec', payload: { stdout: 'Leaked ghp_1234567890abcdef1234567890 token' }, unmet_criteria: [] }); }
     function testHookStop() { fireHookDemo({ run_id: 'ui', agent: 'nero-engineer', event: 'stop', tool_name: null, payload: {}, unmet_criteria: ['cargo clippy green', 'all tests pass'] }); }
     function testHookGhost() { fireHookDemo({ run_id: 'ui', agent: 'nero-core', event: 'pre_tool_use', tool_name: 'memory_write', payload: { _memory_mode: 'secret_readonly', subject: 'secret' }, unmet_criteria: [] }); }
+    async function testWasmClean() {
+      const res = await fetch('/api/v1/harness/wasm/run', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wat: '(module (func (export "add") (param i64 i64) (result i64) local.get 0 local.get 1 i64.add))', function: 'add', args: [19, 23], fuel_limit: 10000 }) });
+      document.getElementById('hookTestOut').textContent = JSON.stringify(await res.json(), null, 2);
+    }
+    async function testWasmOof() {
+      const res = await fetch('/api/v1/harness/wasm/run', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ wat: '(module (func (export "spin") (loop br 0)))', function: 'spin', args: [], fuel_limit: 5000 }) });
+      document.getElementById('hookTestOut').textContent = JSON.stringify(await res.json(), null, 2);
+    }
 
     async function syncQdrantVectors() {
       const out = document.getElementById('vectorSyncOut');

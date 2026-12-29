@@ -1,7 +1,7 @@
 # ADR-0002: Executing LangGraph Inside Temporal Without a Separate Checkpointer
 
-- **Status:** Accepted
-- **Date:** 2026-12-25
+- **Status:** Superseded in v0.8.0–v1.0.0 by the 100% pure-Rust `crates/nero-harness` ReAct loop (`ADR-0026`, `ADR-0028`). LangGraph remains optional via `adapters/python-ai-sdk/`.
+- **Date:** 2026-12-25 (Superseded notice added 2026-12-29)
 
 ## Context
 LangGraph provides expressive agentic state graphs (`StateGraph` and Functional API), while Temporal provides durable execution and distributed CPU/GPU task queues. As of October 30, 2026, Temporal's official Python integration (`temporalio-langgraph`) is Generally Available.

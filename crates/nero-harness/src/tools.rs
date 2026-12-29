@@ -11,6 +11,7 @@
 
 use crate::session_log::SessionLogStore;
 use crate::skills_loader::SkillCatalog;
+use crate::wasm_sandbox::{execute_wasm_sandbox, WasmExecRequest};
 use nero_contracts::{MemoryMode, RiskClass};
 use nero_memory::{MemoryItem, MemoryKind, MemoryTrust, PermanentMemoryEngine};
 use nero_sentinel::sql_guard::{inspect_sql, SqlGuardMode};
@@ -273,6 +274,15 @@ impl ToolExecutor {
                 available_in_secret_readonly: true,
                 available_in_detached: true,
             },
+            ToolDescriptor {
+                name: "wasm_exec".to_string(),
+                category: "sandbox".to_string(),
+                risk_class: RiskClass::R2,
+                description: "Execute a zero-capability, fuel-metered, memory-capped WebAssembly (WAT/Wasm) module inside wasmi 2.0 (ADR-0025)."
+                    .to_string(),
+                available_in_secret_readonly: true,
+                available_in_detached: true,
+            },
         ]
     }
 
@@ -354,6 +364,20 @@ impl ToolExecutor {
                     "required": ["sql"]
                 }),
             ),
+            fn_schema(
+                "wasm_exec",
+                "Execute pure deterministic WebAssembly (WAT) inside NERO's fuel-metered, zero-capability wasmi 2.0 sandbox.",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "wat": { "type": "string", "description": "WebAssembly Text Format (WAT) module" },
+                        "function": { "type": "string", "description": "Exported function name", "default": "run" },
+                        "args": { "type": "array", "items": { "type": "integer" }, "description": "Integer arguments" },
+                        "fuel_limit": { "type": "integer", "description": "Max instruction fuel (1..500000)", "default": 50000 }
+                    },
+                    "required": ["wat", "function"]
+                }),
+            ),
         ];
 
         if mode.allows_memory_read() {
@@ -422,7 +446,7 @@ impl ToolExecutor {
             "memory_search" | "session_search" | "skills_list" | "skills_load" | "sql_inspect"
             | "workspace_list" | "workspace_read" => RiskClass::R0,
             "web_search" | "web_fetch" | "mcp_list_tools" => RiskClass::R1,
-            "memory_write" | "skill_create" | "mcp_call" => RiskClass::R2,
+            "memory_write" | "skill_create" | "mcp_call" | "wasm_exec" => RiskClass::R2,
             _ => RiskClass::R2,
         }
     }
@@ -595,6 +619,14 @@ impl ToolExecutor {
             }
             "workspace_list" => self.exec_workspace_list(args),
             "workspace_read" => self.exec_workspace_read(args),
+            "wasm_exec" => match serde_json::from_value::<WasmExecRequest>(args.clone()) {
+                Ok(req) => serde_json::to_value(execute_wasm_sandbox(&req)).unwrap_or_else(
+                    |_| serde_json::json!({ "ok": false, "error": "serialize_failed" }),
+                ),
+                Err(e) => {
+                    serde_json::json!({ "ok": false, "error": format!("invalid_wasm_exec_args: {e}") })
+                }
+            },
             other => serde_json::json!({
                 "ok": false,
                 "error": format!("unknown built-in tool '{other}'"),

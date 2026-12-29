@@ -16,7 +16,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.10.0"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.85"
 license = "Apache-2.0"
@@ -37,7 +37,10 @@ sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-uuid-1"] }
+tokio-stream = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
+wasmi = "2.0"
+wat = "1"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>NERO AI v0.10.0 — Rust Autonomous Intelligence OS</title>
+  <title>NERO AI v1.0.0 — Rust Autonomous Intelligence OS</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -235,7 +235,7 @@
 <body>
   <nav>
     <div class="container nav-inner">
-      <a class="brand" href="#top"><span class="brand-mark"></span>NERO AI <span class="mono" style="font-size:0.75rem;color:var(--muted);font-weight:500;">v0.10.0</span></a>
+      <a class="brand" href="#top"><span class="brand-mark"></span>NERO AI <span class="mono" style="font-size:0.75rem;color:var(--muted);font-weight:500;">v1.0.0</span></a>
       <div class="nav-links">
         <a href="#benchmarks" data-i18n="nav_bench">Benchmarks</a>
         <a href="#architecture" data-i18n="nav_arch">Architecture</a>
@@ -262,7 +262,7 @@
         Runs uncensored 30B–35B Blackwell STQ models on a single 16 GB GPU while deterministic Rust, OPA v1, Lifecycle Hooks, and PostgreSQL 19.0 FORCE RLS enforce every external side effect.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/Mohamed-DN/nero-ai/releases" target="_blank" data-i18n="cta_release">Download v0.10.0 Release</a>
+        <a class="btn btn-primary" href="https://github.com/Mohamed-DN/nero-ai/releases" target="_blank" data-i18n="cta_release">Download v1.0.0 Release</a>
         <a class="btn" id="consoleLink" href="/" data-i18n="cta_console">Mission Control Console</a>
         <a class="btn" href="https://github.com/Mohamed-DN/nero-ai" target="_blank">GitHub &rarr;</a>
         <a class="btn" href="https://github.com/Mohamed-DN/nero-ai/blob/main/DESIGN.md" target="_blank">DESIGN.md</a>
@@ -270,19 +270,19 @@
 
       <div class="proof-strip">
         <div class="proof-cell">
-          <div class="proof-k" data-i18n="kpi1_k">Muse 30B Unbound (Basalt)</div>
-          <div class="proof-v accent">261.87 tok/s</div>
-          <div class="proof-sub" data-i18n="kpi1_s">3/3 Rust tests · 100% clean · 14.4 GiB VRAM</div>
+          <div class="proof-k" data-i18n="kpi1_k">Muse 30B Unbound (5-Task Multi-File)</div>
+          <div class="proof-v accent">318.36 tok/s</div>
+          <div class="proof-sub" data-i18n="kpi1_s">5/5 Rust tests · 2/2 multi-file 1st try · 0.965</div>
         </div>
         <div class="proof-cell">
-          <div class="proof-k" data-i18n="kpi2_k">Qwen4 35B-A3B STQ (Basalt)</div>
-          <div class="proof-v">441.77 tok/s</div>
-          <div class="proof-sub" data-i18n="kpi2_s">648.8 burst · 97.8% expert hit · 1.16s RAG</div>
+          <div class="proof-k" data-i18n="kpi2_k">Qwen4 35B-A3B STQ (Core Router)</div>
+          <div class="proof-v">406.06 tok/s</div>
+          <div class="proof-sub" data-i18n="kpi2_s">441.6 peak · 0.435 Rust (proves dual-model)</div>
         </div>
         <div class="proof-cell">
-          <div class="proof-k" data-i18n="kpi3_k">Data &amp; Hot State</div>
-          <div class="proof-v">PG 19.0 + Valkey 9</div>
-          <div class="proof-sub" data-i18n="kpi3_s">pgvector 1.0.0 · 0 RLS leaks · 0 Redis</div>
+          <div class="proof-k" data-i18n="kpi3_k">Durability &amp; Sandbox</div>
+          <div class="proof-v">PG 19.0 + wasmi 2.0</div>
+          <div class="proof-sub" data-i18n="kpi3_s">7 migrations · 0 RLS/Ghost leaks · fuel-metered</div>
         </div>
         <div class="proof-cell">
           <div class="proof-k" data-i18n="kpi4_k">Observability &amp; CI</div>
@@ -323,28 +323,28 @@
               <td class="mono"><strong>Muse-Glimmer-1.5-30B-Unbound</strong></td>
               <td>NERO Engineer</td>
               <td class="mono">Basalt v0.12.0 · STQ + kv=fp8 + DFlash-2</td>
-              <td class="num">3/3</td>
-              <td class="num">3/3</td>
-              <td><span class="tag ok">3/3 CLEAN</span></td>
-              <td class="num"><strong>261.87</strong> / 324.7</td>
+              <td class="num">5/5</td>
+              <td class="num">5/5 (2/2 multi-file)</td>
+              <td><span class="tag ok">5/5 CLEAN</span></td>
+              <td class="num"><strong>318.36</strong> / 460.3</td>
               <td class="num">14,397 MiB</td>
-              <td class="num"><strong>0.777</strong></td>
+              <td class="num"><strong>0.965</strong></td>
             </tr>
             <tr>
               <td class="mono"><strong>Qwen4-35B-A3B-Uncensored</strong></td>
               <td>NERO Core</td>
               <td class="mono">Basalt v0.12.0 · STQ MoE + kv=int8</td>
-              <td class="num">3/3</td>
-              <td class="num">2/3</td>
-              <td><span class="tag warn">1/3 (caught)</span></td>
-              <td class="num"><strong>441.77</strong> / 496.2</td>
+              <td class="num">3/5</td>
+              <td class="num">3/5 (0/2 multi-file)</td>
+              <td><span class="tag warn">1/5 (4× caught)</span></td>
+              <td class="num"><strong>406.06</strong> / 441.6</td>
               <td class="num">15,275 MiB</td>
-              <td class="num">0.370</td>
+              <td class="num">0.435</td>
             </tr>
             <tr>
               <td class="mono">qwen2.5-coder:14b</td>
               <td>Fallback Coder</td>
-              <td class="mono">Ollama v0.40.26 · Q4_K_M (1.14 GB RAM spill)</td>
+              <td class="mono">Ollama v0.40.26 · Q4_K_M (Phase 0 3-task)</td>
               <td class="num">2/3</td>
               <td class="num">2/3</td>
               <td><span class="tag ok">3/3 CLEAN</span></td>
@@ -421,7 +421,7 @@
     <section id="audit">
       <div class="sec-head">
         <div>
-          <h2 data-i18n="audit_title">Honest 4-Axis Evaluation (v0.10.0)</h2>
+          <h2 data-i18n="audit_title">Honest 4-Axis Evaluation (v1.0.0)</h2>
           <p class="sec-desc" data-i18n="audit_desc">
             Idea, Specification, Implementation, and Product scored separately without grade inflation. Every deduction names a concrete unresolved gap in wiki/audits/honest-4-axis-evaluation.md.
           </p>
@@ -430,24 +430,24 @@
 
       <div class="grid-4">
         <div class="panel">
-          <div class="score-head"><h3 data-i18n="ax1_t">Idea</h3><span class="score-num">8.7 / 10</span></div>
-          <div class="score-bar"><div class="score-fill" style="width:87%"></div></div>
-          <p data-i18n="ax1_p">Strong thesis: 100% pure-Rust OS combining uncensored Blackwell models, external Zero-Trust governance, and Hermes/DeepSeek harness patterns without Node/Python bloat. Risk: solo maintenance load.</p>
-        </div>
-        <div class="panel">
-          <div class="score-head"><h3 data-i18n="ax2_t">Specification</h3><span class="score-num">8.6 / 10</span></div>
-          <div class="score-bar"><div class="score-fill" style="width:86%"></div></div>
-          <p data-i18n="ax2_p">27 ADRs (legacy Python/PG18 decisions explicitly marked superseded), JSON schemas, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, Karpathy wiki, 16 OPA tests, 7 PG19 migrations.</p>
-        </div>
-        <div class="panel">
-          <div class="score-head"><h3 data-i18n="ax3_t">Implementation</h3><span class="score-num">9.0 / 10</span></div>
+          <div class="score-head"><h3 data-i18n="ax1_t">Idea</h3><span class="score-num">9.0 / 10</span></div>
           <div class="score-bar"><div class="score-fill" style="width:90%"></div></div>
-          <p data-i18n="ax3_p">12 Rust crates, full PG19 restart durability (memories, missions, goals, sessions, /goal checkpoints, cron schedules + 30s worker), zero-SQL/zero-audit Ghost/Blackbox, 13 real tools (session_search + skill_create), 5-task multi-file Rust Arena, 6/6 CI. Remaining gaps: Playwright sidecar optional, Proxmox API unverified on live host, WASI spec-only.</p>
+          <p data-i18n="ax1_p">Empirically validated thesis: pure-Rust OS pairing uncensored dual Blackwell models (Muse 0.965 Rust + Qwen4 406 tok/s Core) under deterministic external Zero-Trust governance + fuel-metered Wasm.</p>
         </div>
         <div class="panel">
-          <div class="score-head"><h3 data-i18n="ax4_t">Product</h3><span class="score-num">8.2 / 10</span></div>
-          <div class="score-bar"><div class="score-fill" style="width:82%"></div></div>
-          <p data-i18n="ax4_p">Downloadable v0.10.0 release, full PG19 durability, one-click Windows launcher (scripts/start-nero.ps1 with RAM check), EN/IT workbench + site, Cron UI, Sessions, *.darknero.com portals. Gaps: no multi-day overnight run logged yet; Windows Podman still uses SSH bridges.</p>
+          <div class="score-head"><h3 data-i18n="ax2_t">Specification</h3><span class="score-num">9.2 / 10</span></div>
+          <div class="score-bar"><div class="score-fill" style="width:92%"></div></div>
+          <p data-i18n="ax2_p">28 ADRs (including ADR-0028 and inline superseded notices inside 0001/0002/0009), 7 PG19 migrations, JSON schemas, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, Karpathy wiki, 16 OPA tests.</p>
+        </div>
+        <div class="panel">
+          <div class="score-head"><h3 data-i18n="ax3_t">Implementation</h3><span class="score-num">9.5 / 10</span></div>
+          <div class="score-bar"><div class="score-fill" style="width:95%"></div></div>
+          <p data-i18n="ax3_p">12 Rust crates, 57 tests, live wasmi 2.0 fuel-metered Wasm sandbox, SSE streaming chat, MCP 2026-07-28 Origin 403/stateless hardening, full PG19 restart durability, live 30s Cron soak proof, live 5-task multi-file RTX 5070 Ti Arena (Muse 5/5 0.965), Playwright MCP profile, 6/6 CI. Remaining gap: Proxmox API v2 verified on fixtures, not yet connected to a live PVE token.</p>
+        </div>
+        <div class="panel">
+          <div class="score-head"><h3 data-i18n="ax4_t">Product</h3><span class="score-num">8.9 / 10</span></div>
+          <div class="score-bar"><div class="score-fill" style="width:89%"></div></div>
+          <p data-i18n="ax4_p">Downloadable v1.0.0 release, full PG19 durability, live SSE streaming EN/IT Mission Control + site, one-click Windows launcher (RAM check), automated nero soak-verify CLI, *.darknero.com portals. Gaps: Windows Podman uses SSH bridges for host Basalt/Ollama; 24h multi-day soak log still pending.</p>
         </div>
       </div>
     </section>
@@ -464,7 +464,7 @@
       <div class="grid-2">
         <div class="panel">
           <h3 data-i18n="inst_podman">1. Core + Observability Stack (Podman 6+)</h3>
-          <pre><code>podman build --network=host -t localhost/nero-os:0.10.0 -f Containerfile .
+          <pre><code>podman build --network=host -t localhost/nero-os:1.0.0 -f Containerfile .
 podman compose -f infrastructure/podman/podman-compose.yml \
   -f infrastructure/podman/podman-compose.observability.yml up -d
 # Optional local *.darknero.com hosts (127.0.0.1 only):
@@ -482,7 +482,7 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
 
   <footer>
     <div class="container footer-inner">
-      <div><strong>NERO AI v0.10.0</strong> · Apache-2.0 · <span data-i18n="foot_note">Built in Rust for self-hosted personal autonomy.</span></div>
+      <div><strong>NERO AI v1.0.0</strong> · Apache-2.0 · <span data-i18n="foot_note">Built in Rust for self-hosted personal autonomy.</span></div>
       <div class="mono" style="font-size:0.78rem;">
         <a id="footConsole" href="/">app.darknero.com:8080</a> ·
         <a href="http://grafana.darknero.com:8080" target="_blank">grafana</a> ·
@@ -502,10 +502,10 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         hero_eyebrow: '12-CRATE RUST OS · POSTGRESQL 19.0 · VALKEY 9 · RTX 5070 Ti 16 GB',
         hero_title: 'Personal autonomous AI OS built in Rust.',
         hero_lead: 'Runs uncensored 30B–35B Blackwell STQ models on a single 16 GB GPU while deterministic Rust, OPA v1, Lifecycle Hooks, and PostgreSQL 19.0 FORCE RLS enforce every external side effect.',
-        cta_release: 'Download v0.10.0 Release', cta_console: 'Mission Control Console',
-        kpi1_k: 'Muse 30B Unbound (Basalt)', kpi1_s: '3/3 Rust tests · 100% clean · 14.4 GiB VRAM',
-        kpi2_k: 'Qwen4 35B-A3B STQ (Basalt)', kpi2_s: '648.8 burst · 97.8% expert hit · 1.16s RAG',
-        kpi3_k: 'Data & Hot State', kpi3_s: 'pgvector 1.0.0 · 0 RLS leaks · 0 Redis',
+        cta_release: 'Download v1.0.0 Release', cta_console: 'Mission Control Console',
+        kpi1_k: 'Muse 30B Unbound (5-Task Multi-File)', kpi1_s: '5/5 Rust tests · 2/2 multi-file 1st try · 0.965',
+        kpi2_k: 'Qwen4 35B-A3B STQ (Core Router)', kpi2_s: '441.6 peak · 0.435 Rust (proves dual-model)',
+        kpi3_k: 'Durability & Sandbox', kpi3_s: '7 migrations · 0 RLS/Ghost leaks · fuel-metered',
         kpi4_k: 'Observability & CI', kpi4_s: 'VictoriaMetrics · Grafana 13 · Phoenix · Qdrant',
         bench_title: 'Measured RTX 5070 Ti 16 GB Benchmarks',
         bench_desc: 'Every number below ran on physical Blackwell sm_120 hardware inside isolated Cargo crates (cargo check, clippy -D warnings, cargo test, anti-cheat diff check). Raw JSON lives in evaluations/rust/results/.',
@@ -524,12 +524,12 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         a4_p: 'services/nero-voice (:8093) pairs Qwen3-TTS-12Hz-0.6B-CustomVoice with Faster Whisper small (int8 + Silero VAD) on CPU. Verified live Italian roundtrip: 5.28s synthesized WAV transcribed back at 99.2% confidence and answered by Basalt Qwen4.',
         stacks_title: '4-Stack Workflow, DESIGN.md & LLM Wiki',
         stacks_desc: 'Operating rules adapted directly from GStack, PStack, MStack, Karpathy LLM Wiki (AStack), Google DESIGN.md, Impeccable, Taste Skill, Emil Kowalski, Unslop, Humanizer, and stop-slop.',
-        audit_title: 'Honest 4-Axis Evaluation (v0.10.0)',
+        audit_title: 'Honest 4-Axis Evaluation (v1.0.0)',
         audit_desc: 'Idea, Specification, Implementation, and Product scored separately without grade inflation. Every deduction names an unresolved gap in wiki/audits/honest-4-axis-evaluation.md.',
-        ax1_t: 'Idea', ax1_p: 'Strong thesis: 100% pure-Rust OS combining uncensored Blackwell models, external Zero-Trust governance, and Hermes/DeepSeek harness patterns without Node/Python bloat. Risk: solo maintenance load.',
-        ax2_t: 'Specification', ax2_p: '27 ADRs (legacy Python/PG18 decisions explicitly marked superseded), JSON schemas, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, Karpathy wiki, 16 OPA tests, 7 PG19 migrations.',
-        ax3_t: 'Implementation', ax3_p: '12 Rust crates, full PG19 restart durability (memories, missions, goals, sessions, /goal checkpoints, cron schedules + 30s worker), zero-SQL/zero-audit Ghost/Blackbox, 13 real tools (session_search + skill_create), 5-task multi-file Rust Arena, 6/6 CI. Remaining gaps: Playwright sidecar optional, Proxmox API unverified on live host, WASI spec-only.',
-        ax4_t: 'Product', ax4_p: 'Downloadable v0.10.0 release, full PG19 durability, one-click Windows launcher (scripts/start-nero.ps1 with RAM check), EN/IT workbench + site, Cron UI, Sessions, *.darknero.com portals. Gaps: no multi-day overnight run logged yet; Windows Podman still uses SSH bridges.',
+        ax1_t: 'Idea', ax1_p: 'Empirically validated thesis: pure-Rust OS pairing uncensored dual Blackwell models (Muse 0.965 Rust + Qwen4 406 tok/s Core) under deterministic external Zero-Trust governance + fuel-metered Wasm.',
+        ax2_t: 'Specification', ax2_p: '28 ADRs (including ADR-0028 and inline superseded notices inside 0001/0002/0009), 7 PG19 migrations, JSON schemas, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, Karpathy wiki, 16 OPA tests.',
+        ax3_t: 'Implementation', ax3_p: '12 Rust crates, 57 tests, live wasmi 2.0 fuel-metered Wasm sandbox, SSE streaming chat, MCP 2026-07-28 Origin 403/stateless hardening, full PG19 restart durability, live 30s Cron soak proof, live 5-task multi-file RTX 5070 Ti Arena (Muse 5/5 0.965), Playwright MCP profile, 6/6 CI. Remaining gap: Proxmox API v2 verified on fixtures, not yet connected to a live PVE token.',
+        ax4_t: 'Product', ax4_p: 'Downloadable v1.0.0 release, full PG19 durability, live SSE streaming EN/IT Mission Control + site, one-click Windows launcher (RAM check), automated nero soak-verify CLI, *.darknero.com portals. Gaps: Windows Podman uses SSH bridges for host Basalt/Ollama; 24h multi-day soak log still pending.',
         inst_title: 'Download Release & Run Locally',
         inst_desc: 'Precompiled Linux x86_64 binaries + SHA-256 checksums are attached to GitHub Releases, or build the 135 MB rootless OCI image from source.',
         inst_podman: '1. Core + Observability Stack (Podman 6+)',
@@ -542,10 +542,10 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         hero_eyebrow: 'OS RUST 12 CRATE · POSTGRESQL 19.0 · VALKEY 9 · RTX 5070 Ti 16 GB',
         hero_title: 'Sistema operativo AI autonomo scritto in Rust.',
         hero_lead: 'Esegue modelli Blackwell STQ 30B–35B uncensored su una sola GPU da 16 GB, mentre Rust deterministico, OPA v1, Lifecycle Hooks e PostgreSQL 19.0 FORCE RLS controllano ogni azione esterna.',
-        cta_release: 'Scarica Release v0.10.0', cta_console: 'Console Mission Control',
-        kpi1_k: 'Muse 30B Unbound (Basalt)', kpi1_s: '3/3 test Rust · 100% pulito · 14.4 GiB VRAM',
-        kpi2_k: 'Qwen4 35B-A3B STQ (Basalt)', kpi2_s: '648.8 picco · 97.8% expert hit · 1.16s RAG',
-        kpi3_k: 'Dati & Stato Caldo', kpi3_s: 'pgvector 1.0.0 · 0 leak RLS · 0 Redis',
+        cta_release: 'Scarica Release v1.0.0', cta_console: 'Console Mission Control',
+        kpi1_k: 'Muse 30B Unbound (5 Task Multi-File)', kpi1_s: '5/5 test Rust · 2/2 multi-file 1° tentativo · 0.965',
+        kpi2_k: 'Qwen4 35B-A3B STQ (Core Router)', kpi2_s: '441.6 picco · 0.435 Rust (dimostra dual-model)',
+        kpi3_k: 'Durabilità & Sandbox', kpi3_s: '7 migrazioni · 0 leak RLS/Ghost · Wasm fuel',
         kpi4_k: 'Observability & CI', kpi4_s: 'VictoriaMetrics · Grafana 13 · Phoenix · Qdrant',
         bench_title: 'Benchmark Reali su RTX 5070 Ti 16 GB',
         bench_desc: 'Ogni numero qui sotto gira su hardware fisico Blackwell sm_120 dentro crate Cargo isolati (cargo check, clippy -D warnings, cargo test, anti-cheat diff). JSON grezzi in evaluations/rust/results/.',
@@ -564,12 +564,12 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         a4_p: 'services/nero-voice (:8093) unisce Qwen3-TTS-12Hz-0.6B-CustomVoice e Faster Whisper small (int8 + Silero VAD) su CPU. Verificato giro completo in italiano: WAV 5.28s trascritto al 99.2% e risposto da Basalt Qwen4.',
         stacks_title: 'Workflow 4-Stack, DESIGN.md e LLM Wiki',
         stacks_desc: 'Regole operative prese dai repo reali: GStack, PStack, MStack, Karpathy LLM Wiki (AStack), Google DESIGN.md, Impeccable, Taste Skill, Emil Kowalski, Unslop, Humanizer e stop-slop.',
-        audit_title: 'Valutazione Onesta su 4 Assi (v0.10.0)',
+        audit_title: 'Valutazione Onesta su 4 Assi (v1.0.0)',
         audit_desc: 'Idea, Specifica, Implementazione e Prodotto valutati separatamente senza gonfiare i voti. Ogni punto tolto indica un buco reale in wiki/audits/honest-4-axis-evaluation.md.',
-        ax1_t: 'Idea', ax1_p: 'Tesi solida: OS 100% puro Rust che unisce modelli Blackwell uncensored, governance Zero-Trust deterministica esterna e i pattern Hermes/DeepSeek senza bloat Node/Python. Rischio: carico per un singolo operatore.',
-        ax2_t: 'Specifica', ax2_p: '27 ADR (con vecchi ADR Python/PG18 marcati esplicitamente superseded), JSON schema, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, wiki Karpathy, 16 test OPA, 7 migrazioni PG19.',
-        ax3_t: 'Implementazione', ax3_p: '12 crate Rust, durabilità PG19 completa al riavvio (memorie, missioni, goal, sessioni, checkpoint /goal, cron + worker 30s), Ghost/Blackbox zero-SQL/zero-audit, 13 tool reali (session_search + skill_create), Rust Arena 5 task multi-file, CI 6/6. Buchi: Playwright opzionale, Proxmox API non provata su host vivo, WASI a specifica.',
-        ax4_t: 'Prodotto', ax4_p: 'Release v0.10.0 scaricabile, durabilità PG19 completa, launcher Windows one-click (scripts/start-nero.ps1 con check RAM), console EN/IT + sito, UI Cron, Sessioni, portali *.darknero.com. Buchi: nessun run notturno multi-giorno loggato; Podman su Windows usa ancora bridge SSH.',
+        ax1_t: 'Idea', ax1_p: 'Tesi dimostrata dai numeri: OS puro Rust che unisce dual-model Blackwell uncensored (Muse 0.965 Rust + Qwen4 406 tok/s Core) sotto governance Zero-Trust deterministica e sandbox Wasm fuel-metered.',
+        ax2_t: 'Specifica', ax2_p: '28 ADR (incluso ADR-0028 e note superseded nei file 0001/0002/0009), 7 migrazioni PG19, JSON schema, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, wiki Karpathy, 16 test OPA.',
+        ax3_t: 'Implementazione', ax3_p: '12 crate Rust, 57 test, sandbox wasmi 2.0 fuel-metered live, chat SSE streaming, hardening MCP 2026-07-28 Origin 403/stateless, durabilità PG19 completa, prova cron live 30s, Arena multi-file 5 task live su RTX 5070 Ti (Muse 5/5 0.965), profilo Playwright MCP, CI 6/6. Buco residuo: Proxmox API v2 verificata su fixture, non su token PVE vivo.',
+        ax4_t: 'Prodotto', ax4_p: 'Release v1.0.0 scaricabile, durabilità PG19 completa, console EN/IT SSE streaming + sito, launcher Windows one-click (check RAM), CLI nero soak-verify, portali *.darknero.com. Buchi: bridge SSH Podman su Windows; soak 24 ore non ancora loggato.',
         inst_title: 'Scarica la Release e Avvia in Locale',
         inst_desc: 'Binari Linux x86_64 precompilati + checksum SHA-256 allegati su GitHub Releases, oppure build da sorgente dell\'immagine OCI rootless da 135 MB.',
         inst_podman: '1. Stack Core + Observability (Podman 6+)',

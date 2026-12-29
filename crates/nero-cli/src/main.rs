@@ -38,6 +38,13 @@ enum Commands {
     RustArenaSummary,
     /// Demonstrate MCP Tool Poisoning / Rug-Pull SHA-256 pinning detection.
     McpPinDemo,
+    /// Run live end-to-end soak verification against a running NERO Control Plane (PG19, Wasm, MCP 2026, Ghost/Blackbox, optional live background Cron tick).
+    SoakVerify {
+        #[arg(long, default_value = "http://127.0.0.1:8000")]
+        endpoint: String,
+        #[arg(long, default_value_t = false)]
+        live_cron_tick: bool,
+    },
 }
 
 #[tokio::main]
@@ -49,6 +56,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Commands::VerifyManifests { root } => run_verify_manifests(&root)?,
         Commands::RustArenaSummary => run_rust_arena_summary()?,
         Commands::McpPinDemo => run_mcp_pin_demo().await?,
+        Commands::SoakVerify {
+            endpoint,
+            live_cron_tick,
+        } => run_soak_verify(&endpoint, live_cron_tick).await?,
     }
     Ok(())
 }
@@ -281,5 +292,178 @@ async fn run_mcp_pin_demo() -> Result<(), Box<dyn std::error::Error>> {
 
     let verdict = gw.evaluate(&req).await;
     println!("{}", serde_json::to_string_pretty(&verdict)?);
+    Ok(())
+}
+
+async fn run_soak_verify(
+    endpoint: &str,
+    live_cron_tick: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let base = endpoint.trim_end_matches('/');
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?;
+
+    let health: serde_json::Value = http
+        .get(format!("{base}/api/v1/health"))
+        .send()
+        .await?
+        .json()
+        .await?;
+    let pg0: serde_json::Value = http
+        .get(format!("{base}/api/v1/persistence/status"))
+        .send()
+        .await?
+        .json()
+        .await?;
+
+    // 1. Wasm fuel-metered clean + infinite-loop OutOfFuel kill
+    let wasm_ok: serde_json::Value = http
+        .post(format!("{base}/api/v1/harness/wasm/run"))
+        .json(&serde_json::json!({
+            "wat": "(module (func (export \"add\") (param i64 i64) (result i64) local.get 0 local.get 1 i64.add))",
+            "function": "add",
+            "args": [19, 23],
+            "fuel_limit": 10000
+        }))
+        .send()
+        .await?
+        .json()
+        .await?;
+    let wasm_oof: serde_json::Value = http
+        .post(format!("{base}/api/v1/harness/wasm/run"))
+        .json(&serde_json::json!({
+            "wat": "(module (func (export \"spin\") (loop br 0)))",
+            "function": "spin",
+            "args": [],
+            "fuel_limit": 5000
+        }))
+        .send()
+        .await?
+        .json()
+        .await?;
+
+    // 2. MCP 2026-07-28 Origin DNS-rebinding 403 + legacy Mcp-Session-Id 400
+    let mcp_evil_status = http
+        .post(format!("{base}/mcp"))
+        .header("Origin", "https://evil.example")
+        .json(&serde_json::json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}))
+        .send()
+        .await?
+        .status()
+        .as_u16();
+    let mcp_legacy_status = http
+        .post(format!("{base}/mcp"))
+        .header("Mcp-Session-Id", "legacy-123")
+        .json(&serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}))
+        .send()
+        .await?
+        .status()
+        .as_u16();
+
+    // 3. Ghost & Blackbox 0-SQL / 0-Audit verification
+    let ghost_write: serde_json::Value = http
+        .post(format!("{base}/api/v1/harness/tools/execute"))
+        .json(&serde_json::json!({
+            "tool_name": "memory_write",
+            "arguments": { "subject": "soak-ghost", "content": "must not persist" },
+            "memory_mode": "secret_readonly"
+        }))
+        .send()
+        .await?
+        .json()
+        .await?;
+    let bb_search: serde_json::Value = http
+        .post(format!("{base}/api/v1/harness/tools/execute"))
+        .json(&serde_json::json!({
+            "tool_name": "session_search",
+            "arguments": { "query": "PG19" },
+            "memory_mode": "detached"
+        }))
+        .send()
+        .await?
+        .json()
+        .await?;
+    let pg1: serde_json::Value = http
+        .get(format!("{base}/api/v1/persistence/status"))
+        .send()
+        .await?
+        .json()
+        .await?;
+
+    // 4. Optional live background 30s Tokio Cron Worker soak test
+    let mut cron_worker_fired = serde_json::Value::Null;
+    if live_cron_tick {
+        let created: serde_json::Value = http
+            .post(format!("{base}/api/v1/harness/schedules"))
+            .json(&serde_json::json!({
+                "name": "Soak Auto-Tick Verification",
+                "cron_expr": "* * * * *",
+                "profile": "general",
+                "prompt": "Verify autonomous background 30s Tokio cron worker firing",
+                "enabled": true
+            }))
+            .send()
+            .await?
+            .json()
+            .await?;
+        let job_id = created["id"].as_str().unwrap_or_default().to_string();
+        let mut fired_count = 0u64;
+        for _ in 0..24 {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            let list: Vec<serde_json::Value> = http
+                .get(format!("{base}/api/v1/harness/schedules"))
+                .send()
+                .await?
+                .json()
+                .await?;
+            if let Some(j) = list.iter().find(|x| x["id"].as_str() == Some(&job_id)) {
+                fired_count = j["run_count"].as_u64().unwrap_or(0);
+                if fired_count >= 1 {
+                    break;
+                }
+            }
+        }
+        let _ = http
+            .delete(format!("{base}/api/v1/harness/schedules/{job_id}"))
+            .send()
+            .await;
+        cron_worker_fired = serde_json::json!({
+            "job_id": job_id,
+            "autonomous_run_count": fired_count,
+            "passed": fired_count >= 1
+        });
+    }
+
+    let wasm_pass = wasm_ok["ok"] == true
+        && wasm_ok["results"][0] == 42
+        && wasm_oof["ok"] == false
+        && wasm_oof["trapped_out_of_fuel"] == true;
+    let mcp_pass = mcp_evil_status == 403 && mcp_legacy_status == 400;
+    let priv_pass = ghost_write["allowed"] == false
+        && bb_search["allowed"] == false
+        && pg1["memory_items_pg"] == pg0["memory_items_pg"]
+        && pg1["audit_events_pg"] == pg0["audit_events_pg"];
+    let cron_pass = !live_cron_tick || cron_worker_fired["passed"] == true;
+    let all_passed = health["status"] == "ok" && wasm_pass && mcp_pass && priv_pass && cron_pass;
+
+    let report = serde_json::json!({
+        "verified_at": Timestamp::now().to_string(),
+        "endpoint": base,
+        "version": health["version"],
+        "postgres_connected": pg1["connected"],
+        "audit_chain_valid_pg": pg1["audit_chain_valid_pg"],
+        "checks": {
+            "wasm_sandbox_clean_and_oof": wasm_pass,
+            "mcp_2026_origin_403_and_legacy_400": mcp_pass,
+            "ghost_blackbox_zero_sql_zero_audit": priv_pass,
+            "autonomous_cron_worker": cron_worker_fired,
+        },
+        "all_passed": all_passed,
+    });
+    println!("{}", serde_json::to_string_pretty(&report)?);
+    if !all_passed {
+        return Err("NERO live soak verification failed".into());
+    }
     Ok(())
 }

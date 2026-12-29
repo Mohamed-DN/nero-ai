@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  One-click Windows workstation launcher for NERO AI v0.10.0.
+  One-click Windows workstation launcher for NERO AI v1.0.0.
 .DESCRIPTION
   Checks free system RAM (warns before Basalt OOM/RAM-floor risk), verifies Podman machine,
   brings up core + observability containers (PG 19.0, Valkey 9, OPA v1, SearXNG, Caddy *.darknero.com,
@@ -16,14 +16,14 @@ param(
     [switch]$WithVoice,
     [string]$BasaltExe = "$env:USERPROFILE\.local\bin\basalt\basalt-v0.12.0-windows-x64\bin\basalt.exe",
     [string]$BasaltConfig = "$env:USERPROFILE\.nero\models\basalt.nero.json",
-    [string]$ImageTag = "localhost/nero-os:0.10.0"
+    [string]$ImageTag = "localhost/nero-os:1.0.0"
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $PidFile = Join-Path $env:TEMP "nero-ai-launcher-pids.json"
 
-Write-Host "`n=== NERO AI v0.10.0 — Workstation Launcher ===" -ForegroundColor Cyan
+Write-Host "`n=== NERO AI v1.0.0 — Workstation Launcher ===" -ForegroundColor Cyan
 
 # 1. Host RAM health check (prevents Basalt 1024 MiB RAM-critical aborts)
 $os = Get-CimInstance Win32_OperatingSystem

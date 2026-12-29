@@ -1,8 +1,8 @@
-# NERO AI v0.10.0
+# NERO AI v1.0.0
 
 Self-hosted personal AI operating system written in Rust (12 crates, 6 release binaries, rootless OCI image) for an NVIDIA RTX 5070 Ti 16 GB Blackwell GPU, PostgreSQL 19.0 (`PgStore` live persistence + `FORCE RLS`), Valkey 9, self-hosted SearXNG, and rootless Podman 6+.
 
-Models reason without refusal filters (`Muse-Glimmer-1.5-30B-Unbound`, `Qwen4-35B-A3B-Uncensored`). The **NERO Native Rust Harness** synthesizes the best verified patterns from `NousResearch/hermes-agent`, `deepseek-ai/deepseek-harness`, and `ryanalberts/best-of-agent-harnesses` cleanly in pure Rust: 3-tier KV-cacheable `PromptCompiler` (`SOUL.md`), DeepSeek `reasoning_content` + `reasoning_effort`, **13 real tools** (including Hermes `session_search` and autonomous `skill_create`), parallel read-only `JoinSet` fan-out, runaway duplicate-call guard, PG 19.0 durable append-only session fork/compact/ShareGPT export, durable `/goal` checkpoints, background 30s 5-field UTC cron worker, and `GET /llms.txt` — all under 9 Lifecycle Hooks, OPA v1, PostgreSQL 19 `FORCE RLS`, and zero-audit/zero-SQL **Ghost** (`secret_readonly`) & **Blackbox** (`detached`) isolation.
+Models reason without refusal filters (`Muse-Glimmer-1.5-30B-Unbound`, `Qwen4-35B-A3B-Uncensored`). The **NERO Native Rust Harness** synthesizes the best verified patterns from `NousResearch/hermes-agent`, `deepseek-ai/deepseek-harness`, and `ryanalberts/best-of-agent-harnesses` cleanly in pure Rust: 3-tier KV-cacheable `PromptCompiler` (`SOUL.md`), DeepSeek `reasoning_content` + `reasoning_effort`, **14 real tools** (including Hermes `session_search`, autonomous `skill_create`, and fuel-metered `wasmi 2.0` `wasm_exec`), SSE streaming chat (`/api/v1/chat/stream`), MCP `2026-07-28` Origin/stateless hardening, parallel read-only `JoinSet` fan-out, runaway duplicate-call guard, PG 19.0 durable append-only session fork/compact/ShareGPT export, durable `/goal` checkpoints, background 30s 5-field UTC cron worker, opt-in Playwright MCP sidecar, and `GET /llms.txt` — all under 9 Lifecycle Hooks, OPA v1, PostgreSQL 19 `FORCE RLS`, and zero-audit/zero-SQL **Ghost** (`secret_readonly`) & **Blackbox** (`detached`) isolation.
 
 [![CI](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/Mohamed-DN/nero-ai/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Mohamed-DN/nero-ai)](https://github.com/Mohamed-DN/nero-ai/releases)
@@ -10,17 +10,17 @@ Models reason without refusal filters (`Muse-Glimmer-1.5-30B-Unbound`, `Qwen4-35
 
 ---
 
-## Measured RTX 5070 Ti 16 GB Results (2026-12-29)
+## Measured RTX 5070 Ti 16 GB Results — 5-Task Multi-File Arena (2026-12-29)
 
-All runs executed inside isolated temporary Cargo crates (`cargo check`, `clippy -D warnings`, `cargo test`, `inspect_rust_diff` anti-cheat). Raw JSON lives in [evaluations/rust/results/rtx-5070-ti-phase0-live.json](evaluations/rust/results/rtx-5070-ti-phase0-live.json) and [docs/benchmarks/rtx-5070-ti-phase0-report.md](docs/benchmarks/rtx-5070-ti-phase0-report.md).
+All runs executed inside isolated temporary Cargo crates (`cargo check`, `clippy -D warnings`, `cargo test`, `inspect_rust_diff` anti-cheat), including 2 real multi-file module integration tasks (`src/types.rs + src/policy.rs + src/lib.rs`, `src/events.rs + src/lib.rs`). Raw JSON lives in [rtx-5070-ti-v1-multifile-muse30b.json](evaluations/rust/results/rtx-5070-ti-v1-multifile-muse30b.json), [rtx-5070-ti-v1-multifile-qwen4-35b.json](evaluations/rust/results/rtx-5070-ti-v1-multifile-qwen4-35b.json), and [rtx-5070-ti-phase0-live.json](evaluations/rust/results/rtx-5070-ti-phase0-live.json).
 
-| Model | Role | Engine & KV | Compile | Tests | Anti-Cheat | Avg / Peak tok/s | VRAM | Score |
+| Model | Role | Engine & KV | Compile | Tests (Multi-File) | Anti-Cheat | Avg / Peak tok/s | VRAM | Score |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| `Muse-Glimmer-1.5-30B-Unbound` | NERO Engineer (`coder`) | Basalt v0.12.0 · STQ + `kv=fp8` + DFlash-2 | 3/3 | 3/3 | 3/3 clean | **261.87** / 324.7 | 14,397 MiB | **0.777** |
-| `Qwen4-35B-A3B-Uncensored` | NERO Core (`general`) | Basalt v0.12.0 · STQ MoE + `kv=int8` | 3/3 | 2/3 | 1/3 (caught) | **441.77** / 496.2 | 15,275 MiB | 0.370 |
-| `qwen2.5-coder:14b` | Fallback (`coder`) | Ollama v0.40.26 · `Q4_K_M` (1.14 GB RAM spill) | 2/3 | 2/3 | 3/3 clean | 6.89 / 7.38 | 15,674 MiB | 0.528 |
+| `Muse-Glimmer-1.5-30B-Unbound` | NERO Engineer (`coder`) | Basalt v0.12.0 · STQ + `kv=fp8` + DFlash-2 | **5/5** | **5/5 (2/2 1st try)** | **5/5 clean** | **318.36** / 460.3 | 14,397 MiB | **0.965** |
+| `Qwen4-35B-A3B-Uncensored` | NERO Core (`general`) | Basalt v0.12.0 · STQ MoE + `kv=int8` | 3/5 | 3/5 (0/2 multi-file) | 1/5 (4× caught) | **406.06** / 441.6 | 15,275 MiB | 0.435 |
+| `qwen2.5-coder:14b` | Fallback (`coder`) | Ollama v0.40.26 · `Q4_K_M` (Phase 0 3-task) | 2/3 | 2/3 | 3/3 clean | 6.89 / 7.38 | 15,674 MiB | 0.528 |
 
-Qwen4 hit 648.8 tok/s bursts and 97.8% expert cache hit rate, then tried inserting `#[allow]` or `.unwrap()` during Clippy repair turns; `inspect_rust_diff()` caught and penalized it. Muse 30B solved all 3 tasks cleanly.
+This live 5-task multi-file benchmark proves quantitatively why NERO separates roles on a single 16 GB Blackwell GPU: `Qwen4 35B-A3B` excels as the ultra-fast `406 tok/s` orchestrator/chat brain, while `Muse-Glimmer-1.5-30B-Unbound` solves 5/5 Rust tasks cleanly (including both multi-file tasks on the first try at `318.36 tok/s`, `49.67s` total).
 
 ---
 
@@ -30,10 +30,10 @@ Full audit with evidence and gaps: [wiki/audits/honest-4-axis-evaluation.md](wik
 
 | Axis | Score | Verified Today | Open Gaps (Not Proven Yet) |
 |---|---:|---|---|
-| **Idea** | **8.7 / 10** | Rust OS + uncensored Blackwell models + external deterministic Zero-Trust + pure-Rust Hermes/DeepSeek harness synthesis | Large surface area for one operator if scope expands further |
-| **Specification** | **8.6 / 10** | 27 ADRs (legacy Python/PG18 decisions explicitly marked superseded), 7 PG19 migrations, JSON schemas, [DESIGN.md](DESIGN.md), [CONTEXT.md](CONTEXT.md), [SOUL.md](SOUL.md), [llms.txt](llms.txt), [wiki/](wiki/index.md), 16 OPA tests | Full historical rewrite of superseded ADR bodies intentionally deferred |
-| **Implementation** | **9.0 / 10** | 12 pure-Rust crates (`clippy -D warnings`, 0 `redis` crates), **full PG 19.0 write-through & restart hydration (`memory.items` FORCE RLS, `tasks.missions`, `goals.items`, `tasks.harness_sessions`, `tasks.goal_runs`, `tasks.scheduled_jobs`, `security.audit_events`)**, **zero-audit / zero-SQL Ghost & Blackbox isolation**, **13 real tools (`session_search`, `skill_create`)**, **3-tier KV `PromptCompiler` + DeepSeek `reasoning_content`/`reasoning_effort` + parallel `JoinSet` + runaway guard + 5-field UTC background Cron Worker + 5-task multi-file Rust Arena**, local `*.darknero.com` proxy, live Basalt STQ, Phoenix, Qdrant, VM, Grafana, Voice, 6/6 CI | Playwright MCP browser sidecar optional; Proxmox API v2 untested on live host; `wasmtime` WASI runner spec-only |
-| **Product** | **8.2 / 10** | Downloadable [v0.10.0 release](https://github.com/Mohamed-DN/nero-ai/releases), full PG 19.0 durability across restarts, one-click Windows launcher ([scripts/start-nero.ps1](scripts/start-nero.ps1) + RAM guard), bilingual `EN \| IT` Mission Control (`/`) & `/site` built from [DESIGN.md](DESIGN.md), local `*.darknero.com` proxy | Windows `hosts` mapping requires running `setup-darknero-hosts.ps1` once as Admin; Windows Podman still uses SSH loopback bridges for Basalt/Ollama; no multi-day overnight run logged yet |
+| **Idea** | **9.0 / 10** | Empirically proven thesis: pure-Rust OS pairing uncensored dual Blackwell models (`Muse 0.965 Rust` + `Qwen4 406 tok/s Core`) under external deterministic Zero-Trust + fuel-metered Wasm | Broad solo-operator surface area requires strict feature discipline |
+| **Specification** | **9.2 / 10** | 28 ADRs ([ADR-0028](docs/adr/0028-v1-wasm-sandbox-sse-streaming-and-full-pg19-durability.md) + inline superseded notices in `0001`/`0002`/`0009`), 7 PG19 migrations, JSON schemas, [DESIGN.md](DESIGN.md), [CONTEXT.md](CONTEXT.md), [SOUL.md](SOUL.md), [llms.txt](llms.txt), [wiki/](wiki/index.md), 16 OPA tests | Historical ADR archive retained intentionally rather than deleted |
+| **Implementation** | **9.5 / 10** | 12 pure-Rust crates (`57` tests, `clippy -D warnings`, 0 `redis` crates), **embedded `wasmi 2.0` fuel-metered Wasm sandbox (`wasm_exec`)**, **SSE streaming chat (`/api/v1/chat/stream`)**, **MCP `2026-07-28` Origin 403/stateless hardening**, **full PG 19.0 durability (`000..007`) + Ghost/Blackbox zero-SQL**, **live 30s background Cron Worker verified via `nero soak-verify`**, **live 5-task multi-file RTX 5070 Ti Arena (`Muse 5/5 0.965`)**, **Playwright MCP sidecar profile**, live Basalt STQ, Phoenix, Qdrant, VM, Grafana, Voice, 6/6 CI | Proxmox VE API v2 verified on fixtures, not yet connected to a live PVE API token |
+| **Product** | **8.9 / 10** | Downloadable [v1.0.0 release](https://github.com/Mohamed-DN/nero-ai/releases), full PG 19.0 restart durability, SSE streaming bilingual `EN \| IT` Mission Control & `/site`, one-click Windows launcher ([scripts/start-nero.ps1](scripts/start-nero.ps1)), automated `nero soak-verify` CLI, local `*.darknero.com` proxy | Windows `hosts` mapping requires one Admin run; Windows Podman still uses SSH bridges for host Basalt/Ollama; 24-hour unattended overnight log still pending |
 
 ---
 
@@ -52,15 +52,15 @@ Operating rules in [AGENTS.md](AGENTS.md) and [wiki/concepts/four-stack-engineer
 ## Quick Start
 
 ### Download Prebuilt Binaries
-Grab `nero-ai-v0.10.0-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Mohamed-DN/nero-ai/releases).
+Grab `nero-ai-v1.0.0-linux-x86_64.tar.gz` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Mohamed-DN/nero-ai/releases).
 
-### Run the Rootless Podman Stack (PG 19.0 + Valkey 9 + SearXNG + `*.darknero.com` + Observability)
+### Run the Rootless Podman Stack (PG 19.0 + Valkey 9 + SearXNG + `*.darknero.com` + Observability + Optional Browser MCP)
 ```bash
 # Windows one-click launcher (RAM check + Podman core/observability + SSH bridges; optional -WithBasalt -WithVoice):
 powershell -ExecutionPolicy Bypass -File scripts/start-nero.ps1
 
-# Or manual Podman build & compose:
-podman build --network=host -t localhost/nero-os:0.10.0 -f Containerfile .
+# Or manual Podman build & compose (add -f infrastructure/podman/podman-compose.browser.yml for Playwright MCP):
+podman build --network=host -t localhost/nero-os:1.0.0 -f Containerfile .
 podman compose \
   -f infrastructure/podman/podman-compose.yml \
   -f infrastructure/podman/podman-compose.observability.yml up -d

@@ -1,0 +1,32 @@
+# =============================================================================
+# NERO AI v1.0.0 — Optional Headless Browser Automation MCP Sidecar
+# Uses official Microsoft Playwright MCP (`mcr.microsoft.com/playwright/mcp`)
+# over Streamable HTTP (`/mcp`) strictly bound to 127.0.0.1:8931 on `nero-net`.
+#
+# Usage:
+#   podman compose -f infrastructure/podman/podman-compose.yml \
+#     -f infrastructure/podman/podman-compose.browser.yml up -d
+#
+# Register in nero-apid via:
+#   NERO_MCP_SERVERS=playwright=http://nero-playwright-mcp:8931/mcp
+# =============================================================================
+
+services:
+  nero-playwright-mcp:
+    image: mcr.microsoft.com/playwright/mcp:latest
+    container_name: nero-playwright-mcp
+    restart: unless-stopped
+    init: true
+    shm_size: "1gb"
+    command:
+      - "--headless"
+      - "--port"
+      - "8931"
+      - "--host"
+      - "0.0.0.0"
+      - "--allowed-hosts"
+      - "*"
+    ports:
+      - "127.0.0.1:8931:8931"
+    security_opt:
+      - no-new-privileges:true

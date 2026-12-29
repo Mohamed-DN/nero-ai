@@ -1,7 +1,7 @@
 # ADR-0009: Three-Tier Progressive Stack with Quantitative Promotion Triggers
 
-- **Status:** Accepted
-- **Date:** 2026-12-25
+- **Status:** Superseded in v0.7.0–v1.0.0 by the live Rootless Podman 6+ Pure-Rust + PG 19.0 + Valkey 9 + VictoriaMetrics/Grafana 13/Phoenix/Qdrant stack (`ADR-0026`, `ADR-0027`, `ADR-0028`).
+- **Date:** 2026-12-25 (Superseded notice added 2026-12-29)
 
 ## Context
 Running ~35 distributed services from day one — including Langfuse v3/v4 (which introduces ClickHouse +8 GB RAM + TTL ops, Valkey, S3, and PostgreSQL), Apache AGE, NATS JetStream, SeaweedFS, and n8n — causes solo-operator burnout before the core OS delivers value.

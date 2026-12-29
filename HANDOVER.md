@@ -1,9 +1,9 @@
-# NERO AI — Universal AI & Operator Handover (`v0.10.0`)
+# NERO AI — Universal AI & Operator Handover (`v1.0.0`)
 
 **Last Updated:** 2026-12-29  
-**Repository:** `https://github.com/Mohamed-DN/nero-ai` (`main`, tag `v0.10.0`)  
-**Release Bundle:** `https://github.com/Mohamed-DN/nero-ai/releases/tag/v0.10.0`  
-**CI Status:** 6/6 GREEN (Full Rust + Full PG 19.0 Durability + 5-Task Multi-File Arena + Cron Worker + Valkey 9 + OPA v1 + Release)
+**Repository:** `https://github.com/Mohamed-DN/nero-ai` (`main`, tag `v1.0.0`)  
+**Release Bundle:** `https://github.com/Mohamed-DN/nero-ai/releases/tag/v1.0.0`  
+**CI Status:** 6/6 GREEN (Full Rust + PG 19.0 Durability + `wasmi 2.0` Sandbox + MCP 2026 + 5-Task Multi-File Arena + Release)
 
 This document is the single entry point for **any AI agent** (Claude Code, Codex, Gemini, Cursor, OpenHands, Antigravity) or human engineer picking up NERO AI. Read this file first, then inspect [AGENTS.md](AGENTS.md), [CONTEXT.md](CONTEXT.md), [DESIGN.md](DESIGN.md), and [wiki/index.md](wiki/index.md).
 
@@ -14,7 +14,7 @@ This document is the single entry point for **any AI agent** (Claude Code, Codex
 Share this block verbatim when starting a new session on any AI platform:
 
 ```text
-You are working on NERO AI (https://github.com/Mohamed-DN/nero-ai), currently at v0.10.0.
+You are working on NERO AI (https://github.com/Mohamed-DN/nero-ai), currently at v1.0.0.
 Read these 6 files before making any plan or edit:
 1. HANDOVER.md (live topology, verified state, solved pitfalls, P0-P3 backlog)
 2. AGENTS.md (4-Stack operating rules: GStack + PStack + MStack + AStack + anti-slop)
@@ -36,10 +36,14 @@ Hard non-negotiable rules:
 
 ---
 
-## 2. What NERO AI v0.10.0 Actually Is Today (Verified vs Unproven)
+## 2. What NERO AI v1.0.0 Actually Is Today (Verified vs Unproven)
 
 ### Proven & Verified Live (2026-12-29)
-- **Workspace:** 12 Rust crates, 6 release binaries (`nero-apid`, `nero-tool-gatewayd`, `nero-gpu-managerd`, `nero-model-routerd`, `nero`, `nero-rust-arena`), **55 Rust tests**, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo-deny` (0 advisories, 0 `redis` crates), **4 Python/schema/OPSEC tests**, **16 OPA v1.23.3 tests**.
+- **Workspace:** 12 Rust crates, 6 release binaries (`nero-apid`, `nero-tool-gatewayd`, `nero-gpu-managerd`, `nero-model-routerd`, `nero`, `nero-rust-arena`), **57 Rust tests**, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo-deny` (0 advisories, 0 `redis` crates), **4 Python/schema/OPSEC tests**, **16 OPA v1.23.3 tests**.
+- **Embedded `wasmi 2.0.6` Fuel-Metered WebAssembly Sandbox (`crates/nero-harness/src/wasm_sandbox.rs`, ADR-0028):** 14th real tool `wasm_exec` + `POST /api/v1/harness/wasm/run`; zero host capabilities, `<= 1 MiB` linear memory cap, `OutOfFuel` kills infinite loops in `< 1 ms`, pre-instantiation SHA-256 digest pinning.
+- **Real SSE Streaming Chat (`POST /api/v1/chat/stream`) & MCP `2026-07-28` Hardening (`POST /mcp`):** streams `meta`, `tool_trace`, `delta`, `done` with Ghost/Blackbox `Cache-Control: no-store`; `/mcp` enforces DNS-rebinding `Origin` HTTP 403 and rejects legacy `Mcp-Session-Id` with HTTP 400.
+- **Live 5-Task Multi-File RTX 5070 Ti Arena (`evaluations/rust/results/rtx-5070-ti-v1-multifile-*.json`):** `Muse-Glimmer-1.5-30B-Unbound` scored **5/5 (`100%`, 2/2 multi-file 1st try, `318.36 avg / 460.3 peak tok/s`, `0.965`)** vs `Qwen4-35B-A3B-Uncensored` (`406.06 tok/s`, `0/2` multi-file, `0.435`).
+- **Playwright MCP Profile & Automated Live Soak Verifier:** `infrastructure/podman/podman-compose.browser.yml` (`mcr.microsoft.com/playwright/mcp:latest` on `127.0.0.1:8931`) + `nero soak-verify --live-cron-tick`.
 - **Full PostgreSQL 19.0 Durability (`crates/nero-control-plane/src/pg_store.rs`, migrations `000..007`):**
   - `nero-apid` hydrates and writes through `memory.items` (`FORCE RLS`), `tasks.missions`, `goals.items`, `tasks.harness_sessions`, `tasks.goal_runs` (with DB-level `CHECK (memory_mode = 'standard')`), `tasks.scheduled_jobs`, and `security.audit_events` (`GET /api/v1/persistence/status`).
   - **Ghost (`secret_readonly`) & Blackbox (`detached`) zero-SQL & zero-audit proof:** `ToolGateway::evaluate_with_audit(..., persist_audit)` suppresses both in-memory audit-chain append / Valkey `XADD` AND PG 19.0 `INSERT` (`+0` rows across `memory.items`, `tasks.harness_sessions`, `tasks.goal_runs`, `security.audit_events`).
@@ -95,7 +99,7 @@ All containers run on Podman network `nero-net` bound exclusively to `127.0.0.1`
 |---|---|---|---|
 | Public Site & Wiki (`EN \| IT`) | `http://darknero.com:8080/` | `http://127.0.0.1:8000/site` | Warm Mineral Paper default (`DESIGN.md`) |
 | Mission Control (`EN \| IT`) | `http://app.darknero.com:8080/` | `http://127.0.0.1:8000/` | Standard + Ghost + Blackbox + Live Tool Runner |
-| Control Plane API & MCP `/mcp` | `http://api.darknero.com:8080/` | `http://127.0.0.1:8000/mcp` | `nero-apid` (`localhost/nero-os:0.10.0`) |
+| Control Plane API & MCP `/mcp` | `http://api.darknero.com:8080/` | `http://127.0.0.1:8000/mcp` | `nero-apid` (`localhost/nero-os:1.0.0`) |
 | Grafana 13 OSS | `http://grafana.darknero.com:8080/` | `http://127.0.0.1:3000/` | Auto-provisioned PG19 + VictoriaMetrics |
 | VictoriaMetrics TSDB | `http://metrics.darknero.com:8080/vmui` | `http://127.0.0.1:8428/vmui` | 5s scrape, 90d retention |
 | Arize Phoenix OTLP | `http://traces.darknero.com:8080/` | `http://127.0.0.1:6006/` | `PHOENIX_ENABLE_AUTH=false` (loopback) |
@@ -106,7 +110,7 @@ All containers run on Podman network `nero-net` bound exclusively to `127.0.0.1`
 | PostgreSQL 19.0 + pgvector | *(internal)* | `127.0.0.1:5432` | `nero-postgres` (`pgvector/pgvector:pg19`) |
 | Valkey 9.1 | *(internal)* | `127.0.0.1:6379` | `nero-valkey` (Zero Redis) |
 | OPA v1.23.3 | *(internal)* | `127.0.0.1:8181` | `nero-opa` (`policies/tools.rego`) |
-| Model Router / GPU / Gateway | *(internal)* | `:8090` / `:8091` / `:8092` | `localhost/nero-os:0.10.0` |
+| Model Router / GPU / Gateway | *(internal)* | `:8090` / `:8091` / `:8092` | `localhost/nero-os:1.0.0` |
 
 Enable local `*.darknero.com` hostnames once in an Administrator PowerShell:
 ```powershell
@@ -188,7 +192,7 @@ uv run ruff check adapters tests services/nero-voice
 uv run pytest -v
 
 # 3. Rebuild rootless OCI image & verify live health
-podman build --network=host -t localhost/nero-os:0.10.0 -f Containerfile .
+podman build --network=host -t localhost/nero-os:1.0.0 -f Containerfile .
 
 # 4. After pushing main & tag: verify 6/6 CI jobs + Release artifacts
 gh run list --limit 4

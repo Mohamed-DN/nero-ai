@@ -33,3 +33,4 @@ Every major architectural decision in **NERO AI** is documented below with conte
 | [ADR-0025](0025-v5-sentinel-engine-wasm-sandbox-and-ast-sql-guard.md) | NERO AI v5.0 — Pure-Rust Sentinel Engine, WASI-Hardened Code-as-Data & Lexical/AST SQL Guard | Accepted |
 | [ADR-0026](0026-v6-basalt-blackwell-harness-hooks-and-voice.md) | NERO AI v6.0 — Blackwell Basalt STQ Primary + Ollama Failover, Pure-Rust Autonomous Harness, Lifecycle Hooks & Local Voice | Accepted |
 | [ADR-0027](0027-v6-observability-victoriametrics-phoenix-qdrant-grafana.md) | NERO AI v6.1 — Top-Tier AI, Time-Series & Vector Intelligence Observability Portal (VictoriaMetrics + Grafana 13 + Arize Phoenix + Qdrant Rust) | Accepted |
+| [ADR-0028](0028-v1-wasm-sandbox-sse-streaming-and-full-pg19-durability.md) | NERO AI v1.0.0 — Embedded Fuel-Metered WebAssembly Sandbox (`wasmi 2.0`), SSE Streaming, MCP 2026-07-28 Hardening & Full PG 19.0 Durability | **Accepted (v1.0.0)** |

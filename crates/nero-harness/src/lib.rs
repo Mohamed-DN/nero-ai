@@ -24,6 +24,7 @@ pub mod scheduler;
 pub mod session_log;
 pub mod skills_loader;
 pub mod tools;
+pub mod wasm_sandbox;
 
 pub use agent_loop::{
     run_agent_turn, AgentTurnInput, AgentTurnOutput, EphemeralTurn, ToolTraceEntry,
@@ -49,6 +50,7 @@ pub use session_log::{
 };
 pub use skills_loader::{LoadedSkill, SkillCatalog};
 pub use tools::{compute_descriptor_sha256, McpServerConfig, ToolDescriptor, ToolExecutor};
+pub use wasm_sandbox::{execute_wasm_sandbox, WasmExecRequest, WasmExecResult};
 
 use std::sync::Arc;
 

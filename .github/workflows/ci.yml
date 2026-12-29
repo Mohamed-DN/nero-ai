@@ -1,4 +1,4 @@
-name: NERO AI v0.10.0 — Rust-First Full CI (12 Crates + Full PG19 Durability + 5-Task Multi-File Arena + Cron Worker)
+name: NERO AI v1.0.0 — Rust-First Full CI (12 Crates + PG19 Durability + wasmi 2.0 Sandbox + MCP 2026 + 5-Task Multi-File Arena)
 
 on:
   push:
@@ -342,11 +342,11 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v0.10.0 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
+          # 1. Verify Rust Control Plane UI (v1.0.0 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
           UI_HDRS=$(curl -fsSI http://127.0.0.1:8000/)
           grep -iq "traceparent:" <<< "$UI_HDRS"
           UI_HTML=$(curl -fsS http://127.0.0.1:8000/)
-          grep -q "NERO AI v0.10.0 — RUST MISSION CONTROL" <<< "$UI_HTML"
+          grep -q "NERO AI v1.0.0 — RUST MISSION CONTROL" <<< "$UI_HTML"
           grep -q "Ghost Mode — Secret Read-Only" <<< "$UI_HTML"
           grep -q "Blackbox Mode — Completely Detached" <<< "$UI_HTML"
           SITE_HTML=$(curl -fsS http://127.0.0.1:8000/site)
@@ -355,7 +355,7 @@ jobs:
           grep -q "NERO AI" <<< "$LLMS_TXT"
           HEALTH_JSON=$(curl -fsS http://127.0.0.1:8000/api/v1/health)
           grep -q '"runtime":"rust"' <<< "$HEALTH_JSON"
-          grep -q '"version":"0.10.0"' <<< "$HEALTH_JSON"
+          grep -q '"version":"1.0.0"' <<< "$HEALTH_JSON"
           grep -q '"postgres_connected":true' <<< "$HEALTH_JSON"
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           grep -q '"valkey_connected":true' <<< "$TGW_HEALTH"
@@ -568,6 +568,12 @@ jobs:
           [ "$(echo "$PG_DURABLE" | jq -r '.sessions_pg')" -ge 2 ]
           [ "$(echo "$PG_DURABLE" | jq -r '.goal_runs_pg')" -ge 2 ]
           [ "$(echo "$PG_DURABLE" | jq -r '.schedules_pg')" -ge 2 ]
+
+          # 7d. Verify v1.0.0 Embedded wasmi 2.0 Fuel-Metered Wasm Sandbox + MCP 2026-07-28 Origin 403 / Legacy 400 on nero-apid /mcp
+          grep -q '"results":\[42\]' <<< "$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/wasm/run -H "Content-Type: application/json" -d '{"wat":"(module (func (export \"add\") (param i64 i64) (result i64) local.get 0 local.get 1 i64.add))","function":"add","args":[19,23],"fuel_limit":10000}')"
+          grep -q '"trapped_out_of_fuel":true' <<< "$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/wasm/run -H "Content-Type: application/json" -d '{"wat":"(module (func (export \"spin\") (loop br 0)))","function":"spin","args":[],"fuel_limit":5000}')"
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/mcp -H "Content-Type: application/json" -H "Origin: https://evil.example" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = "403" ]
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/mcp -H "Content-Type: application/json" -H "Mcp-Session-Id: legacy" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')" = "400" ]
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)

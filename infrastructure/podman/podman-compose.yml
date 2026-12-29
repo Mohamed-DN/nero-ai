@@ -1,7 +1,7 @@
 # =============================================================================
-# NERO AI v0.10.0 — Rootless Podman Compose Stack (Full PG19 Durability + Valkey 9 + SearXNG + 13-Tool Harness + *.darknero.com)
+# NERO AI v1.0.0 — Rootless Podman Compose Stack (Full PG19 Durability + Valkey 9 + SearXNG + wasmi 2.0 + 14-Tool Harness + *.darknero.com)
 # Usage:
-#   podman build --network=host -t localhost/nero-os:0.10.0 -f Containerfile .
+#   podman build --network=host -t localhost/nero-os:1.0.0 -f Containerfile .
 #   podman compose -f infrastructure/podman/podman-compose.yml -f infrastructure/podman/podman-compose.observability.yml up -d
 # =============================================================================
 
@@ -52,7 +52,7 @@ services:
       - ../../policies:/policies:ro,Z
 
   nero-gpu-managerd:
-    image: localhost/nero-os:0.10.0
+    image: localhost/nero-os:1.0.0
     container_name: nero-gpu-managerd
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/nero-gpu-managerd"]
@@ -63,7 +63,7 @@ services:
       - "127.0.0.1:8091:8091"
 
   nero-model-routerd:
-    image: localhost/nero-os:0.10.0
+    image: localhost/nero-os:1.0.0
     container_name: nero-model-routerd
     restart: unless-stopped
     entrypoint: ["/usr/local/bin/nero-model-routerd"]
@@ -82,7 +82,7 @@ services:
       - "127.0.0.1:8090:8090"
 
   nero-tool-gatewayd:
-    image: localhost/nero-os:0.10.0
+    image: localhost/nero-os:1.0.0
     container_name: nero-tool-gatewayd
     restart: unless-stopped
     depends_on:
@@ -98,7 +98,7 @@ services:
       - "127.0.0.1:8092:8092"
 
   nero-apid:
-    image: localhost/nero-os:0.10.0
+    image: localhost/nero-os:1.0.0
     container_name: nero-apid
     restart: unless-stopped
     depends_on:
