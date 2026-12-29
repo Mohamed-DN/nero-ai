@@ -826,6 +826,38 @@ impl PgStore {
         Ok(())
     }
 
+    /// Atomically claims a due scheduled cron job inside PostgreSQL 19.0 (`tasks.scheduled_jobs`)
+    /// so restarts or concurrent replicas can NEVER double-launch the same job within a UTC minute.
+    /// Returns `Ok(true)` iff this caller won the durable claim (`rows_affected == 1`).
+    pub async fn try_claim_scheduled_job(&self, id: &str, now: Timestamp) -> Result<bool, String> {
+        if !self.is_configured() {
+            return Ok(true);
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        let now_s = now.to_string();
+        let rows = client
+            .execute(
+                "UPDATE tasks.scheduled_jobs \
+                 SET run_count = run_count + 1, \
+                     last_run_at = $2::text::timestamptz, \
+                     last_status = 'cron_claimed', \
+                     updated_at = now() \
+                 WHERE id = $1 \
+                   AND enabled = true \
+                   AND (last_run_at IS NULL \
+                        OR date_trunc('minute', last_run_at AT TIME ZONE 'UTC') \
+                           < date_trunc('minute', $2::text::timestamptz AT TIME ZONE 'UTC'))",
+                &[&id, &now_s],
+            )
+            .await
+            .map_err(|e| format!("PG atomic cron claim error: {e}"))?;
+        Ok(rows == 1)
+    }
+
     /// Removes a scheduled cron job from `tasks.scheduled_jobs`.
     pub async fn delete_scheduled_job(&self, id: &str) -> Result<(), String> {
         if !self.is_configured() {

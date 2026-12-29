@@ -22,9 +22,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("invalid NERO_TOOL_GATEWAY_BIND '{bind_addr}': {e}"))?;
     let allow_non_loopback =
         std::env::var("NERO_ALLOW_NON_LOOPBACK").is_ok_and(|v| v.trim() == "1");
+    let trusted_loopback_proxy =
+        std::env::var("NERO_TRUSTED_LOOPBACK_PROXY").is_ok_and(|v| v.trim() == "1");
     if !parsed_bind.ip().is_loopback() && !allow_non_loopback {
         return Err(format!(
             "refusing to bind non-loopback address {parsed_bind} without NERO_ALLOW_NON_LOOPBACK=1"
+        )
+        .into());
+    }
+    if !parsed_bind.ip().is_loopback() && env_mode == "production" && !trusted_loopback_proxy {
+        return Err(format!(
+            "refusing non-loopback production bind {parsed_bind} without NERO_TRUSTED_LOOPBACK_PROXY=1"
         )
         .into());
     }

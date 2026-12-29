@@ -1,4 +1,4 @@
-name: NERO AI v1.0.0 — Rust-First Full CI (12 Crates + PG19 Durability + wasmi 2.0 Sandbox + MCP 2026 + 5-Task Multi-File Arena)
+name: NERO AI v1.0.3 — Rust-First Full CI (12 Crates + --locked + Coverage + PG19 + Valkey 9 + OPA + E2E)
 
 on:
   push:
@@ -14,10 +14,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install Rust Toolchain (stable + rustfmt + clippy)
+      - name: Install Rust Toolchain (stable + rustfmt + clippy + llvm-tools-preview)
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: rustfmt, clippy, llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
@@ -25,35 +28,44 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
 
-      - name: Check all workspace targets
-        run: cargo check --workspace --all-targets
+      - name: Check all workspace targets (--locked)
+        run: cargo check --locked --workspace --all-targets
 
-      - name: Clippy deny warnings
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy deny warnings (--locked)
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      - name: Run all unit, async, concurrency, proptest, memory, cognitive, evolution & control-plane tests
-        run: cargo test --workspace
+      - name: Run all unit, async, concurrency, proptest, memory, cognitive, evolution & control-plane tests + LLVM coverage (--locked)
+        run: cargo llvm-cov --locked --workspace --lcov --output-path lcov.info
 
-      - name: Verify Criterion benchmark compiles
-        run: cargo bench -p nero-gpu-manager --no-run
+      - name: Print Rust workspace coverage summary
+        run: cargo llvm-cov report --summary-only
 
-      - name: Build all 6 Rust binaries & execute live isolated NERO Rust Arena reference run
+      - name: Upload Rust coverage report (LCOV)
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-coverage-lcov
+          path: lcov.info
+
+      - name: Verify Criterion benchmark compiles (--locked)
+        run: cargo bench --locked -p nero-gpu-manager --no-run
+
+      - name: Build all 6 Rust binaries & execute live isolated NERO Rust Arena reference run (--locked)
         run: |
-          cargo build --workspace --bins
-          cargo run -p nero-cli -- gpu-sim
-          cargo run -p nero-cli -- policy-eval
-          cargo run -p nero-cli -- verify-manifests --root .
-          cargo run -p nero-cli -- rust-arena-summary
-          cargo run -p nero-cli -- mcp-pin-demo
-          cargo run -p nero-rust-arena --bin nero-rust-arena -- --mode reference
+          cargo build --locked --workspace --bins
+          cargo run --locked -p nero-cli -- gpu-sim
+          cargo run --locked -p nero-cli -- policy-eval
+          cargo run --locked -p nero-cli -- verify-manifests --root .
+          cargo run --locked -p nero-cli -- rust-arena-summary
+          cargo run --locked -p nero-cli -- mcp-pin-demo
+          cargo run --locked -p nero-rust-arena --bin nero-rust-arena -- --mode reference
 
       - name: Run cargo-deny (zero advisories, zero redis crates, strict license policy)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
 
-      - name: Generate Rust dependency SBOM (cargo metadata)
-        run: cargo metadata --format-version 1 > rust-sbom-metadata.json
+      - name: Generate Rust dependency SBOM (cargo metadata --locked)
+        run: cargo metadata --locked --format-version 1 > rust-sbom-metadata.json
 
       - name: Upload Rust SBOM artifact
         uses: actions/upload-artifact@v4
@@ -300,8 +312,8 @@ jobs:
             psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -f "$f"
           done
 
-      - name: Build all 4 Pure-Rust v4.0 daemons
-        run: cargo build --bin nero-apid --bin nero-gpu-managerd --bin nero-tool-gatewayd --bin nero-model-routerd
+      - name: Build all 4 Pure-Rust v4.0 daemons (--locked)
+        run: cargo build --locked --bin nero-apid --bin nero-gpu-managerd --bin nero-tool-gatewayd --bin nero-model-routerd
 
       - name: Boot 100% Pure-Rust Live Stack + PG 19.0 + OPA v1 + Valkey 9 and run E2E Wire Tests
         env:
@@ -342,11 +354,11 @@ jobs:
             done
           done
 
-          # 1. Verify Rust Control Plane UI (v1.0.0 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
+          # 1. Verify Rust Control Plane UI (v1.0.3 NERO Instrument + /site + /llms.txt + Vault + Harness + Cmd+K), W3C traceparent, live PG19 + Valkey 9 + OPA v1
           UI_HDRS=$(curl -fsSI http://127.0.0.1:8000/)
           grep -iq "traceparent:" <<< "$UI_HDRS"
           UI_HTML=$(curl -fsS http://127.0.0.1:8000/)
-          grep -q "NERO AI v1.0.0 — Mission Control" <<< "$UI_HTML"
+          grep -q "NERO AI v1.0.3 — Mission Control" <<< "$UI_HTML"
           grep -q "Ghost Mode — Secret Read-Only" <<< "$UI_HTML"
           grep -q "Blackbox Mode — Completely Detached" <<< "$UI_HTML"
           SITE_HTML=$(curl -fsS http://127.0.0.1:8000/site)
@@ -355,7 +367,7 @@ jobs:
           grep -q "NERO AI" <<< "$LLMS_TXT"
           HEALTH_JSON=$(curl -fsS http://127.0.0.1:8000/api/v1/health)
           grep -q '"runtime":"rust"' <<< "$HEALTH_JSON"
-          grep -q '"version":"1.0.0"' <<< "$HEALTH_JSON"
+          grep -q '"version":"1.0.3"' <<< "$HEALTH_JSON"
           grep -q '"postgres_connected":true' <<< "$HEALTH_JSON"
           TGW_HEALTH=$(curl -fsS http://127.0.0.1:8092/health)
           grep -q '"valkey_connected":true' <<< "$TGW_HEALTH"
@@ -584,11 +596,12 @@ jobs:
           SIGNOFF_GOAL=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/goals -H "Content-Type: application/json" -d '{"objective":"Verify admin signoff","profile":"general","max_iterations":2,"acceptance_criteria":["c1"]}' | jq -r '.id')
           [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:8000/api/v1/harness/goals/${SIGNOFF_GOAL}/step" -H "Content-Type: application/json" -d '{"satisfied_criterion_ids":["crit-1"],"operator_signoff":true}')" = "401" ]
 
-          # Idempotency-Key deduplicates retries and rejects mismatched payloads with HTTP 409
+          # Idempotency-Key deduplicates retries (persisted in Valkey 9) and rejects mismatched payloads with HTTP 409
           IDEM_1=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"CI Idempotent","profile":"general"}' | jq -r '.id')
           IDEM_2=$(curl -fsS -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"CI Idempotent","profile":"general"}' | jq -r '.id')
           [ "$IDEM_1" = "$IDEM_2" ]
           [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:8000/api/v1/harness/sessions -H "Content-Type: application/json" -H "Idempotency-Key: ci-idem-sess-1" -d '{"title":"Different Payload","profile":"coder"}')" = "409" ]
+          [ "$($VCLI EXISTS 'nero:idem:loopback:POST:/api/v1/harness/sessions:ci-idem-sess-1')" = "1" ]
 
           # 8. Verify Prometheus /metrics on ALL 4 Pure-Rust daemons!
           APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)

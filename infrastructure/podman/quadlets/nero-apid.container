@@ -4,12 +4,13 @@ After=network-online.target nero-postgres.service nero-valkey.service nero-opa.s
 Wants=nero-postgres.service nero-valkey.service nero-opa.service
 
 [Container]
-Image=localhost/nero-os:0.7.0
+Image=localhost/nero-os:1.0.3
 ContainerName=nero-apid
 Network=nero.network
 PublishPort=127.0.0.1:8000:8000
 Environment=NERO_API_BIND=0.0.0.0:8000
 Environment=NERO_ALLOW_NON_LOOPBACK=1
+Environment=NERO_TRUSTED_LOOPBACK_PROXY=1
 Environment=NERO_ENV=production
 Environment=NERO_DATABASE_URL=postgres://nero_runtime:nero_runtime_dev_only@nero-postgres:5432/nero
 Environment=NERO_VALKEY_ADDR=valkey://nero-valkey:6379/0

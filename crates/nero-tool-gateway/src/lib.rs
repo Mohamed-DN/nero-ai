@@ -315,6 +315,12 @@ impl ToolGateway {
         self.valkey.is_some()
     }
 
+    /// Returns a reference to the configured live Valkey 9 client, if any.
+    #[must_use]
+    pub fn valkey_client(&self) -> Option<&ValkeyClient> {
+        self.valkey.as_ref()
+    }
+
     /// Returns whether a live OPA v1 HTTP PDP client is configured.
     #[must_use]
     pub const fn has_opa(&self) -> bool {

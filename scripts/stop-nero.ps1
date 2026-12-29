@@ -11,7 +11,7 @@ $ErrorActionPreference = "Continue"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $PidFile = Join-Path $env:USERPROFILE ".nero\launcher-pids.json"
 
-Write-Host "=== NERO AI v1.0.0 — Graceful Shutdown ===" -ForegroundColor Yellow
+Write-Host "=== NERO AI v1.0.3 — Graceful Shutdown ===" -ForegroundColor Yellow
 
 if (Test-Path $PidFile) {
     try {

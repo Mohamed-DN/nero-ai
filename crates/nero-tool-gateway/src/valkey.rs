@@ -131,6 +131,30 @@ impl ValkeyClient {
         Ok(matches!(reply, RespValue::Simple(ref s) if s == "OK"))
     }
 
+    /// Reads a cached idempotency record JSON string from Valkey 9 (`GET nero:idem:<key>`).
+    pub async fn get_idempotency(&self, key: &str) -> Result<Option<String>, ValkeyError> {
+        let namespaced = format!("nero:idem:{key}");
+        match self.command(&["GET", &namespaced]).await? {
+            RespValue::Bulk(val) => Ok(val),
+            other => Err(ValkeyError::Protocol(format!("unexpected GET: {other:?}"))),
+        }
+    }
+
+    /// Persists a committed idempotency response JSON string in Valkey 9 with TTL (`SET ... EX`).
+    pub async fn set_idempotency_ex(
+        &self,
+        key: &str,
+        value: &str,
+        ttl_secs: u64,
+    ) -> Result<(), ValkeyError> {
+        let namespaced = format!("nero:idem:{key}");
+        let ttl_str = ttl_secs.max(1).to_string();
+        let _ = self
+            .command(&["SET", &namespaced, value, "EX", &ttl_str])
+            .await?;
+        Ok(())
+    }
+
     /// Publishes an event entry to a Valkey Stream (`XADD <stream> * k v ...`).
     pub async fn publish_stream_event(
         &self,

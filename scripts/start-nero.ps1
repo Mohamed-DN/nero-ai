@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  Idempotent, standalone Windows workstation launcher for NERO AI v1.0.0.
+  Idempotent, standalone Windows workstation launcher for NERO AI v1.0.3.
 .DESCRIPTION
   Runs Basalt v0.12.0 (RTX 5070 Ti), SSH Podman loopback bridges, and optional NERO Voice
   as independent detached Windows OS background processes via WMI Win32_Process (survives
@@ -19,7 +19,7 @@ param(
     [switch]$SkipCompose,
     [string]$BasaltExe = "$env:USERPROFILE\.local\bin\basalt\basalt-v0.12.0-windows-x64\bin\basalt.exe",
     [string]$BasaltConfig = "$env:USERPROFILE\.nero\models\basalt.nero.json",
-    [string]$ImageTag = "localhost/nero-os:1.0.0"
+    [string]$ImageTag = "localhost/nero-os:1.0.3"
 )
 
 $ErrorActionPreference = "Stop"
@@ -106,7 +106,7 @@ if (`$s.out -and `$s.err) {
     }
 }
 
-Write-Host "`n=== NERO AI v1.0.0 — Standalone Windows Workstation Launcher ===" -ForegroundColor Cyan
+Write-Host "`n=== NERO AI v1.0.3 — Standalone Windows Workstation Launcher ===" -ForegroundColor Cyan
 
 # 1. Host RAM check (Basalt enforces 1024 MiB hard floor)
 $os = Get-CimInstance Win32_OperatingSystem

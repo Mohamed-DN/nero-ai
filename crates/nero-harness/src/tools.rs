@@ -883,19 +883,21 @@ impl ToolExecutor {
             });
         }
 
-        // Anti-DNS-Rebinding guard: resolve hostname BEFORE connecting and verify EVERY resolved IP
-        // is strictly public (blocks `127.0.0.1.nip.io`, internal DNS aliases, and IPv4-mapped v6).
+        // Anti-DNS-Rebinding guard with TRUE IP PINNING:
+        // Resolve hostname once, verify EVERY resolved IP is strictly public, then construct
+        // a pinned `reqwest::Client` (`resolve_to_addrs`) so reqwest connects ONLY to those exact
+        // validated socket addresses (zero second DNS lookup / zero TOCTOU window, full TLS SNI).
         let default_port = if url.starts_with("https://") { 443 } else { 80 };
         let port = extract_http_port(url).unwrap_or(default_port);
-        match tokio::time::timeout(
+        let resolved: Vec<std::net::SocketAddr> = match tokio::time::timeout(
             Duration::from_secs(4),
             tokio::net::lookup_host((host.as_str(), port)),
         )
         .await
         {
             Ok(Ok(addrs)) => {
-                let resolved: Vec<std::net::SocketAddr> = addrs.collect();
-                if resolved.is_empty() {
+                let list: Vec<std::net::SocketAddr> = addrs.collect();
+                if list.is_empty() {
                     return serde_json::json!({
                         "ok": false,
                         "blocked_by": "anti_ssrf_dns_guard",
@@ -903,7 +905,7 @@ impl ToolExecutor {
                         "error": "dns_resolution_empty"
                     });
                 }
-                for sa in &resolved {
+                for sa in &list {
                     if is_forbidden_resolved_ip(sa.ip()) {
                         return serde_json::json!({
                             "ok": false,
@@ -914,6 +916,7 @@ impl ToolExecutor {
                         });
                     }
                 }
+                list
             }
             Ok(Err(e)) => {
                 return serde_json::json!({
@@ -931,9 +934,26 @@ impl ToolExecutor {
                     "error": "dns_resolution_timeout"
                 });
             }
-        }
+        };
 
-        match self.http.get(url).send().await {
+        let pinned_client = match reqwest::Client::builder()
+            .timeout(Duration::from_secs(12))
+            .redirect(reqwest::redirect::Policy::none())
+            .user_agent("NERO-AI-Harness/1.0.3 (+https://github.com/Mohamed-DN/nero-ai)")
+            .resolve_to_addrs(&host, &resolved)
+            .build()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                return serde_json::json!({
+                    "ok": false,
+                    "url": url,
+                    "error": format!("pinned_http_client_build_failed: {e}")
+                });
+            }
+        };
+
+        match pinned_client.get(url).send().await {
             Ok(mut resp) => {
                 let status = resp.status().as_u16();
                 if (300..400).contains(&status) {

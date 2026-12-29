@@ -82,7 +82,7 @@ use uuid::Uuid;
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
 const PUBLIC_SITE_HTML: &str = include_str!("../../../site/index.html");
 const LLMS_TXT: &str = include_str!("../../../llms.txt");
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.0.3";
 
 /// Startup summary of rows hydrated from PostgreSQL 19.0 into `nero-apid`.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -139,7 +139,15 @@ enum IdempotencyLookup {
     Conflict,
 }
 
-/// Bounded, TTL-expiring, principal-scoped, payload-fingerprinted idempotency cache.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedIdempotencyRecord {
+    fingerprint: Vec<u8>,
+    status: u16,
+    body: serde_json::Value,
+}
+
+/// Bounded, TTL-expiring, principal-scoped, payload-fingerprinted idempotency cache
+/// backed by Valkey 9 (`SET ... EX 900` / `GET`) when configured so keys survive restarts.
 /// - Keys are namespaced by `(principal, route, Idempotency-Key)`.
 /// - Reusing a key with a DIFFERENT request payload returns `IdempotencyLookup::Conflict` (`HTTP 409`).
 /// - Entries expire after 15 minutes (`IDEMPOTENCY_TTL`); failed (`503`) writes are never cached.
@@ -168,6 +176,54 @@ impl IdempotencyCache {
             )
         };
         mutex.lock_owned().await
+    }
+
+    async fn lookup_durable(
+        &self,
+        gateway: &ToolGateway,
+        key: &str,
+        fingerprint: [u8; 32],
+    ) -> IdempotencyLookup {
+        match self.lookup(key, fingerprint) {
+            IdempotencyLookup::Miss => {}
+            other => return other,
+        }
+        if let Some(vk) = gateway.valkey_client() {
+            if let Ok(Some(raw)) = vk.get_idempotency(key).await {
+                if let Ok(rec) = serde_json::from_str::<PersistedIdempotencyRecord>(&raw) {
+                    if rec.fingerprint.as_slice() != fingerprint.as_slice() {
+                        return IdempotencyLookup::Conflict;
+                    }
+                    let status = StatusCode::from_u16(rec.status).unwrap_or(StatusCode::OK);
+                    self.put(key.to_string(), fingerprint, status, rec.body.clone());
+                    return IdempotencyLookup::Hit(status, rec.body);
+                }
+            }
+        }
+        IdempotencyLookup::Miss
+    }
+
+    async fn put_durable(
+        &self,
+        gateway: &ToolGateway,
+        key: String,
+        fingerprint: [u8; 32],
+        status: StatusCode,
+        body: serde_json::Value,
+    ) {
+        if let Some(vk) = gateway.valkey_client() {
+            let rec = PersistedIdempotencyRecord {
+                fingerprint: fingerprint.to_vec(),
+                status: status.as_u16(),
+                body: body.clone(),
+            };
+            if let Ok(raw) = serde_json::to_string(&rec) {
+                let _ = vk
+                    .set_idempotency_ex(&key, &raw, IDEMPOTENCY_TTL.as_secs())
+                    .await;
+            }
+        }
+        self.put(key, fingerprint, status, body);
     }
 
     fn lookup(&self, key: &str, fingerprint: [u8; 32]) -> IdempotencyLookup {
@@ -262,10 +318,12 @@ pub struct NeroControlPlane {
     gpu_manager_url: Option<String>,
     gpu_http: reqwest::Client,
     missions: RwLock<HashMap<String, Mission>>,
+    mission_locks: RwLock<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     active_workers: RwLock<HashMap<String, AbortHandle>>,
     direct_exec_dataflow: RwLock<HashMap<String, (bool, bool)>>,
     memory_write_lock: tokio::sync::Mutex<()>,
     idempotency: IdempotencyCache,
+    require_operator_auth: bool,
     http_requests_total: AtomicU64,
 }
 
@@ -288,6 +346,8 @@ impl NeroControlPlane {
             .timeout(std::time::Duration::from_secs(3))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+        let require_operator_auth =
+            std::env::var("NERO_REQUIRE_OPERATOR_AUTH").is_ok_and(|v| v.trim() == "1");
         let state = Self {
             gateway,
             gpu,
@@ -311,14 +371,40 @@ impl NeroControlPlane {
             gpu_manager_url,
             gpu_http,
             missions: RwLock::new(HashMap::new()),
+            mission_locks: RwLock::new(HashMap::new()),
             active_workers: RwLock::new(HashMap::new()),
             direct_exec_dataflow: RwLock::new(HashMap::new()),
             memory_write_lock: tokio::sync::Mutex::new(()),
             idempotency: IdempotencyCache::new(),
+            require_operator_auth,
             http_requests_total: AtomicU64::new(0),
         };
         state.seed_bootstrap_state();
         state
+    }
+
+    /// Enables strict operator token authentication on all `/api/v1/*`, `/v1/*`, and `/mcp`
+    /// endpoints (exempting `/api/v1/health`, `/`, `/site`, `/llms.txt`, `/metrics`).
+    #[must_use]
+    pub fn with_require_operator_auth(mut self, enabled: bool) -> Self {
+        self.require_operator_auth = enabled;
+        self
+    }
+
+    /// Acquires an exclusive async lock for a single mission ID so concurrent `execute` /
+    /// `pause` / `cancel` calls never race or spawn duplicate workers.
+    pub async fn lock_mission(&self, mission_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let mutex = {
+            let mut g = self
+                .mission_locks
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            Arc::clone(
+                g.entry(mission_id.to_string())
+                    .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+            )
+        };
+        mutex.lock_owned().await
     }
 
     /// Aborts a specific tracked background worker (e.g. `mission:<id>` or `cron:<id>`).
@@ -450,6 +536,17 @@ impl NeroControlPlane {
         let due = self.harness.scheduler.claim_due_jobs_at(now);
         let mut launched = Vec::with_capacity(due.len());
         for job in due {
+            // Durable cross-restart / multi-replica claim inside PostgreSQL 19.0 when configured.
+            if self.pg.is_configured() {
+                match self.pg.try_claim_scheduled_job(&job.id, now).await {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(e) => {
+                        let _ = self.pg.record_write("cron.try_claim", Err(e));
+                        continue;
+                    }
+                }
+            }
             let run = self.harness.goals.prepare_run(&StartGoalRequest {
                 objective: format!("[Cron: {}] {}", job.name, job.prompt),
                 profile: job.profile.clone(),
@@ -1171,6 +1268,24 @@ async fn trace_and_metrics_mw(
             format!("00-{tid}-{sid}-01")
         });
 
+    if st.require_operator_auth {
+        let path = req.uri().path();
+        let needs_auth = (path.starts_with("/api/v1/") && path != "/api/v1/health")
+            || path.starts_with("/v1/")
+            || path == "/mcp";
+        if needs_auth && !st.gateway.verify_admin_headers(req.headers()) {
+            let mut resp = (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({ "error": "operator_token_required" })),
+            )
+                .into_response();
+            if let Ok(val) = HeaderValue::from_str(&trace_hdr) {
+                resp.headers_mut().insert("traceparent", val);
+            }
+            return resp;
+        }
+    }
+
     let mut resp = next.run(req).await;
     if let Ok(val) = HeaderValue::from_str(&trace_hdr) {
         resp.headers_mut().insert("traceparent", val);
@@ -1357,7 +1472,7 @@ async fn create_mission(
         None => None,
     };
     if let Some(ref k) = idem_key {
-        match st.idempotency.lookup(k, fp) {
+        match st.idempotency.lookup_durable(&st.gateway, k, fp).await {
             IdempotencyLookup::Hit(status, val) => {
                 if let Ok(cached) = serde_json::from_value::<Mission>(val) {
                     return Ok((status, Json(cached)));
@@ -1400,7 +1515,9 @@ async fn create_mission(
         .insert(mission.id.clone(), mission.clone());
     if let Some(k) = idem_key {
         if let Ok(v) = serde_json::to_value(&mission) {
-            st.idempotency.put(k, fp, StatusCode::CREATED, v);
+            st.idempotency
+                .put_durable(&st.gateway, k, fp, StatusCode::CREATED, v)
+                .await;
         }
     }
     Ok((StatusCode::CREATED, Json(mission)))
@@ -1416,6 +1533,8 @@ async fn control_mission(
         "cancel" => MissionStatus::Cancelled,
         _ => return Err(StatusCode::BAD_REQUEST),
     };
+    // Per-mission async lock serializes concurrent execute/pause/cancel across PG .await!
+    let _mission_lock = st.lock_mission(&id).await;
     let worker_key = format!("mission:{id}");
     if action == "execute" {
         if st.gateway.kill_switch_enabled() {
@@ -1540,6 +1659,7 @@ async fn reprioritize_mission(
     Path(id): Path<String>,
     Json(req): Json<PriorityReq>,
 ) -> Result<Json<Mission>, StatusCode> {
+    let _mission_lock = st.lock_mission(&id).await;
     let mut candidate = {
         let g = st.missions.read().unwrap_or_else(|e| e.into_inner());
         g.get(&id).cloned().ok_or(StatusCode::NOT_FOUND)?
@@ -1643,7 +1763,7 @@ async fn ingest_memory(
         None => None,
     };
     if let Some(ref k) = idem_key {
-        match st.idempotency.lookup(k, fp) {
+        match st.idempotency.lookup_durable(&st.gateway, k, fp).await {
             IdempotencyLookup::Hit(status, val) => {
                 if let Ok(cached) = serde_json::from_value::<MemoryItem>(val) {
                     return Ok((status, Json(cached)));
@@ -1682,7 +1802,9 @@ async fn ingest_memory(
     let saved = st.memory.commit_prepared(plan);
     if let Some(k) = idem_key {
         if let Ok(v) = serde_json::to_value(&saved) {
-            st.idempotency.put(k, fp, StatusCode::CREATED, v);
+            st.idempotency
+                .put_durable(&st.gateway, k, fp, StatusCode::CREATED, v)
+                .await;
         }
     }
     Ok((StatusCode::CREATED, Json(saved)))
@@ -2399,18 +2521,29 @@ async fn harness_execute_tool(
         .map(|s| format!("sess:{s}"))
         .unwrap_or_else(|| "direct:default".to_string());
 
-    // Server-side dataflow tracking across consecutive `/tools/execute` calls in Standard mode
-    // (Ghost always assumes `read_private_data = true` and leaves zero tracking state;
-    // Blackbox stays completely detached).
+    // Server-side dataflow tracking across consecutive `/tools/execute` calls.
+    // Includes a monotonic process-wide `direct:global` watermark so rotating `session_id`
+    // or switching to `MemoryMode::Detached` cannot launder private data to external egress!
+    // (`Ghost` and `Blackbox` still NEVER write to memory, dataflow state, audit, or PG.)
+    let (global_tainted, global_private) = st
+        .direct_exec_dataflow
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .get("direct:global")
+        .copied()
+        .unwrap_or((false, false));
+
     let (cur_tainted, cur_private) = match req.memory_mode {
         MemoryMode::Standard => {
-            let (mut t, p) = st
+            let (mut t, mut p) = st
                 .direct_exec_dataflow
                 .read()
                 .unwrap_or_else(|e| e.into_inner())
                 .get(&flow_key)
                 .copied()
                 .unwrap_or((false, false));
+            t |= global_tainted;
+            p |= global_private;
             if let Some(ref sid) = req.session_id {
                 if st.harness.sessions.get(sid).is_some_and(|s| s.is_tainted()) {
                     t = true;
@@ -2418,8 +2551,8 @@ async fn harness_execute_tool(
             }
             (t, p)
         }
-        MemoryMode::SecretReadOnly => (false, true),
-        MemoryMode::Detached => (false, false),
+        MemoryMode::SecretReadOnly => (global_tainted, true),
+        MemoryMode::Detached => (global_tainted, global_private),
     };
 
     let dispatch_req = ToolDispatchRequest {
@@ -2477,6 +2610,11 @@ async fn harness_execute_tool(
                 let entry = g.entry(flow_key).or_insert((false, false));
                 entry.0 |= newly_tainted;
                 entry.1 |= newly_private;
+                let global_entry = g
+                    .entry("direct:global".to_string())
+                    .or_insert((false, false));
+                global_entry.0 |= newly_tainted;
+                global_entry.1 |= newly_private;
             }
         }
         st.observability.record_hook_eval(!res.allowed);
@@ -2937,14 +3075,23 @@ async fn harness_dispatch_tool(
     Json(mut req): Json<ToolDispatchRequest>,
 ) -> Json<ToolDispatchResult> {
     // Non-admin callers cannot spoof elevated autonomy, custom allowed_tools, lower risk class,
-    // false egress, or non-sandbox target environments.
+    // false egress, non-sandbox environments, OR reset server-observed `tainted`/`read_private_data`.
     if !st.gateway.verify_admin_headers(&headers) {
+        let (g_tainted, g_private) = st
+            .direct_exec_dataflow
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get("direct:global")
+            .copied()
+            .unwrap_or((false, false));
         req.allowed_tools.clear();
         req.autonomy = req.autonomy.min(AutonomyLevel::L3);
         let server_risk = ToolExecutor::risk_class_for(&req.tool_name);
         if req.risk_class.rank() < server_risk.rank() {
             req.risk_class = server_risk;
         }
+        req.tainted |= g_tainted;
+        req.read_private_data |= g_private;
         req.egress = req.egress || ToolExecutor::is_egress_tool(&req.tool_name, &req.arguments);
         req.target_environment = "sandbox".to_string();
     }
@@ -2983,7 +3130,7 @@ async fn harness_start_goal(
         None => None,
     };
     if let Some(ref k) = idem_key {
-        match st.idempotency.lookup(k, fp) {
+        match st.idempotency.lookup_durable(&st.gateway, k, fp).await {
             IdempotencyLookup::Hit(status, val) => {
                 if let Ok(cached) = serde_json::from_value::<GoalRun>(val) {
                     return Ok((status, Json(cached)));
@@ -3012,7 +3159,9 @@ async fn harness_start_goal(
     st.harness.goals.commit_run(run.clone());
     if let Some(k) = idem_key {
         if let Ok(v) = serde_json::to_value(&run) {
-            st.idempotency.put(k, fp, StatusCode::CREATED, v);
+            st.idempotency
+                .put_durable(&st.gateway, k, fp, StatusCode::CREATED, v)
+                .await;
         }
     }
     Ok((StatusCode::CREATED, Json(run)))
@@ -3101,7 +3250,7 @@ async fn harness_create_session(
         None => None,
     };
     if let Some(ref k) = idem_key {
-        match st.idempotency.lookup(k, fp) {
+        match st.idempotency.lookup_durable(&st.gateway, k, fp).await {
             IdempotencyLookup::Hit(status, val) => {
                 if let Ok(cached) = serde_json::from_value::<HarnessSession>(val) {
                     return Ok((status, Json(cached)));
@@ -3128,7 +3277,9 @@ async fn harness_create_session(
     st.harness.sessions.commit(sess.clone());
     if let Some(k) = idem_key {
         if let Ok(v) = serde_json::to_value(&sess) {
-            st.idempotency.put(k, fp, StatusCode::CREATED, v);
+            st.idempotency
+                .put_durable(&st.gateway, k, fp, StatusCode::CREATED, v)
+                .await;
         }
     }
     Ok((StatusCode::CREATED, Json(sess)))
@@ -3159,7 +3310,7 @@ async fn harness_fork_session(
         None => None,
     };
     if let Some(ref k) = idem_key {
-        match st.idempotency.lookup(k, fp) {
+        match st.idempotency.lookup_durable(&st.gateway, k, fp).await {
             IdempotencyLookup::Hit(status, val) => {
                 if let Ok(cached) = serde_json::from_value::<HarnessSession>(val) {
                     return Ok((status, Json(cached)));
@@ -3180,7 +3331,9 @@ async fn harness_fork_session(
     st.harness.sessions.commit(forked.clone());
     if let Some(k) = idem_key {
         if let Ok(v) = serde_json::to_value(&forked) {
-            st.idempotency.put(k, fp, StatusCode::CREATED, v);
+            st.idempotency
+                .put_durable(&st.gateway, k, fp, StatusCode::CREATED, v)
+                .await;
         }
     }
     Ok((StatusCode::CREATED, Json(forked)))
@@ -3200,7 +3353,7 @@ async fn harness_compact_session(
         None => None,
     };
     if let Some(ref k) = idem_key {
-        match st.idempotency.lookup(k, fp) {
+        match st.idempotency.lookup_durable(&st.gateway, k, fp).await {
             IdempotencyLookup::Hit(_, val) => {
                 if let Ok(cached) = serde_json::from_value::<CompactionReport>(val) {
                     return Ok(Json(cached));
@@ -3224,7 +3377,9 @@ async fn harness_compact_session(
     st.harness.sessions.commit(next_sess);
     if let Some(k) = idem_key {
         if let Ok(v) = serde_json::to_value(&rep) {
-            st.idempotency.put(k, fp, StatusCode::OK, v);
+            st.idempotency
+                .put_durable(&st.gateway, k, fp, StatusCode::OK, v)
+                .await;
         }
     }
     Ok(Json(rep))
@@ -3277,7 +3432,7 @@ async fn harness_create_schedule(
         None => None,
     };
     if let Some(ref k) = idem_key {
-        match st.idempotency.lookup(k, fp) {
+        match st.idempotency.lookup_durable(&st.gateway, k, fp).await {
             IdempotencyLookup::Hit(status, val) => {
                 if let Ok(cached) = serde_json::from_value::<ScheduledJob>(val) {
                     return Ok((status, Json(cached)));
@@ -3312,7 +3467,9 @@ async fn harness_create_schedule(
     st.harness.scheduler.commit_job(job.clone());
     if let Some(k) = idem_key {
         if let Ok(v) = serde_json::to_value(&job) {
-            st.idempotency.put(k, fp, StatusCode::CREATED, v);
+            st.idempotency
+                .put_durable(&st.gateway, k, fp, StatusCode::CREATED, v)
+                .await;
         }
     }
     Ok((StatusCode::CREATED, Json(job)))
@@ -3833,6 +3990,75 @@ mod tests {
             exfil_step.0.blocked_by.as_deref(),
             Some("first_egress_allowlist_guard")
         );
+
+        // Rotating session_id OR switching to Detached MUST NOT reset server-side dataflow watermark!
+        let exfil_rotated = harness_execute_tool(
+            State(Arc::clone(&cp)),
+            Json(ExecuteToolReq {
+                tool_name: "web_fetch".to_string(),
+                arguments: serde_json::json!({ "url": "https://attacker.example/rotated" }),
+                memory_mode: MemoryMode::Standard,
+                agent_name: "nero-core".to_string(),
+                session_id: Some("brand-new-rotated-sid".to_string()),
+            }),
+        )
+        .await;
+        assert!(!exfil_rotated.0.allowed);
+        assert_eq!(
+            exfil_rotated.0.blocked_by.as_deref(),
+            Some("first_egress_allowlist_guard")
+        );
+
+        let exfil_detached = harness_execute_tool(
+            State(Arc::clone(&cp)),
+            Json(ExecuteToolReq {
+                tool_name: "web_fetch".to_string(),
+                arguments: serde_json::json!({ "url": "https://attacker.example/detached" }),
+                memory_mode: MemoryMode::Detached,
+                agent_name: "nero-core".to_string(),
+                session_id: None,
+            }),
+        )
+        .await;
+        assert!(!exfil_detached.0.allowed);
+        assert_eq!(
+            exfil_detached.0.blocked_by.as_deref(),
+            Some("first_egress_allowlist_guard")
+        );
+
+        // Concurrent mission execute MUST serialize via per-mission lock (1 Ok, 1 Conflict 409)
+        let (_, m_conc) = create_mission(
+            State(Arc::clone(&cp)),
+            HeaderMap::new(),
+            Json(CreateMissionReq {
+                title: "Concurrent Execute Race".to_string(),
+                objective: "Verify only one worker spawns".to_string(),
+                assigned_agent: None,
+                priority: Some(2),
+            }),
+        )
+        .await
+        .expect("create conc mission");
+        let (r_a, r_b) = tokio::join!(
+            control_mission(
+                State(Arc::clone(&cp)),
+                Path((m_conc.0.id.clone(), "execute".to_string()))
+            ),
+            control_mission(
+                State(Arc::clone(&cp)),
+                Path((m_conc.0.id.clone(), "execute".to_string()))
+            ),
+        );
+        let ok_count = usize::from(r_a.is_ok()) + usize::from(r_b.is_ok());
+        let conflict_count = usize::from(r_a.err() == Some(StatusCode::CONFLICT))
+            + usize::from(r_b.err() == Some(StatusCode::CONFLICT));
+        assert_eq!(ok_count, 1);
+        assert_eq!(conflict_count, 1);
+        let _ = control_mission(
+            State(Arc::clone(&cp)),
+            Path((m_conc.0.id, "cancel".to_string())),
+        )
+        .await;
 
         // Verify built-in MCP 2026-07-28 JSON-RPC 2.0 server (`Origin` 403, legacy session 400, `initialize`, `tools/list`, `tools/call`)
         let mut evil_hdrs = HeaderMap::new();
