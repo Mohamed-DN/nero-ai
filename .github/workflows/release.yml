@@ -46,7 +46,7 @@ jobs:
       - name: Runtime smoke-verify built binaries (help + fail-closed non-loopback bind)
         run: |
           set -euo pipefail
-          ./target/release/nero --help >/dev/null
+          ./target/release/nero-cli --help >/dev/null
           ./target/release/nero-rust-arena --help >/dev/null
           if NERO_API_BIND=0.0.0.0:8000 ./target/release/nero-apid >/dev/null 2>&1; then
             echo "ERROR: nero-apid allowed non-loopback bind without opt-in!"
@@ -63,9 +63,10 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.meta.outputs.tag }}"
           mkdir -p dist/bin
-          for bin in nero-apid nero-tool-gatewayd nero-gpu-managerd nero-model-routerd nero nero-rust-arena; do
+          for bin in nero-apid nero-tool-gatewayd nero-gpu-managerd nero-model-routerd nero-rust-arena; do
             cp "target/release/${bin}" "dist/bin/${bin}"
           done
+          cp target/release/nero-cli dist/bin/nero
           tar -czf "dist/nero-ai-${TAG}-linux-x86_64.tar.gz" -C dist/bin \
             nero-apid nero-tool-gatewayd nero-gpu-managerd nero-model-routerd nero nero-rust-arena
           cargo metadata --locked --format-version 1 > "dist/nero-ai-${TAG}-sbom.json"
