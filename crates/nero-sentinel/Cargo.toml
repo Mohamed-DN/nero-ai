@@ -11,11 +11,16 @@ hex = { workspace = true }
 jiff = { workspace = true }
 nero-contracts = { path = "../nero-contracts" }
 reqwest = { workspace = true }
+rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-postgres = { workspace = true }
+tokio-postgres-rustls = { workspace = true }
 uuid = { workspace = true }
+webpki-roots = { workspace = true }
 
 [lints]
 workspace = true

@@ -372,6 +372,85 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_databases(self):
+        targets = []
+        errors = []
+        requests = []
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/sentinel/fleet"):
+                route.fulfill(
+                    json={
+                        "total_fleet": len(targets),
+                        "matched_count": len(targets),
+                        "alphabet_counts": {},
+                        "gateway_rollups": [],
+                        "items": targets,
+                    }
+                )
+            elif path.endswith("/fleet/audit"):
+                ok = {"status": "pass", "issues": [], "not_measured": []}
+                found = [
+                    {"code": "connections", "value": 91.4, "message": "Connections used: 91.4%"},
+                    {"code": "future_check", "value": None, "message": "A newer check"},
+                ]
+                report = dict.fromkeys(("census", "performance", "replication", "best_practices"), ok)
+                report["capacity"] = {**ok, "status": "warning", "issues": found}
+                route.fulfill(json=[{"database": "orders", "overall": "warning", **report}])
+            elif "/sentinel/targets" in path:
+                requests.append((req.method, path, req.headers.get("x-nero-admin-token")))
+                if not req.headers.get("x-nero-admin-token"):
+                    route.fulfill(status=401, body="admin token required")
+                elif req.method == "DELETE":
+                    targets.clear()
+                    route.fulfill(status=204)
+                elif path.endswith("/check"):
+                    targets[0].update(state="offline", error="<b>connection refused</b>")
+                    route.fulfill(json=targets[0])
+                else:
+                    targets.append({**req.post_data_json, "state": "unknown", "error": None, "problems": []})
+                    route.fulfill(status=201, json={"target": targets[0], "persisted": True})
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 390, "height": 840})
+            page.set_default_timeout(4500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.evaluate("setLang('it'); switchView('sentinel')")
+            page.wait_for_selector("text=Nessun database registrato")
+            page.click("#targetPanel summary")
+            page.fill("#targetForm [name=name]", "orders")
+            page.fill("#targetForm [name=host]", "orders.example.com")
+            page.fill("#targetForm [name=username]", "nero_monitor")
+            page.fill("#targetForm [name=credential_ref]", "ORDERS_DB")
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.click("#targetForm button")
+            page.wait_for_selector("text=Inserisci prima il token amministratore")
+            page.evaluate("document.getElementById('adminTokenInput').value = 'secret'")
+            page.click("#targetForm button")
+            page.wait_for_selector("#fleetList >> text=Non verificato")
+            self.assertEqual(targets[0]["port"], 5432)
+            self.assertNotIn("database", targets[0])
+            page.click("[data-target-action=check]")
+            page.wait_for_selector("#fleetList >> text=<b>connection refused</b>")
+            page.evaluate("runFleetAudit()")
+            page.wait_for_selector("text=Capacità: Attenzione · Connessioni al 91% · A newer check")
+            page.evaluate("loadFleet()")
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.click("[data-target-action=remove]")
+            page.wait_for_selector("text=Nessun database registrato")
+            self.assertEqual(requests[-1], ("DELETE", "/api/v1/sentinel/targets/orders", "secret"))
+            self.assertEqual(errors, [])
+            browser.close()
+
 
 if __name__ == "__main__":
     unittest.main()
