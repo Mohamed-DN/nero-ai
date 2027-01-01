@@ -441,6 +441,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reply_written_after_outside_text_is_not_remembered() {
+        for path in ["/api/v1/chat", "/api/v1/chat/stream"] {
+            for tainted in [false, true] {
+                let (st, _) = with_curious_model().await;
+                let chats = &st.harness.sessions;
+                let chat = chats.create("renewal", "general", MemoryChoice::All);
+                let read = nero_harness::SessionEventInput {
+                    role: "assistant".into(),
+                    content: "what a page said".into(),
+                    tainted,
+                    ..Default::default()
+                };
+                chats.append(&chat.id, read);
+                let body = json!({ "message": "and kumquat?", "profile": "general",
+                    "session_id": chat.id });
+                let (status, _) = send(&st, "POST", path, body).await;
+                assert_eq!(status, StatusCode::OK);
+                let items = st.memory.list_items();
+                let episode = items
+                    .iter()
+                    .find(|item| item.content.contains("and kumquat?"))
+                    .expect("the question is remembered");
+                assert_eq!(episode.trust, MemoryTrust::Internal);
+                assert_eq!(episode.content.contains("Noted."), !tainted, "{path}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_request_without_a_choice_uses_the_one_in_force() {
         let (st, seen) = with_curious_model().await;
         let (status, _) = send(

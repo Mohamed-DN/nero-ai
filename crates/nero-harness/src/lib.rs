@@ -29,7 +29,8 @@ pub mod tools;
 pub mod wasm_sandbox;
 
 pub use agent_loop::{
-    run_agent_turn, AgentTurnInput, AgentTurnOutput, EphemeralTurn, ToolTraceEntry,
+    recalls_outside_text, run_agent_turn, AgentTurnInput, AgentTurnOutput, EphemeralTurn,
+    ToolTraceEntry,
 };
 pub use database_tools::{Asker, DatabaseTools};
 pub use goal_loop::{

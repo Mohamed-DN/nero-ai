@@ -170,3 +170,8 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 
 ## [2027-01-01] repair | Example names for the local addresses
 - The local addresses end in `nero.localhost`, which browsers open without a hosts file. `NERO_LOCAL_DOMAIN` sets another name for the program, the proxy and the hosts script, now `setup-local-hosts.ps1`. Only that name is accepted as the origin of MCP requests.
+
+## [2027-01-01] repair | The agent's turn
+- **Memory:** what NERO answers is no longer kept with the operator's own trust, and an answer written after reading outside text is not kept. An earlier chat that had read outside text counts as outside text when a search brings it back. NERO's own tools cannot be called through its MCP server to skip the checks of the chat.
+- **Answers:** the last round asks for an answer, without tools, and is never empty. A call with unreadable arguments goes back to the model and does not run. A tool result over 24,000 characters is cut, and says so.
+- **Goals:** a step that the model did not answer is recorded as not done. It was recorded as done.

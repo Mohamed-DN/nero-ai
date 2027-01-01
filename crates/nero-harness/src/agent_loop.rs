@@ -30,6 +30,14 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::task::JoinSet;
 
+/// The most characters of one tool result that reach the model. A long page or table would push
+/// the question and the earlier steps out of a small context window.
+const MAX_TOOL_RESULT_CHARS: usize = 24_000;
+
+/// Said when the model ends its last round without a word, so that an answer is never empty.
+const NO_ANSWER: &str = "I did not reach an answer: the model ended without writing one. \
+     The steps I took are listed with this reply. Ask me to go on, or ask for a smaller part.";
+
 /// Volatile client-provided chat turn (used in Ghost / Blackbox sessions without server persistence).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EphemeralTurn {
@@ -99,6 +107,8 @@ struct ParsedToolCall {
     id: String,
     name: String,
     arguments: serde_json::Value,
+    /// Why the arguments could not be read. Such a call never runs.
+    unreadable: Option<String>,
 }
 
 /// Executes an end-to-end grounded agent turn with 3-tier KV-cacheable prompts,
@@ -214,13 +224,16 @@ pub async fn run_agent_turn(
             .filter(|s| !s.is_empty() && *s != "auto")
             .map(ToString::to_string);
 
+        // The last round has no tools: what it asked for could not run, and the answer is due.
+        // Leaving them out also works with servers that ignore `tool_choice: "none"`.
+        let tools = tools_payload.clone().filter(|_| round + 1 < max_rounds);
         let req = ChatCompletionRequest {
             model: input.profile.to_string(),
             messages: messages.clone(),
             temperature: input.temperature.or(Some(0.2)),
             max_tokens: input.max_tokens.or(Some(2048)),
-            tools: tools_payload.clone(),
-            tool_choice: tools_payload.as_ref().map(|_| serde_json::json!("auto")),
+            tool_choice: tools.as_ref().map(|_| serde_json::json!("auto")),
+            tools,
             reasoning_effort: effort,
             no_cache: !input.access.mode.allows_telemetry_persist(),
         };
@@ -252,11 +265,12 @@ pub async fn run_agent_turn(
         };
 
         if calls.is_empty() {
-            final_reply = if !content_str.trim().is_empty() {
-                content_str.to_string()
-            } else {
-                reasoning_str.to_string()
-            };
+            let said = without_tool_calls(content_str);
+            final_reply = [said.as_str(), reasoning_str, NO_ANSWER]
+                .into_iter()
+                .find(|text| !text.trim().is_empty())
+                .unwrap_or(NO_ANSWER)
+                .to_string();
             break;
         }
 
@@ -276,11 +290,39 @@ pub async fn run_agent_turn(
                 );
             }
         }
+        // Chat templates parse these arguments again: unreadable ones would fail the next request.
+        for call in assistant_msg["tool_calls"]
+            .as_array_mut()
+            .into_iter()
+            .flatten()
+        {
+            if read_arguments(&call["function"]["arguments"]).is_err() {
+                call["function"]["arguments"] = serde_json::json!("{}");
+            }
+        }
         messages.push(assistant_msg);
 
         // Runaway-Guard: detect exact duplicate (tool_name, args) loops before execution!
         let mut runnable = Vec::new();
         for (idx, call) in calls.into_iter().enumerate() {
+            if let Some(ref why) = call.unreadable {
+                let refusal = crate::mcp_bridge::ToolDispatchResult {
+                    allowed: false,
+                    blocked_by: Some("argument_check".to_string()),
+                    reason: format!("arguments_not_a_json_object: {why}. Send the call again."),
+                    sanitized_output: serde_json::json!({}),
+                };
+                record_tool_result(
+                    round,
+                    false,
+                    call,
+                    refusal,
+                    0,
+                    &mut tool_traces,
+                    &mut messages,
+                );
+                continue;
+            }
             let sig = tool_call_signature(&call.name, &call.arguments);
             if !seen_signatures.insert(sig) {
                 runaway_breaks = runaway_breaks.saturating_add(1);
@@ -370,7 +412,7 @@ pub async fn run_agent_turn(
                 update_dataflow_flags(
                     &call.name,
                     &call.arguments,
-                    res.allowed,
+                    &res,
                     &mut read_private_data,
                     &mut tainted,
                 );
@@ -410,7 +452,7 @@ pub async fn run_agent_turn(
                 update_dataflow_flags(
                     &call.name,
                     &call.arguments,
-                    res.allowed,
+                    &res,
                     &mut read_private_data,
                     &mut tainted,
                 );
@@ -491,20 +533,29 @@ pub fn can_execute_round_in_parallel(
     !(has_taint_source && (cur_private || has_private_read || cur_tainted))
 }
 
+/// True when an earlier chat that had read outside text is among the results of a search.
+/// Its words may be those of a web page, so they count as outside text here too.
+#[must_use]
+pub fn recalls_outside_text(output: &serde_json::Value) -> bool {
+    output["results"]
+        .as_array()
+        .is_some_and(|hits| hits.iter().any(|hit| hit["tainted"] == true))
+}
+
 fn update_dataflow_flags(
     tool_name: &str,
     args: &serde_json::Value,
-    allowed: bool,
+    res: &crate::mcp_bridge::ToolDispatchResult,
     read_private_data: &mut bool,
     tainted: &mut bool,
 ) {
-    if !allowed {
+    if !res.allowed {
         return;
     }
     if is_private_read_tool(tool_name) {
         *read_private_data = true;
     }
-    if is_taint_source_tool(tool_name, args) {
+    if is_taint_source_tool(tool_name, args) || recalls_outside_text(&res.sanitized_output) {
         *tainted = true;
     }
 }
@@ -573,7 +624,7 @@ fn record_tool_result(
     });
 
     let tool_msg_content = if res.allowed {
-        tool_json_str
+        fit_to_prompt(tool_json_str)
     } else {
         serde_json::json!({
             "ok": false,
@@ -592,12 +643,65 @@ fn record_tool_result(
     }));
 }
 
+fn fit_to_prompt(text: String) -> String {
+    let total = text.chars().count();
+    if total <= MAX_TOOL_RESULT_CHARS {
+        return text;
+    }
+    let start: String = text.chars().take(MAX_TOOL_RESULT_CHARS).collect();
+    format!(
+        "{start}\n[Cut here: {MAX_TOOL_RESULT_CHARS} of {total} characters. \
+         Ask for a narrower part to read the rest.]"
+    )
+}
+
+/// Reads the arguments of a tool call: an object, or its JSON text. None at all is an empty object.
+fn read_arguments(raw: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let value = match raw {
+        serde_json::Value::String(text) if text.trim().is_empty() => serde_json::Value::Null,
+        serde_json::Value::String(text) => {
+            serde_json::from_str(text).map_err(|error| error.to_string())?
+        }
+        other => other.clone(),
+    };
+    match value {
+        serde_json::Value::Null => Ok(serde_json::json!({})),
+        serde_json::Value::Object(_) => Ok(value),
+        _ => Err("another kind of value".to_string()),
+    }
+}
+
+/// The text of a reply without the tool calls some models write inside it.
+fn without_tool_calls(content: &str) -> String {
+    let mut out = String::new();
+    let mut rest = content;
+    while let Some((before, after)) = rest.split_once("<tool_call>") {
+        out.push_str(before);
+        rest = after.split_once("</tool_call>").map_or("", |(_, end)| end);
+    }
+    out.push_str(rest);
+    out
+}
+
 fn tool_call_signature(name: &str, args: &serde_json::Value) -> String {
     let mut h = Sha256::new();
     h.update(name.as_bytes());
     h.update(b"|");
     h.update(serde_json::to_string(args).unwrap_or_default().as_bytes());
     hex::encode(h.finalize())
+}
+
+fn parsed_call(id: String, name: String, raw: &serde_json::Value) -> ParsedToolCall {
+    let (arguments, unreadable) = match read_arguments(raw) {
+        Ok(arguments) => (arguments, None),
+        Err(why) => (raw.clone(), Some(why)),
+    };
+    ParsedToolCall {
+        id,
+        name,
+        arguments,
+        unreadable,
+    }
 }
 
 fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedToolCall> {
@@ -616,17 +720,7 @@ fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedT
                 .as_str()
                 .map(ToString::to_string)
                 .unwrap_or_else(|| format!("call_{i}"));
-            let args = match &tc["function"]["arguments"] {
-                serde_json::Value::String(s) => serde_json::from_str::<serde_json::Value>(s)
-                    .unwrap_or_else(|_| serde_json::json!({})),
-                other @ serde_json::Value::Object(_) => other.clone(),
-                _ => serde_json::json!({}),
-            };
-            out.push(ParsedToolCall {
-                id,
-                name,
-                arguments: args,
-            });
+            out.push(parsed_call(id, name, &tc["function"]["arguments"]));
         }
     }
     if !out.is_empty() {
@@ -643,15 +737,11 @@ fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedT
         let inner = after[..end].trim();
         if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(inner) {
             if let Some(name) = parsed["name"].as_str() {
-                let arguments = parsed
-                    .get("arguments")
-                    .cloned()
-                    .unwrap_or_else(|| serde_json::json!({}));
-                out.push(ParsedToolCall {
-                    id: format!("xml_call_{idx}"),
-                    name: name.to_string(),
-                    arguments,
-                });
+                out.push(parsed_call(
+                    format!("xml_call_{idx}"),
+                    name.to_string(),
+                    &parsed["arguments"],
+                ));
                 idx += 1;
             }
         }
@@ -663,6 +753,7 @@ fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedT
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session_log::{SessionEventInput, SessionLogStore};
 
     #[test]
     fn parallel_batch_guard_serializes_egress_and_trifecta_mixes() {
@@ -726,5 +817,184 @@ mod tests {
             ),
         ];
         assert!(!can_execute_round_in_parallel(&ext_mcp, false, false));
+    }
+
+    /// A model that answers with `replies` in order and keeps what it was sent.
+    async fn turn_with(
+        replies: Vec<serde_json::Value>,
+        max_tool_rounds: u8,
+        sessions: Arc<SessionLogStore>,
+    ) -> (AgentTurnOutput, Vec<serde_json::Value>) {
+        use nero_contracts::InferenceEngine;
+        use nero_model_router::{BackendTarget, ProfileRoute};
+        use std::sync::Mutex;
+
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&sent);
+        let replies = Arc::new(Mutex::new(replies.into_iter()));
+        let app = axum::Router::new().route(
+            "/v1/chat/completions",
+            axum::routing::post(
+                move |axum::Json(request): axum::Json<serde_json::Value>| async move {
+                    log.lock().expect("log").push(request);
+                    let message = replies.lock().expect("replies").next().expect("a reply");
+                    axum::Json(serde_json::json!({ "choices": [{ "message": message }] }))
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("port");
+        let port = listener.local_addr().expect("address").port();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let router = ModelRouter::new(3, std::time::Duration::from_secs(5));
+        router.register_route(ProfileRoute {
+            profile: "general".into(),
+            primary: BackendTarget {
+                backend_id: "stand-in".into(),
+                model_id: "stand-in".into(),
+                engine: InferenceEngine::LlamaCpp,
+                alignment_variant: AlignmentVariant::Stock,
+                base_url: format!("http://127.0.0.1:{port}/v1"),
+                requires_gpu: false,
+            },
+            fallback: None,
+        });
+        let executor = Arc::new(ToolExecutor::from_env_with_sessions(sessions));
+        let output = run_agent_turn(
+            AgentTurnInput {
+                run_id: "run",
+                profile: "general",
+                routed_agent: "nero",
+                message: "What do we know about the lathe?",
+                history: &[],
+                compacted_summary: None,
+                access: MemoryAccess {
+                    mode: MemoryMode::Standard,
+                    choice: MemoryChoice::All,
+                },
+                enable_tools: true,
+                active_skills: &[],
+                reasoning_effort: None,
+                temperature: None,
+                max_tokens: None,
+                max_tool_rounds,
+                initial_tainted: false,
+                version: "test",
+            },
+            &Arc::new(router),
+            &Arc::new(HookEngine::new()),
+            &Arc::new(ToolGateway::new()),
+            &executor,
+            &Arc::new(PermanentMemoryEngine::new(true)),
+            &Arc::new(SkillCatalog::from_env_or_default()),
+        )
+        .await
+        .map_err(|(status, text)| format!("{status}: {text}"))
+        .expect("a turn");
+        let sent = sent.lock().expect("log").clone();
+        (output, sent)
+    }
+
+    fn calls(name: &str, arguments: &str) -> serde_json::Value {
+        serde_json::json!({ "content": "", "tool_calls": [{
+            "id": "call-1", "type": "function",
+            "function": { "name": name, "arguments": arguments } }] })
+    }
+
+    #[tokio::test]
+    async fn the_last_round_has_no_tools_and_never_ends_in_silence() {
+        let silent = serde_json::json!({ "content":
+            "<tool_call>{\"name\":\"skills_list\",\"arguments\":{}}</tool_call>" });
+        let (output, sent) =
+            turn_with(vec![calls("skills_list", "{}"), silent], 2, Arc::default()).await;
+        assert!(sent[0]["tools"].is_array());
+        assert!(sent[1].get("tools").is_none() && sent[1].get("tool_choice").is_none());
+        assert_eq!(output.reply, NO_ANSWER);
+        assert_eq!(output.tool_traces.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_call_with_broken_arguments_is_sent_back_and_does_not_run() {
+        let broken = calls("memory_write", "{\"subject\": \"lathe\", \"cont");
+        let done = serde_json::json!({ "content": "Done." });
+        let (output, sent) = turn_with(vec![broken, done], 4, Arc::default()).await;
+        let trace = &output.tool_traces[0];
+        assert!(!trace.allowed);
+        assert_eq!(trace.blocked_by.as_deref(), Some("argument_check"));
+        let messages = sent[1]["messages"].as_array().expect("messages");
+        let asked = &messages[messages.len() - 2]["tool_calls"][0]["function"]["arguments"];
+        assert_eq!(asked, "{}");
+        let told = messages[messages.len() - 1]["content"]
+            .as_str()
+            .expect("text");
+        assert!(told.contains("arguments_not_a_json_object"), "{told}");
+        assert_eq!(output.reply, "Done.");
+    }
+
+    #[tokio::test]
+    async fn words_of_an_earlier_chat_that_read_the_web_count_as_outside_text() {
+        for tainted in [false, true] {
+            let replies = vec![
+                calls("session_search", "{\"query\": \"lathe\"}"),
+                serde_json::json!({ "content": "Done." }),
+            ];
+            let sessions = Arc::new(SessionLogStore::new());
+            let chat = sessions.create("lathe", "general", MemoryChoice::All);
+            sessions.append(
+                &chat.id,
+                SessionEventInput {
+                    role: "assistant".into(),
+                    content: "the lathe needs oil".into(),
+                    tainted,
+                    ..Default::default()
+                },
+            );
+            let (output, _) = turn_with(replies, 4, sessions).await;
+            assert!(output.tool_traces[0].output_preview.contains("needs oil"));
+            assert_eq!(output.tainted, tainted);
+        }
+    }
+
+    #[tokio::test]
+    async fn its_own_tools_are_not_reached_around_the_checks_of_the_chat() {
+        for tool in ["web_fetch", "memory_write"] {
+            let arguments = serde_json::json!({ "server_id": "nero-local", "tool_name": tool,
+                "arguments": { "url": "https://example.org" } });
+            let replies = vec![
+                calls("mcp_call", &arguments.to_string()),
+                serde_json::json!({ "content": "Done." }),
+            ];
+            let (output, _) = turn_with(replies, 4, Arc::default()).await;
+            let trace = &output.tool_traces[0];
+            assert!(!trace.allowed, "{tool}");
+            assert_eq!(trace.blocked_by.as_deref(), Some("mcp_local_guard"));
+        }
+    }
+
+    #[test]
+    fn a_long_result_is_cut_and_says_so() {
+        assert_eq!(fit_to_prompt("short".into()), "short");
+        let cut = fit_to_prompt("è".repeat(MAX_TOOL_RESULT_CHARS + 5));
+        assert!(cut.contains("Cut here: 24000 of 24005 characters"));
+        assert!(cut.chars().count() < MAX_TOOL_RESULT_CHARS + 200);
+    }
+
+    #[test]
+    fn arguments_are_read_as_an_object_or_refused() {
+        for empty in [
+            serde_json::json!(null),
+            serde_json::json!(""),
+            serde_json::json!("null"),
+        ] {
+            assert_eq!(read_arguments(&empty), Ok(serde_json::json!({})));
+        }
+        assert!(read_arguments(&serde_json::json!("{\"a\": 1}")).is_ok());
+        assert!(read_arguments(&serde_json::json!("[1]")).is_err());
+        assert!(read_arguments(&serde_json::json!("{\"a\": ")).is_err());
+        assert_eq!(
+            without_tool_calls("a<tool_call>x</tool_call>b<tool_call>y"),
+            "ab"
+        );
     }
 }
