@@ -83,6 +83,10 @@ fn describe(alert: &Alert, lang: Lang) -> String {
     if alert.source == AlertSource::Log {
         return format!("{} {}", alert.code, lang.pick("in the log", "nel log"));
     }
+    // The text of the other system stays in the console: it can name addresses and paths.
+    if alert.source == AlertSource::Monitor {
+        return alert.code.clone();
+    }
     let Some((_, en, it)) = LABELS.iter().find(|(code, ..)| *code == alert.code) else {
         return alert.message.clone();
     };

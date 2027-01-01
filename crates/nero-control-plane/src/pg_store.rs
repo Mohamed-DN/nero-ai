@@ -21,6 +21,7 @@ use nero_harness::{
 use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust};
 use nero_sentinel::alerts::{Alert, AlertStatus, RECENT_RESOLVED};
 use nero_sentinel::fleet::{TargetConfig, TargetReading};
+use nero_sentinel::monitors::MonitorConfig;
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -941,6 +942,69 @@ impl PgStore {
     }
 
     /// Appends one check to the history of a target.
+    /// Adds or replaces another monitoring system.
+    pub async fn upsert_sentinel_monitor(&self, config: &MonitorConfig) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        let json = serde_json::to_value(config).map_err(|e| format!("monitor to JSON: {e}"))?;
+        client
+            .execute(
+                "INSERT INTO sentinel.monitors (name, config) VALUES ($1, $2) \
+                 ON CONFLICT (name) DO UPDATE SET config = EXCLUDED.config, updated_at = now()",
+                &[&config.name, &json],
+            )
+            .await
+            .map_err(|e| format!("PG upsert sentinel.monitors error: {e}"))?;
+        Ok(())
+    }
+
+    /// Removes another monitoring system together with its alerts.
+    pub async fn delete_sentinel_monitor(&self, name: &str) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .execute(
+                "WITH gone AS (DELETE FROM sentinel.alerts WHERE target = $1) \
+                 DELETE FROM sentinel.monitors WHERE name = $1",
+                &[&name],
+            )
+            .await
+            .map_err(|e| format!("PG delete sentinel.monitors error: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn load_sentinel_monitors(&self) -> Result<Vec<MonitorConfig>, String> {
+        if !self.is_configured() {
+            return Ok(Vec::new());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .query("SELECT config FROM sentinel.monitors ORDER BY name", &[])
+            .await
+            .map_err(|e| format!("PG select sentinel.monitors error: {e}"))?
+            .iter()
+            .map(|row| {
+                serde_json::from_value(row.get(0)).map_err(|e| format!("monitor from JSON: {e}"))
+            })
+            .collect()
+    }
+
     pub async fn insert_sentinel_observation(
         &self,
         name: &str,

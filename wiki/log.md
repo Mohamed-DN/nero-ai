@@ -134,3 +134,7 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 ## [2027-01-01] feature | Sentinel reads Oracle databases
 - **Collector:** Oracle targets are checked by `nero-oracle-collector`, a separate program built on Oracle's own Rust driver. Locks, idle transactions, space, recovery area, ASM, archiving, Data Guard, statistics, literals, waits and memory. No view of the Diagnostics or Tuning Pack is read. Design and limits: [ADR-0032](../docs/adr/0032-sentinel-oracle-collector-in-its-own-process.md). Setup: [runbook](../docs/runbooks/register-an-oracle-database.md).
 - **Changed:** checks that make no sense for an engine are no longer listed as not measured.
+
+## [2027-01-01] feature | Sentinel reads Checkmk and Enterprise Manager
+- **Systems:** current problems of Checkmk (REST API, Livestatus or a single agent) and Oracle Enterprise Manager become alerts. Read only. Stored in `sentinel.monitors` (migration 010). Design and limits: [ADR-0033](../docs/adr/0033-sentinel-reads-checkmk-and-enterprise-manager.md). Setup: [runbook](../docs/runbooks/read-checkmk-or-enterprise-manager.md).
+- **CI:** migrations from 010 on are applied too.

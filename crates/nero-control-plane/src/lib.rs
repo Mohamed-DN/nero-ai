@@ -12,6 +12,7 @@ pub mod pg_store;
 mod sentinel_alerts;
 mod sentinel_discovery;
 mod sentinel_inventory;
+mod sentinel_monitors;
 
 use crate::observability::{
     AiTelemetryPoint, ObservabilityEngine, OpenInferenceSpan, PortalEndpointStatus,
@@ -548,6 +549,20 @@ impl NeroControlPlane {
             Err(e) => {
                 rep.errors += 1;
                 eprintln!("[hydrate_from_pg] sentinel.targets load failed: {e}");
+            }
+        }
+        match self.pg.load_sentinel_monitors().await {
+            Ok(monitors) => {
+                for monitor in monitors {
+                    if let Err(e) = self.sentinel.monitors.register(monitor) {
+                        rep.errors += 1;
+                        eprintln!("[hydrate_from_pg] sentinel.monitors row refused: {e}");
+                    }
+                }
+            }
+            Err(e) => {
+                rep.errors += 1;
+                eprintln!("[hydrate_from_pg] sentinel.monitors load failed: {e}");
             }
         }
         match self.pg.load_sentinel_alerts().await {
@@ -1211,6 +1226,22 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route(
             "/api/v1/sentinel/discovery",
             get(sentinel_discovery::discovery_status).post(sentinel_discovery::run_discovery),
+        )
+        .route(
+            "/api/v1/sentinel/monitors",
+            get(sentinel_monitors::list_monitors).post(sentinel_monitors::register_monitor),
+        )
+        .route(
+            "/api/v1/sentinel/monitors/{name}",
+            delete(sentinel_monitors::remove_monitor),
+        )
+        .route(
+            "/api/v1/sentinel/monitors/{name}/check",
+            post(sentinel_monitors::check_monitor),
+        )
+        .route(
+            "/api/v1/sentinel/monitors/{name}/metrics",
+            get(sentinel_monitors::monitor_metrics),
         )
         .route("/api/v1/sentinel/alerts", get(sentinel_alerts::list_alerts))
         .route(

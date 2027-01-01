@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
+use nero_sentinel::monitors::MonitorConfig;
 use nero_sentinel::{
     collector,
     fleet::{audit_database_5_pillars, DatabaseAsset, TargetConfig, TargetReading, TargetState},
@@ -62,6 +63,12 @@ pub(crate) async fn register_target(
         .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
 
     let _changes = st.inventory_lock.lock().await;
+    if st.sentinel.monitors.get(&config.name).is_some() {
+        return Err((
+            StatusCode::CONFLICT,
+            format!("'{}' is the name of a monitoring system", config.name),
+        ));
+    }
     st.pg
         .record_write(
             "sentinel.upsert_target",
@@ -150,6 +157,11 @@ pub(crate) async fn target_history(
         .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))
 }
 
+enum Check {
+    Database(TargetConfig),
+    Monitor(MonitorConfig),
+}
+
 impl NeroControlPlane {
     async fn check_and_record(&self, config: TargetConfig) {
         let reading = collector::collect(&config).await;
@@ -170,17 +182,26 @@ impl NeroControlPlane {
         }
     }
 
-    /// Checks every registered target once, a few at a time. Does nothing while the kill switch
-    /// is on.
+    /// Checks every registered target and reads every other monitoring system once, a few at a
+    /// time. Does nothing while the kill switch is on.
     pub async fn check_all_targets(self: &Arc<Self>) -> usize {
-        let mut pending = self.sentinel.fleet.list().into_iter();
+        let databases = self.sentinel.fleet.list().into_iter();
+        let monitors = self.sentinel.monitors.list().into_iter();
+        let mut pending = databases
+            .map(|asset| Check::Database(asset.config))
+            .chain(monitors.map(|monitor| Check::Monitor(monitor.config)));
         let mut running = JoinSet::new();
         let mut checked = 0;
         loop {
             while running.len() < MAX_PARALLEL_CHECKS && !self.gateway.kill_switch_enabled() {
-                let Some(asset) = pending.next() else { break };
+                let Some(check) = pending.next() else { break };
                 let cp = Arc::clone(self);
-                running.spawn(async move { cp.check_and_record(asset.config).await });
+                running.spawn(async move {
+                    match check {
+                        Check::Database(config) => cp.check_and_record(config).await,
+                        Check::Monitor(config) => cp.read_monitor(config).await,
+                    }
+                });
             }
             match running.join_next().await {
                 Some(Ok(())) => checked += 1,

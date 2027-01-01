@@ -21,6 +21,7 @@ pub mod discovery;
 pub mod fleet;
 pub mod forecaster;
 pub mod hypopg;
+pub mod monitors;
 pub mod proxmox;
 pub mod ralph;
 pub mod sql_guard;
@@ -34,6 +35,7 @@ use fleet::{
 };
 use forecaster::{forecast_series, ForecastRequest, ForecastResult};
 use hypopg::{evaluate_hypothetical_index, HypoPgEvaluationInput, HypoPgRecommendation};
+use monitors::MonitorRegistry;
 use proxmox::{ProxmoxClient, ProxmoxClusterSnapshot};
 use ralph::{RalphDecisionRequest, RalphEngine, RalphVerdict, SignedRunbook};
 use sql_guard::{inspect_sql, SqlGuardMode, SqlGuardVerdict};
@@ -46,6 +48,7 @@ pub struct NeroSentinelEngine {
     pub ralph: RalphEngine,
     pub fleet: FleetRegistry,
     pub alerts: AlertBook,
+    pub monitors: MonitorRegistry,
     pub proxmox: Option<ProxmoxClient>,
 }
 
@@ -57,6 +60,7 @@ impl NeroSentinelEngine {
             ralph: RalphEngine::default(),
             fleet: FleetRegistry::new(),
             alerts: AlertBook::default(),
+            monitors: MonitorRegistry::default(),
             proxmox: ProxmoxClient::from_env(),
         }
     }
