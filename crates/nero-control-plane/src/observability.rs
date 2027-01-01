@@ -21,6 +21,8 @@ use uuid::Uuid;
 
 const MAX_TIMESERIES_POINTS: usize = 500;
 const QDRANT_COLLECTION: &str = "nero_memory_v6";
+/// Scripts and procedures, apart from the memory items.
+const QDRANT_LIBRARY: &str = "nero_library";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiTelemetryPoint {
@@ -361,6 +363,69 @@ impl ObservabilityEngine {
                 error: Some(format!("Qdrant connection error: {e}")),
             },
         }
+    }
+
+    pub(crate) fn has_qdrant(&self) -> bool {
+        self.qdrant_url.is_some()
+    }
+
+    async fn qdrant(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<(), String> {
+        let base = self
+            .qdrant_url
+            .as_deref()
+            .ok_or("Qdrant is not configured")?;
+        let answer = self
+            .http
+            .request(method, format!("{base}/collections/{QDRANT_LIBRARY}{path}"))
+            .json(body)
+            .timeout(Duration::from_secs(30))
+            .send()
+            .await
+            .map_err(|e| format!("Qdrant: {e}"))?;
+        let status = answer.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        let said: String = answer
+            .text()
+            .await
+            .unwrap_or_default()
+            .chars()
+            .take(200)
+            .collect();
+        Err(format!("Qdrant answered {status}: {said}"))
+    }
+
+    /// Creates the collection of the library, and removes the points of documents that are gone.
+    pub(crate) async fn keep_only_documents(&self, documents: &[String]) -> Result<(), String> {
+        let wanted = serde_json::json!({ "vectors": { "size": 1024, "distance": "Cosine" } });
+        if let Err(e) = self.qdrant(reqwest::Method::PUT, "", &wanted).await {
+            // 409: it exists already.
+            if !e.contains("409") {
+                return Err(e);
+            }
+        }
+        for field in ["area", "document", "engine", "kind"] {
+            let index = serde_json::json!({ "field_name": field, "field_schema": "keyword" });
+            self.qdrant(reqwest::Method::PUT, "/index?wait=true", &index)
+                .await?;
+        }
+        let gone = serde_json::json!({
+            "filter": { "must_not": [{ "key": "document", "match": { "any": documents } }] }
+        });
+        self.qdrant(reqwest::Method::POST, "/points/delete?wait=true", &gone)
+            .await
+    }
+
+    pub(crate) async fn copy_points(&self, points: &[serde_json::Value]) -> Result<(), String> {
+        let body = serde_json::json!({ "points": points });
+        self.qdrant(reqwest::Method::PUT, "/points?wait=true", &body)
+            .await
     }
 
     pub async fn search_qdrant(

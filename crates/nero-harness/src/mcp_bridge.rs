@@ -199,6 +199,8 @@ fn default_allowed_tools_for_agent(agent_name: &str) -> Vec<String> {
             "alerts_list".to_string(),
             "alert_read".to_string(),
             "notes_search".to_string(),
+            "scripts_search".to_string(),
+            "script_read".to_string(),
         ];
     }
     vec![
@@ -221,6 +223,8 @@ fn default_allowed_tools_for_agent(agent_name: &str) -> Vec<String> {
         "alerts_list".to_string(),
         "alert_read".to_string(),
         "notes_search".to_string(),
+        "scripts_search".to_string(),
+        "script_read".to_string(),
         "change_propose".to_string(),
         "sandbox.*".to_string(),
         "postgres.*".to_string(),

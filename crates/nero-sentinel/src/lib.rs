@@ -24,6 +24,7 @@ pub mod discovery;
 pub mod fleet;
 pub mod forecaster;
 pub mod hypopg;
+pub mod library;
 pub mod monitors;
 pub mod notes;
 pub mod proxmox;

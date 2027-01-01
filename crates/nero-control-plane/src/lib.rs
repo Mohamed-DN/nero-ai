@@ -8,6 +8,7 @@
 //! - World Model + Persistent Goals + Bounded Spawner + MAST Guard + 11-Stage RSI + Dreaming + Arenas
 
 mod approvals;
+mod library;
 mod memory_choice;
 pub mod observability;
 pub mod pg_store;
@@ -343,6 +344,7 @@ pub struct NeroControlPlane {
     inventory_lock: tokio::sync::Mutex<()>,
     notices: sentinel_alerts::Notices,
     approvals: Arc<approvals::ApprovalDesk>,
+    library: library::Library,
     /// Held while the model works on a diagnosis.
     diagnosing: tokio::sync::Mutex<()>,
     /// Result of the last search for databases, locked while one is running.
@@ -404,6 +406,7 @@ impl NeroControlPlane {
             inventory_lock: tokio::sync::Mutex::new(()),
             notices: sentinel_alerts::Notices::from_env(),
             approvals: Arc::default(),
+            library: library::Library::from_env(),
             diagnosing: tokio::sync::Mutex::new(()),
             discovery: tokio::sync::Mutex::new(None),
             idempotency: IdempotencyCache::new(),
@@ -1345,6 +1348,9 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
             "/api/v1/sentinel/notes/{name}",
             delete(sentinel_notes::delete_note),
         )
+        .route("/api/v1/library", get(library::view_library))
+        .route("/api/v1/library/search", get(library::search))
+        .route("/api/v1/library/refresh", post(library::refresh))
         .route("/api/v1/approvals", get(approvals::list_approvals))
         .route("/api/v1/approvals/{id}/approve", post(approvals::approve))
         .route("/api/v1/approvals/{id}/reject", post(approvals::reject))

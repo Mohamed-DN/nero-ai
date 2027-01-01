@@ -150,3 +150,6 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 ## [2027-01-01] feature | Work and personal memory
 - **Choice:** all, only work or only personal, above the chat. It decides what is read and where new things are saved. A new Memory page sorts what has no area. Migration 013, to apply together with this version. Design and limits: [ADR-0036](../docs/adr/0036-work-and-personal-memory.md).
 - **Repaired:** only the oldest 500 memories were loaded, replaced memories came back after a restart, each chat hid the previous one, and memories written by tools were lost at restart.
+
+## [2027-01-01] feature | The operator's scripts and procedures can be searched
+- **Library:** folders of `.sql`, `.md` and `.txt` files are read, cut at headings and statements, and searched by meaning and words. Each script says whether it only reads and whether it needs a paid Oracle option. Nothing is run. Qdrant gets a copy. Design and limits: [ADR-0035](../docs/adr/0035-library-of-scripts-and-procedures.md). Setup: [runbook](../docs/runbooks/add-scripts-and-procedures.md).

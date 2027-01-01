@@ -1,5 +1,6 @@
 //! Diagnosis of an alert: checks it again, gathers the facts and the notes, asks the local model.
 
+use crate::library::search_library;
 use crate::pg_store::PgStore;
 use crate::sentinel_inventory::{require_admin, ApiError};
 use crate::sentinel_notes::search_notes;
@@ -9,10 +10,11 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
+use nero_contracts::MemoryChoice;
 use nero_model_router::ChatCompletionRequest;
 use nero_sentinel::{
     alerts::{Alert, AlertSource},
-    diagnosis::{self, Diagnosis, Recheck, Verdict},
+    diagnosis::{self, Diagnosis, Recheck, ScriptHint, Verdict},
     fleet::{audit_database_5_pillars, DbEngine, TargetState},
     notes::{Note, NoteEngine},
 };
@@ -22,6 +24,7 @@ use std::sync::Arc;
 /// One day at the usual pace of a check every five minutes.
 const HISTORY: i64 = 288;
 const MAX_NOTES: usize = 2;
+const MAX_SCRIPTS: usize = 3;
 const MAX_ANSWER_TOKENS: u32 = 2000;
 
 #[derive(Debug, Deserialize)]
@@ -129,12 +132,32 @@ impl NeroControlPlane {
         let mut result = diagnosis::judge_by_rules(&alert, recheck, facts, &notes);
         // Nothing is left to explain when the check passes.
         if result.verdict != Verdict::Over {
+            let about = notes.first().map_or("", |n| n.title.as_str());
+            let query = format!("{about} {}", alert.message);
+            result.scripts = self.related_scripts(&query, engine).await;
             self.ask_model(&mut result, &notes, language).await;
         }
         self.save_alerts().await;
         let saved = self.pg.save_diagnosis(&result).await;
         let _ = self.pg.record_write("sentinel.save_diagnosis", saved);
         Ok(result)
+    }
+
+    async fn related_scripts(&self, query: &str, engine: Option<NoteEngine>) -> Vec<ScriptHint> {
+        let choice = MemoryChoice::Work;
+        search_library(&self.pg, &self.router, choice, query, engine, MAX_SCRIPTS)
+            .await
+            .map(|found| if found.far { Vec::new() } else { found.parts })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|part| ScriptHint {
+                source: part.source,
+                title: part.title,
+                first_line: part.first_line,
+                only_reads: part.only_reads,
+                licensed: part.licensed,
+            })
+            .collect()
     }
 
     async fn check_again(&self, alert: &Alert) -> Recheck {

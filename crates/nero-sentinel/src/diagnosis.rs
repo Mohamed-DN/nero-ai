@@ -63,6 +63,16 @@ pub struct Step {
     pub from_note: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScriptHint {
+    pub source: String,
+    pub title: String,
+    pub first_line: i64,
+    /// `None` for a procedure.
+    pub only_reads: Option<bool>,
+    pub licensed: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Diagnosis {
     pub id: String,
@@ -82,6 +92,9 @@ pub struct Diagnosis {
     pub cited: Vec<String>,
     /// Names of the notes that were consulted.
     pub notes: Vec<String>,
+    /// Scripts and procedures of the operator that are about the same thing.
+    #[serde(default)]
+    pub scripts: Vec<ScriptHint>,
     pub model: Option<String>,
     /// Why the model was not used, or why its verdict was not.
     pub problem: Option<String>,
@@ -241,6 +254,7 @@ pub fn judge_by_rules(
         facts,
         cited: Vec::new(),
         notes: notes.iter().map(|n| n.name.clone()).collect(),
+        scripts: Vec::new(),
         model: None,
         problem: None,
     }
