@@ -372,6 +372,90 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_alerts(self):
+        base = {
+            "target": "orders",
+            "message": "",
+            "value": None,
+            "context": [],
+            "occurrences": 1,
+            "status": "open",
+            "opened_at": "2027-01-01T08:00:00Z",
+            "resolved_at": None,
+        }
+        active = [
+            {
+                **base,
+                "id": "a1",
+                "source": "check",
+                "code": "connections",
+                "value": 96.2,
+                "severity": "critical",
+            },
+            {
+                **base,
+                "id": "a2",
+                "source": "log",
+                "code": "ORA-04031",
+                "severity": "critical",
+                "occurrences": 3,
+                "context": ["<img src=x onerror=alert(1)>"],
+            },
+        ]
+        resolved = []
+        errors = []
+        calls = []
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path == "/api/v1/sentinel/alerts":
+                status = {"telegram": False, "daily_report": False, "last_error": None}
+                route.fulfill(json={"active": active, "resolved": resolved, "notifications": status})
+            elif path.startswith("/api/v1/sentinel/alerts/"):
+                calls.append(path)
+                if path.endswith("/acknowledge"):
+                    active[0]["status"] = "acknowledged"
+                else:
+                    resolved.append(
+                        {**active.pop(), "status": "resolved", "resolved_at": "2027-01-01T09:00:00Z"}
+                    )
+                route.fulfill(json={})
+            elif path.endswith("/notifications/test"):
+                route.fulfill(status=204)
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 390, "height": 840})
+            page.set_default_timeout(4500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.evaluate("setLang('it'); switchView('sentinel')")
+            page.evaluate("document.getElementById('adminTokenInput').value = 'secret'")
+            page.wait_for_selector("text=Connessioni al 96%")
+            page.wait_for_selector("text=Telegram non è configurato.")
+            self.assertEqual(page.locator("[data-alert-action=resolve]").count(), 1)
+            page.click("#alertList summary")
+            page.wait_for_selector("pre:has-text('<img src=x')")
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.click("[data-alert=a1][data-alert-action=acknowledge]")
+            page.wait_for_selector("text=Preso in carico")
+            page.click("[data-alert=a2][data-alert-action=resolve]")
+            page.wait_for_selector("#alertHistory:not([hidden])")
+            self.assertEqual(page.inner_text("#alertCount"), "1")
+            page.click("text=Messaggio di prova")
+            page.wait_for_selector("text=Messaggio inviato")
+            self.assertEqual(
+                calls, ["/api/v1/sentinel/alerts/a1/acknowledge", "/api/v1/sentinel/alerts/a2/resolve"]
+            )
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_databases(self):
         targets = []
         errors = []

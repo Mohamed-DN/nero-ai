@@ -122,3 +122,8 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 - **Inventory:** the three invented databases are gone. Targets are registered with the admin token, stored in `sentinel.targets` and checked on a schedule. Design and limits: [ADR-0029](../docs/adr/0029-sentinel-real-inventory-and-read-only-collector.md).
 - **SQL guard:** quoted function names, PostgreSQL escape strings, Oracle `q` quotes, nested comments and `WITH ... INTO` are now read the way the servers read them.
 - **AWR pack:** the query joined two different statistic identifiers. It now works per instance, skips intervals with a restart, includes DB time, and is marked as needing the Oracle Diagnostics Pack. Run on Oracle Free.
+
+## [2027-01-01] feature | Sentinel alerts, Telegram and daily report
+- **Alerts:** findings and log signatures open one alert each, kept in `sentinel.alerts` (migration 009). Check alerts close on their own, log alerts by hand. Design and limits: [ADR-0030](../docs/adr/0030-sentinel-alerts-telegram-and-daily-report.md).
+- **Messages:** critical alerts go to Telegram, warnings to the daily report. Setup: [runbook](../docs/runbooks/receive-alerts-on-telegram.md).
+- **Changed:** `POST /api/v1/sentinel/watch-log` needs the admin token. A session counts as blocked after 30 s.

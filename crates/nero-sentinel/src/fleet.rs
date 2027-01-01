@@ -100,14 +100,18 @@ pub enum TargetConfigError {
     Text,
 }
 
+/// 1 to 63 letters, digits, `.`, `_` or `-`.
+#[must_use]
+pub fn is_valid_target_name(name: &str) -> bool {
+    (1..=63).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
 impl TargetConfig {
     pub fn validate(&self) -> Result<(), TargetConfigError> {
-        let name_ok = (1..=63).contains(&self.name.len())
-            && self
-                .name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
-        if !name_ok {
+        if !is_valid_target_name(&self.name) {
             return Err(TargetConfigError::Name);
         }
         let host_ok = (1..=253).contains(&self.host.len())
@@ -259,6 +263,8 @@ pub struct FleetQueryResult {
 pub struct Finding {
     /// Stable name of the check, for translation and for recognising the same finding later.
     pub code: String,
+    /// `Warning` or `Critical`.
+    pub status: ComplianceStatus,
     pub value: Option<f64>,
     /// English text for logs and API clients.
     pub message: String,
@@ -537,6 +543,7 @@ impl Pillar {
         }
         self.issues.push(Finding {
             code: code.to_string(),
+            status,
             value,
             message,
         });
@@ -682,6 +689,10 @@ pub fn audit_database_5_pillars(db: &DatabaseAsset) -> DatabaseComplianceReport 
             reading.replication_lag_seconds,
             limit,
         );
+    } else if reading.replication_mode.is_none() {
+        replication
+            .not_measured
+            .extend(["replication_down", "replication_lag"].map(str::to_string));
     }
     replication.fault(
         Critical,

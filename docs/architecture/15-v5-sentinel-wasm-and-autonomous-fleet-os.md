@@ -121,7 +121,7 @@ Inspired by `crystaldba/postgres-mcp` and `isdaniel/pgtuner_mcp`, NERO never gue
 - **Fail-Closed Sandbox Chaos Injector:** Tests Sentinel & Watcher end-to-end with controlled CPU spike, lock contention, or connection flood scenarios — **hard-rejecting** any target whose `environment != "sandbox"`!
 
 ### 3.6.1 Inventory & Collector
-The registry starts empty and holds only databases registered by the operator; `nero-sentinel::collector` reads the PostgreSQL ones. A value that was not measured is reported as not measured. See [ADR-0029](../adr/0029-sentinel-real-inventory-and-read-only-collector.md) and the [runbook](../runbooks/register-a-database.md).
+The registry starts empty and holds only databases registered by the operator; `nero-sentinel::collector` reads the PostgreSQL ones. A value that was not measured is reported as not measured. See [ADR-0029](../adr/0029-sentinel-real-inventory-and-read-only-collector.md) and the [runbook](../runbooks/register-a-database.md). Findings become alerts, with Telegram messages and a daily report: [ADR-0030](../adr/0030-sentinel-alerts-telegram-and-daily-report.md).
 
 ### 3.7 Ecosystem Interoperability (NeroFs, NeroNet, Sovereign Homelab)
 - **`NeroFs`:** Future drop-in backend for `nero-memory::artifacts::ClaimCheckStore` (WAL-backed content-addressed storage for large AWR/forensic dumps).

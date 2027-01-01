@@ -19,6 +19,7 @@ use nero_harness::{
     SessionEvent,
 };
 use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust};
+use nero_sentinel::alerts::{Alert, AlertStatus, RECENT_RESOLVED};
 use nero_sentinel::fleet::{TargetConfig, TargetReading};
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -898,7 +899,7 @@ impl PgStore {
         Ok(())
     }
 
-    /// Removes a target together with its history.
+    /// Removes a target together with its history and its alerts.
     pub async fn delete_sentinel_target(&self, name: &str) -> Result<(), String> {
         if !self.is_configured() {
             return Ok(());
@@ -909,7 +910,11 @@ impl PgStore {
             .as_ref()
             .ok_or_else(|| "PG client unavailable".to_string())?;
         client
-            .execute("DELETE FROM sentinel.targets WHERE name = $1", &[&name])
+            .execute(
+                "WITH gone AS (DELETE FROM sentinel.alerts WHERE target = $1) \
+                 DELETE FROM sentinel.targets WHERE name = $1",
+                &[&name],
+            )
             .await
             .map_err(|e| format!("PG delete sentinel.targets error: {e}"))?;
         Ok(())
@@ -991,8 +996,98 @@ impl PgStore {
             .collect()
     }
 
-    /// Keeps 30 days of checks.
-    pub async fn prune_sentinel_observations(&self) -> Result<(), String> {
+    /// Writes the current version of an alert.
+    pub async fn save_sentinel_alert(&self, alert: &Alert) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let mut guard = self.client.lock().await;
+        let client = guard
+            .as_mut()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        let json = serde_json::to_value(alert).map_err(|e| format!("alert to JSON: {e}"))?;
+        let save = async {
+            let tx = client.transaction().await?;
+            if alert.status != AlertStatus::Resolved {
+                // Left open by a run that could not read its alerts back at start.
+                tx.execute(
+                    "UPDATE sentinel.alerts SET status = 'resolved', resolved_at = now(), \
+                     alert = alert || jsonb_build_object('status', 'resolved', \
+                       'resolved_at', now(), 'pending_notice', NULL) \
+                     WHERE target = $1 AND code = $2 AND status <> 'resolved' AND id <> $3",
+                    &[&alert.target, &alert.code, &alert.id],
+                )
+                .await?;
+            }
+            tx.execute(
+                "INSERT INTO sentinel.alerts \
+                   (id, target, code, status, opened_at, resolved_at, alert) \
+                 VALUES ($1, $2, $3, $4::jsonb->>'status', ($4->>'opened_at')::timestamptz, \
+                   ($4->>'resolved_at')::timestamptz, $4) \
+                 ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status, \
+                   resolved_at = EXCLUDED.resolved_at, alert = EXCLUDED.alert",
+                &[&alert.id, &alert.target, &alert.code, &json],
+            )
+            .await?;
+            tx.commit().await
+        };
+        save.await
+            .map_err(|e: tokio_postgres::Error| format!("PG save sentinel.alerts error: {e}"))
+    }
+
+    /// Unresolved alerts and the latest resolved ones, newest first.
+    pub async fn load_sentinel_alerts(&self) -> Result<Vec<Alert>, String> {
+        if !self.is_configured() {
+            return Ok(Vec::new());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        let rows = client
+            .query(
+                "SELECT alert FROM sentinel.alerts WHERE status <> 'resolved' \
+                 UNION ALL \
+                 (SELECT alert FROM sentinel.alerts WHERE status = 'resolved' \
+                  ORDER BY resolved_at DESC LIMIT $1)",
+                &[&(RECENT_RESOLVED as i64)],
+            )
+            .await
+            .map_err(|e| format!("PG select sentinel.alerts error: {e}"))?;
+        // A row that cannot be read must not hide the others.
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                serde_json::from_value(row.get(0))
+                    .map_err(|e| eprintln!("[pg_store] sentinel.alerts row skipped: {e}"))
+                    .ok()
+            })
+            .collect())
+    }
+
+    /// Whether the report of a day (`YYYY-MM-DD`) was already sent.
+    pub async fn sentinel_report_sent(&self, day: &str) -> Result<bool, String> {
+        if !self.is_configured() {
+            return Ok(false);
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM sentinel.daily_reports WHERE day = $1::text::date)",
+                &[&day],
+            )
+            .await
+            .map(|row| row.get(0))
+            .map_err(|e| format!("PG select sentinel.daily_reports error: {e}"))
+    }
+
+    pub async fn insert_sentinel_report(&self, day: &str, body: &str) -> Result<(), String> {
         if !self.is_configured() {
             return Ok(());
         }
@@ -1003,11 +1098,34 @@ impl PgStore {
             .ok_or_else(|| "PG client unavailable".to_string())?;
         client
             .execute(
-                "DELETE FROM sentinel.observations WHERE observed_at < now() - interval '30 days'",
+                "INSERT INTO sentinel.daily_reports (day, body) VALUES ($1::text::date, $2) \
+                 ON CONFLICT DO NOTHING",
+                &[&day, &body],
+            )
+            .await
+            .map_err(|e| format!("PG insert sentinel.daily_reports error: {e}"))?;
+        Ok(())
+    }
+
+    /// Keeps 30 days of checks and 90 days of resolved alerts.
+    pub async fn prune_sentinel_history(&self) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .execute(
+                "WITH old_alerts AS (DELETE FROM sentinel.alerts \
+                   WHERE status = 'resolved' AND resolved_at < now() - interval '90 days') \
+                 DELETE FROM sentinel.observations WHERE observed_at < now() - interval '30 days'",
                 &[],
             )
             .await
-            .map_err(|e| format!("PG prune sentinel.observations error: {e}"))?;
+            .map_err(|e| format!("PG prune sentinel history error: {e}"))?;
         Ok(())
     }
 

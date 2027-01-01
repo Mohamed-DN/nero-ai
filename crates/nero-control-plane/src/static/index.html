@@ -871,6 +871,16 @@
 
         <!-- VIEW 5: SENTINEL DBA FLEET -->
         <section id="view-sentinel" class="view">
+          <div class="panel" style="margin-bottom:18px;">
+            <div class="panel-head">
+              <h2><span data-i18n="al_title">Alerts</span> <span class="info" tabindex="0" role="img" data-label="al_hint">ⓘ</span></h2>
+              <div class="top-actions"><span class="pill" id="alertCount">0</span>
+                <button onclick="testNotification()" data-i18n="al_test">Test message</button></div>
+            </div>
+            <div id="alertMessage" class="muted" role="status"></div>
+            <div id="alertList" class="muted">…</div>
+            <details id="alertHistory" hidden><summary data-i18n="al_closed">Resolved</summary><div id="alertClosed"></div></details>
+          </div>
           <div class="grid-even">
             <div class="panel">
               <div class="panel-head">
@@ -1128,6 +1138,10 @@
       tools:'Run a tool',plan:'Schedule',saved:'Standard chat · History enabled',overview:'System overview',
       performance:'Inference', emptyHistory:'No conversations yet', failed:'Service unavailable',copy:'Copy',
       copied:'Copied',prompt:'Help me implement ',lastSync:'Last update', streaming:'Receiving…', interrupted:'Incomplete response',
+      al_title:'Alerts',al_closed:'Resolved',al_none:'No open alerts',al_test:'Test message',al_sent:'Message sent',
+      al_hint:'Critical alerts go to Telegram. Warnings go in the daily report.',al_ack:'Acknowledge',al_resolve:'Resolve',
+      al_acked:'Acknowledged',al_log:'{} in the log',al_lines:'Log lines',al_off:'Telegram is not configured.',
+      al_failed:'Last message not sent: ',
       db_add:'Add database',db_save:'Add',db_name:'Name',db_engine:'Engine',db_host:'Host',db_port:'Port',
       db_env:'Environment',db_database:'Database',db_user:'User',db_secret:'Secret name',db_owner:'Owner',
       db_secret_hint:'Name of NERO_SENTINEL_SECRET_<name> on the server. Never type the password here.',
@@ -1177,6 +1191,10 @@
       tools:'Usa strumento',plan:'Pianifica',saved:'Chat standard · Cronologia attiva',overview:'Stato del sistema',
       performance:'Inferenza',emptyHistory:'Nessuna conversazione',failed:'Servizio non disponibile',copy:'Copia',
       copied:'Copiato',prompt:'Aiutami a implementare ',lastSync:'Ultimo aggiornamento',streaming:'In ricezione…',interrupted:'Risposta incompleta',
+      al_title:'Avvisi',al_closed:'Risolti',al_none:'Nessun avviso aperto',al_test:'Messaggio di prova',al_sent:'Messaggio inviato',
+      al_hint:'Gli avvisi critici arrivano su Telegram. Gli altri sono nel rapporto giornaliero.',al_ack:'Prendi in carico',al_resolve:'Risolvi',
+      al_acked:'Preso in carico',al_log:'{} nel log',al_lines:'Righe del log',al_off:'Telegram non è configurato.',
+      al_failed:'Ultimo messaggio non inviato: ',
       db_add:'Aggiungi database',db_save:'Aggiungi',db_name:'Nome',db_engine:'Motore',db_host:'Host',db_port:'Porta',
       db_env:'Ambiente',db_database:'Database',db_user:'Utente',db_secret:'Nome del segreto',db_owner:'Responsabile',
       db_secret_hint:'Nome di NERO_SENTINEL_SECRET_<nome> sul server. Non scrivere qui la password.',
@@ -1397,7 +1415,10 @@
       if (name==='dashboard') refreshAll();
       if (name==='harness') loadSessions();
       if (name==='harness' && !el('goalObjInput').closest('.panel').hidden) loadGoals();
-      if (name==='sentinel') loadFleet().catch(()=>el('fleetList').textContent=t('failed'));
+      if (name==='sentinel') {
+        loadFleet().catch(()=>el('fleetList').textContent=t('failed'));
+        loadAlerts().catch(()=>el('alertList').textContent=t('failed'));
+      }
       if (name==='observability') refreshObservability();
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
       if (btn) btn.classList.add('active');
@@ -2396,8 +2417,50 @@
       }).join('') || `<div class="muted">${t(f.total_fleet ? 'noMatches' : 'db_none')}</div>`;
     }
 
-    async function targetRequest(path, method, body) {
-      const res = await fetch(`/api/v1/sentinel/targets${path}`, {
+    async function loadAlerts() {
+      const res = await fetch('/api/v1/sentinel/alerts');
+      if (!res.ok) throw new Error(res.status);
+      const {active, resolved, notifications} = await res.json();
+      const time = value => new Date(value).toLocaleString(currentLang, {dateStyle:'short', timeStyle:'short'});
+      const row = (a, open) => {
+        const title = a.source === 'log' ? t('al_log').replace('{}', a.code) : finding(a);
+        const when = time(a.opened_at) + (a.resolved_at ? ' → ' + time(a.resolved_at) : '');
+        const lines = a.context.length ? `<details><summary>${t('al_lines')}</summary><pre class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(a.context.join('\n'))}</pre></details>` : '';
+        const button = (action, label) => `<button data-alert-action="${action}" data-alert="${esc(a.id)}">${t(label)}</button>`;
+        const actions = !open ? '' : (a.status === 'acknowledged' ? `<span class="pill">${t('al_acked')}</span>` : button('acknowledge', 'al_ack'))
+          + (a.source === 'log' ? button('resolve', 'al_resolve') : '');
+        return `<div class="row"><div><strong>${esc(a.target)}</strong> · ${esc(title)}<div class="muted">${esc(when)}${a.occurrences > 1 ? ' · ×' + Number(a.occurrences) : ''}</div>${lines}</div>
+          <div class="top-actions"><span class="pill ${a.severity === 'critical' ? 'danger' : 'warn'}">${t(a.severity)}</span>${actions}</div></div>`;
+      };
+      el('alertCount').textContent = active.length;
+      el('alertCount').className = `pill ${active.some(a => a.severity === 'critical') ? 'danger' : active.length ? 'warn' : 'ok'}`;
+      el('alertList').innerHTML = active.map(a => row(a, true)).join('') || `<div class="muted">${t('al_none')}</div>`;
+      el('alertHistory').hidden = !resolved.length;
+      el('alertClosed').innerHTML = resolved.slice(0, 50).map(a => row(a, false)).join('');
+      el('alertMessage').textContent = notifications.last_error ? t('al_failed') + notifications.last_error
+        : notifications.telegram ? '' : t('al_off');
+    }
+
+    async function testNotification() {
+      const message = el('alertMessage');
+      try {
+        await sentinelRequest('', 'POST', undefined, '/api/v1/sentinel/notifications/test');
+        message.textContent = t('al_sent');
+      } catch (error) { message.textContent = error.message; }
+    }
+
+    el('alertList').addEventListener('click', async event => {
+      const button = event.target.closest('[data-alert-action]');
+      if (!button) return;
+      button.disabled = true;
+      try {
+        await sentinelRequest(`/${encodeURIComponent(button.dataset.alert)}/${button.dataset.alertAction}`, 'POST', undefined, '/api/v1/sentinel/alerts');
+        await loadAlerts();
+      } catch (error) { el('alertMessage').textContent = error.message; button.disabled = false; }
+    });
+
+    async function sentinelRequest(path, method, body, base = '/api/v1/sentinel/targets') {
+      const res = await fetch(base + path, {
         method, headers: adminHeaders(), body: body && JSON.stringify(body)
       });
       if (res.status === 401) throw new Error(t('db_admin'));
@@ -2417,7 +2480,7 @@
       config.port = Number(config.port);
       const message = el('fleetMessage');
       try {
-        const saved = await targetRequest('', 'POST', config);
+        const saved = await sentinelRequest('', 'POST', config);
         form.reset();
         targetEngineChanged(form);
         el('targetPanel').open = false;
@@ -2443,9 +2506,9 @@
       button.disabled = true;
       message.textContent = remove ? '' : t('db_checking');
       try {
-        await (remove ? targetRequest(path, 'DELETE') : targetRequest(`${path}/check`, 'POST'));
+        await (remove ? sentinelRequest(path, 'DELETE') : sentinelRequest(`${path}/check`, 'POST'));
         message.textContent = '';
-        await loadFleet();
+        await Promise.all([loadFleet(), loadAlerts()]);
       } catch (error) { message.textContent = error.message; button.disabled = false; }
     });
 

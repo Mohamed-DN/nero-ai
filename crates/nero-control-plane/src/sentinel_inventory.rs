@@ -8,7 +8,7 @@ use axum::{
 };
 use nero_sentinel::{
     collector,
-    fleet::{DatabaseAsset, TargetConfig, TargetReading, TargetState},
+    fleet::{audit_database_5_pillars, DatabaseAsset, TargetConfig, TargetReading, TargetState},
 };
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
@@ -22,7 +22,7 @@ const MAX_PARALLEL_CHECKS: usize = 8;
 const PRUNE_EVERY: Duration = Duration::from_secs(3600);
 const MAX_HISTORY: i64 = 500;
 
-type ApiError = (StatusCode, String);
+pub(crate) type ApiError = (StatusCode, String);
 
 #[derive(Debug, Serialize)]
 pub(crate) struct RegisteredTarget {
@@ -36,14 +36,11 @@ pub(crate) struct HistoryParams {
     limit: Option<i64>,
 }
 
-fn require_admin(st: &NeroControlPlane, headers: &HeaderMap) -> Result<(), ApiError> {
+pub(crate) fn require_admin(st: &NeroControlPlane, headers: &HeaderMap) -> Result<(), ApiError> {
     if st.gateway.verify_admin_headers(headers) {
         Ok(())
     } else {
-        Err((
-            StatusCode::UNAUTHORIZED,
-            "admin token required to manage database targets".to_string(),
-        ))
+        Err((StatusCode::UNAUTHORIZED, "admin token required".to_string()))
     }
 }
 
@@ -107,6 +104,7 @@ pub(crate) async fn remove_target(
         )
         .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
     st.sentinel.fleet.remove(&name);
+    st.sentinel.alerts.forget_target(&name);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -164,6 +162,11 @@ impl NeroControlPlane {
                 .insert_sentinel_observation(&config.name, &reading)
                 .await;
             let _ = self.pg.record_write("sentinel.insert_observation", saved);
+            if let Some(asset) = self.sentinel.fleet.get(&config.name) {
+                self.sentinel
+                    .alerts
+                    .reconcile(&audit_database_5_pillars(&asset), asset.reading.state);
+            }
         }
     }
 
@@ -202,8 +205,8 @@ impl NeroControlPlane {
                 ticker.tick().await;
                 cp.check_all_targets().await;
                 if last_prune.is_none_or(|t| t.elapsed() >= PRUNE_EVERY) {
-                    let pruned = cp.pg.prune_sentinel_observations().await;
-                    let _ = cp.pg.record_write("sentinel.prune_observations", pruned);
+                    let pruned = cp.pg.prune_sentinel_history().await;
+                    let _ = cp.pg.record_write("sentinel.prune_history", pruned);
                     last_prune = Some(std::time::Instant::now());
                 }
             }

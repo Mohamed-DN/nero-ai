@@ -133,7 +133,7 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Execute migrations 000..008 and run live RLS & Privilege Exploit Tests
+      - name: Execute migrations 000..009 and run live RLS & Privilege Exploit Tests
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -301,7 +301,7 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..008
+      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..009
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -432,9 +432,11 @@ jobs:
             | grep -q '"breach_predicted":true'
 
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/watch-log \
-            -H "Content-Type: application/json" \
+            -H "Content-Type: application/json" -H "X-Nero-Admin-Token: $NERO_ADMIN_TOKEN" \
             -d '{"target":"ora-rac-sandbox-01","lines":["checkpoint complete","ORA-04031: unable to allocate shared memory"]}' \
             | grep -q '"matched_signature":"ORA-04031"'
+          curl -fsS http://127.0.0.1:8000/api/v1/sentinel/alerts | grep -q '"code":"ORA-04031"'
+          [ "$(PGPASSWORD=ci_postgres_password psql -h 127.0.0.1 -U postgres -d nero -Atc "SELECT count(*) FROM sentinel.alerts WHERE code = 'ORA-04031'")" = 1 ]
 
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/sql-guard \
             -H "Content-Type: application/json" \
