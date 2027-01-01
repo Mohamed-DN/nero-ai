@@ -219,7 +219,13 @@ fn is_dangerous_function(name: &str) -> bool {
         "PG_BACKUP_",
         "PG_ADVISORY_",
         "PG_TRY_ADVISORY_",
-        "PG_STAT_RESET",
+        "PG_BUFFERCACHE_EVICT",
+        "PG_PREWARM",
+        "PG_LOG_",
+        "PG_START_",
+        "PG_STOP_",
+        "PG_CLEAR_",
+        "PG_RESTORE_",
         "LO_",
         "LOWRITE",
         "DBLINK",
@@ -229,7 +235,10 @@ fn is_dangerous_function(name: &str) -> bool {
         // DBMS_XPLAN only formats plans; every other package can change state.
         return name != "DBMS_XPLAN";
     }
-    EXACT.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p))
+    // `pg_stat_reset`, `pg_stat_statements_reset`, but not the column `stats_reset`
+    (name.starts_with("PG_") && name.contains("_RESET"))
+        || EXACT.contains(&name)
+        || PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
 fn deny(mode: SqlGuardMode, kind: &str, reason: &str) -> SqlGuardVerdict {

@@ -94,6 +94,7 @@ Hard non-negotiable rules:
 - Full support for uncensored, abliterated, and unbound models (Muse Unbound, Qwen4 Uncensored). Never add model-censorship bans; safety lives deterministically outside the LLM (OPA v1, Lifecycle Hooks, MCP SHA-256 pinning, PG19 FORCE RLS, Anti-SSRF).
 - Preserve Ghost (secret_readonly: reads memory, zero writes/traces/cache) and Blackbox (detached: zero reads, zero writes/traces/cache) memory isolation invariants.
 - Keep work and personal memory apart (ADR-0036): every read or write of memories, documents and chunks goes through `PgStore::rows_in` with the choice in force. `tests/memory_areas_live.py` shows it on a real database.
+- A script that changes a database runs only after the operator's approval, with the account for changes, and exactly as shown (ADR-0037). No tool may put statements of its own into such a request.
 - Keep all repository code/docs in English; keep Mission Control (/) and public site (/site) bilingual EN | IT following DESIGN.md.
 - Keep *.darknero.com strictly local loopback (127.0.0.1, auto_https off).
 - Zero OPSEC leaks (no private corporate identifiers, passwords, or SSH keys).

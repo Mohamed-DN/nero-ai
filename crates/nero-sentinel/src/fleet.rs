@@ -74,6 +74,12 @@ pub struct TargetConfig {
     /// Resolved on the server by [`crate::collector::resolve_secret`].
     #[serde(default)]
     pub credential_ref: Option<String>,
+    /// Account for the changes that the operator approves, apart from the one that watches.
+    /// Without it NERO changes nothing in this database.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_credential_ref: Option<String>,
     #[serde(default)]
     pub tls: TlsMode,
     #[serde(default)]
@@ -96,6 +102,8 @@ pub enum TargetConfigError {
     Username,
     #[error("credential_ref must be 1 to 64 uppercase letters, digits or '_'")]
     CredentialRef,
+    #[error("the account for changes needs both its username and the name of its secret")]
+    ChangeAccount,
     #[error("text fields must be at most 200 characters without control characters")]
     Text,
 }
@@ -133,14 +141,21 @@ impl TargetConfig {
         if !env_ok {
             return Err(TargetConfigError::Environment);
         }
-        if let Some(reference) = &self.credential_ref {
+        for reference in [&self.credential_ref, &self.change_credential_ref]
+            .into_iter()
+            .flatten()
+        {
             if !is_valid_credential_ref(reference) {
                 return Err(TargetConfigError::CredentialRef);
             }
         }
+        if self.change_username.is_some() != self.change_credential_ref.is_some() {
+            return Err(TargetConfigError::ChangeAccount);
+        }
         for text in [
             &self.database,
             &self.username,
+            &self.change_username,
             &self.gateway_ref,
             &self.owner_contact,
         ]
@@ -155,6 +170,16 @@ impl TargetConfig {
             return Err(TargetConfigError::Username);
         }
         Ok(())
+    }
+
+    /// The same database with the account for changes, if it has one.
+    #[must_use]
+    pub fn for_changes(&self) -> Option<Self> {
+        Some(Self {
+            username: Some(self.change_username.clone()?),
+            credential_ref: Some(self.change_credential_ref.clone()?),
+            ..self.clone()
+        })
     }
 
     #[must_use]
@@ -823,6 +848,8 @@ mod tests {
             username: Some("nero_monitor".to_string()),
             credential_ref: None,
             tls: TlsMode::Disable,
+            change_username: None,
+            change_credential_ref: None,
             gateway_ref: None,
             owner_contact: Some("dba on call".to_string()),
         }

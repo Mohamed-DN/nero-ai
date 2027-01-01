@@ -27,6 +27,11 @@ WITH d AS (
 INSERT INTO knowledge.chunks (document_id, chunk_index, content, area)
 SELECT id, 0, 'Renewal', area FROM d;
 
+INSERT INTO knowledge.links (from_id, area, target, to_id)
+SELECT id, area, 'itself', id FROM knowledge.documents WHERE uri LIKE 'check:%';
+INSERT INTO knowledge.script_runs (source, area, database_name, changed, statements)
+SELECT 'check', area, 'check', false, 1 FROM unnest(ARRAY['work', 'personal']) AS area;
+
 DO $$
 DECLARE
     mine text;
@@ -43,6 +48,10 @@ BEGIN
         IF seen IS DISTINCT FROM mine THEN RAISE EXCEPTION 'documents: % sees %', mine, seen; END IF;
         SELECT count(*) INTO n FROM knowledge.chunks WHERE content = 'Renewal';
         IF n <> 1 THEN RAISE EXCEPTION 'chunks: % sees %', mine, n; END IF;
+        SELECT string_agg(DISTINCT area, ',') INTO seen FROM knowledge.links;
+        IF seen IS DISTINCT FROM mine THEN RAISE EXCEPTION 'document links: % sees %', mine, seen; END IF;
+        SELECT string_agg(DISTINCT area, ',') INTO seen FROM knowledge.script_runs;
+        IF seen IS DISTINCT FROM mine THEN RAISE EXCEPTION 'runs: % sees %', mine, seen; END IF;
         SELECT count(*) INTO n FROM memory.links;
         IF n <> 0 THEN RAISE EXCEPTION 'links: % sees %', mine, n; END IF;
         SELECT count(*) INTO n
@@ -81,10 +90,22 @@ BEGIN
     END;
     IF NOT refused THEN RAISE EXCEPTION 'a chunk left its document'; END IF;
 
+    -- A link cannot join a work document to a personal one.
+    refused := false;
+    BEGIN
+        INSERT INTO knowledge.links (from_id, area, target, to_id)
+        SELECT a.id, a.area, 'across', b.id FROM knowledge.documents a, knowledge.documents b
+        WHERE a.uri = 'check:work' AND b.uri = 'check:personal';
+    EXCEPTION WHEN foreign_key_violation THEN
+        refused := true;
+    END;
+    IF NOT refused THEN RAISE EXCEPTION 'a link joins two areas'; END IF;
+
     -- Code that forgets to name the areas gets nothing.
     PERFORM set_config('app.allowed_areas', '', true);
     SELECT (SELECT count(*) FROM memory.items) + (SELECT count(*) FROM knowledge.documents)
-         + (SELECT count(*) FROM knowledge.chunks) INTO n;
+         + (SELECT count(*) FROM knowledge.chunks) + (SELECT count(*) FROM knowledge.links)
+         + (SELECT count(*) FROM knowledge.script_runs) INTO n;
     IF n <> 0 THEN RAISE EXCEPTION 'no area named, and % rows are visible', n; END IF;
 END
 $$;

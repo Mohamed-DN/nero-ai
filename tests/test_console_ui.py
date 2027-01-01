@@ -3,7 +3,7 @@
 import json
 import unittest
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 try:
     from playwright.sync_api import sync_playwright
@@ -491,6 +491,160 @@ class ConsoleTests(unittest.TestCase):
             broken["choice"] = True
             page.evaluate("loadMemoryChoice()")
             page.wait_for_function("document.querySelectorAll('.memory-choice .active').length===0")
+            self.assertEqual(errors, [])
+            browser.close()
+
+    def test_knowledge(self):
+        def line(source, title, kind="procedure", only_reads=None, area="work"):
+            return {
+                "source": source, "title": title, "kind": kind, "engine": "postgresql",
+                "only_reads": only_reads, "area": area,
+            }  # fmt: skip
+
+        guide = line("ops/guide.md", "Locks <b>x</b>")
+        waits = line("ops/sql/waits.sql", "Who waits", "script", True)
+        grow = line("ops/sql/grow.sql", "Grow", "script", False)
+        diary = line("home/diary.md", "Diary", area="personal")
+        documents = [diary, guide, grow, waits]
+        ask = {"name": "secs", "about": "How many seconds?", "default": "5", "is_name": False}
+        rest = {"licensed": False, "hides_a_password": False, "missing": [], "runs": [], "named_by": []}
+        text = (
+            "# Locks\n## Look\nRun [who waits](sql/waits.sql) and [[lost note]].\n"
+            "- <img src=x onerror=alert(1)>\n- [bad](javascript:alert(1)) [site](https://example.org/a)\n"
+            "\n|a|b|\n|---|---|\n|1|`2`|\n\n```sql\nSELECT '<i>';\n```\n"
+        )
+        full = {
+            "ops/guide.md": {**rest, **guide, "text": text, "links": [waits], "missing": ["lost note"], "script": None},
+            "ops/sql/waits.sql": {
+                **rest, **waits, "text": "SELECT 1;", "links": [], "named_by": [guide],
+                "script": {"asks": [ask], "statements": [], "not_run_because": None},
+            },
+            "ops/sql/grow.sql": {
+                **rest, **grow, "text": "CREATE TABLE t ();", "links": [],
+                "script": {"asks": [], "statements": [], "not_run_because": "not_only_reads"},
+            },
+        }  # fmt: skip
+        table = {"columns": ["pid", "who"], "rows": [["7", "<b>x</b>"], [None, "y"]], "more": True, "error": None}
+        fleet = [
+            {"name": "sales", "engine": "oracle"},
+            {"name": "orders", "engine": "postgresql"},
+            {"name": "grown", "engine": "postgresql", "change_username": "owner"},
+        ]
+        waiting, ran, errors = [], [], []
+        state = {"memory_area": "all"}
+
+        def respond(route):
+            req = route.request
+            url = urlsplit(req.url)
+            path = url.path
+            query = parse_qs(url.query)
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/memory/choice"):
+                if req.method == "PUT":
+                    state.update(req.post_data_json)
+                    route.fulfill(status=204)
+                else:
+                    route.fulfill(json=state)
+            elif path.endswith("/knowledge"):
+                work = query["memory_area"] == ["work"]
+                shown = documents[1:] if work else documents
+                links = [[0, 2]] if work else [[1, 3]]
+                route.fulfill(
+                    json={"memory_area": state["memory_area"], "documents": shown, "links": links, "missing": 1}
+                )
+            elif path.endswith("/knowledge/document"):
+                route.fulfill(json=full[query["source"][0]])
+            elif path.endswith("/knowledge/run"):
+                ran.append(req.post_data_json)
+                if ran[-1]["source"] == waits["source"]:
+                    route.fulfill(json={"tables": [table]})
+                else:
+                    statement = {"sql": "CREATE TABLE t ()", "values": ["<u>"]}
+                    change = {"action": "run_script", "source": grow["source"], "statements": [statement]}
+                    waiting.append(
+                        {
+                            "id": "r1", "status": "pending", "change": change, "subject": "ops/sql/grow.sql (grown)",
+                            "tainted": False, "expires_at": "2999-01-01T00:00:00Z",
+                        }  # fmt: skip
+                    )
+                    route.fulfill(json={"waits": waiting[-1]})
+            elif path.endswith("/approvals"):
+                route.fulfill(json=waiting)
+            elif path.endswith("/sentinel/fleet"):
+                route.fulfill(json={"items": fleet, "total_fleet": 3, "matched_count": 3, "alphabet_counts": {}})
+            elif path.endswith("/library/search"):
+                route.fulfill(json={"parts": [waits, waits], "linked": [guide], "by_meaning": True, "far": False})
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 1280, "height": 820})
+            page.set_default_timeout(4500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda d: errors.append(d.message))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.click("[data-view=knowledge]")
+            page.click("#knowTree [data-source='ops/guide.md']")
+            page.wait_for_selector("#knowNote h1")
+            self.assertEqual(page.inner_text("#knowNote h1"), "Locks <b>x</b>")
+            self.assertEqual(page.locator("#knowNote img, #knowNote b, #knowNote i").count(), 0)
+            self.assertEqual(page.locator("#knowNote a").count(), 1)
+            self.assertEqual(page.locator("#knowNote .know-table td").count(), 2)
+            self.assertIn("lost note", page.inner_text("#knowNote"))
+
+            # A link opens the script, which runs with the values of the form.
+            page.click("#knowNote p .know-link")
+            page.wait_for_selector("#knowRun")
+            self.assertEqual(page.locator("#knowRun option").all_inner_texts(), ["orders", "grown"])
+            self.assertEqual(page.input_value("[data-value=secs]"), "5")
+            page.fill("[data-value=secs]", "9")
+            page.click("#knowRun .primary")
+            page.wait_for_selector(".know-answer td")
+            self.assertEqual(ran[-1]["values"], {"secs": "9"})
+            self.assertEqual(ran[-1]["database"], "orders")
+            self.assertEqual(page.locator(".know-answer td.none").count(), 1)
+            self.assertEqual(page.locator(".know-answer b").count(), 0)
+            self.assertEqual(page.input_value("[data-value=secs]"), "9")
+
+            # One that changes something waits, with its exact text.
+            page.click("#knowTree [data-source='ops/sql/grow.sql']")
+            page.wait_for_function("document.querySelector('#knowNote h1').textContent==='Grow'")
+            page.click("#knowRun .primary")
+            page.wait_for_function("document.querySelector('#knowMessage').textContent.includes('Sentinel DBA')")
+            self.assertEqual(len(ran), 1)
+            page.select_option("#knowRun select", "grown")
+            page.click("#knowRun .primary")
+            page.wait_for_selector("#view-knowledge .approvals pre")
+            self.assertIn("1 = <u>", page.inner_text("#view-knowledge .approvals pre"))
+
+            page.fill("#knowQuery", "sessions that wait")
+            page.press("#knowQuery", "Enter")
+            page.wait_for_function("document.querySelectorAll('#knowTree .know-file').length===2")
+            page.fill("#knowQuery", "")
+
+            # The cloud draws something, and a click on a point opens its document.
+            page.click("[data-shape=cloud]")
+            page.wait_for_function("know.places && document.querySelector('#knowCanvas').width>300")
+            spot = page.evaluate(
+                "(()=>{const c=el('knowCanvas').getBoundingClientRect(),n=know.places.nodes[1];"
+                "return [c.left+c.width/2+(n.x+know.x)*know.zoom,c.top+c.height/2+(n.y+know.y)*know.zoom]})()"
+            )
+            page.mouse.click(*spot)
+            page.wait_for_function("know.open.source==='ops/guide.md'")
+            for width in (320, 390, 1360):
+                page.set_viewport_size({"width": width, "height": 820})
+                for shape in ("folders", "cloud"):
+                    page.click(f"[data-shape={shape}]")
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, shape)
+
+            # Only work: the personal folder is not there.
+            page.click("[data-shape=folders]")
+            page.click("#view-knowledge [data-area=work]")
+            page.wait_for_function("know.view.documents.length===3")
+            self.assertNotIn("home", page.inner_text("#knowTree"))
             self.assertEqual(errors, [])
             browser.close()
 

@@ -39,6 +39,9 @@ const WORDS_WEIGHT: f64 = 0.25;
 /// from 0.482 for questions that the library answers.
 const MEASURED_MODEL: &str = "bge-m3";
 const FAR_BELOW: f64 = 0.47;
+/// Documents linked to the first two, added to the answer. Two more answers of 55 (ADR-0037).
+const LINKS_OF_FIRST: usize = 2;
+const MAX_LINKED: i64 = 2;
 const MAX_READ_CHARS: usize = 16_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,7 +99,11 @@ pub(crate) struct Library {
 
 impl Library {
     pub(crate) fn from_env() -> Self {
-        let parsed = folders_from(&std::env::var("NERO_LIBRARY").unwrap_or_default());
+        Self::of(&std::env::var("NERO_LIBRARY").unwrap_or_default())
+    }
+
+    pub(crate) fn of(setting: &str) -> Self {
+        let parsed = folders_from(setting);
         let setting_error = parsed.as_ref().err().cloned();
         if let Some(error) = &setting_error {
             eprintln!("[library] NERO_LIBRARY: {error}");
@@ -264,6 +271,8 @@ async fn embed(router: &ModelRouter, model: &str, texts: &[String]) -> Option<Ve
 #[derive(Debug, Serialize)]
 pub(crate) struct Found {
     pub(crate) parts: Vec<FoundPart>,
+    /// The closest parts of documents that the first ones name, or that name them.
+    pub(crate) linked: Vec<FoundPart>,
     /// Meaning was searched. Without it only titles and words were.
     pub(crate) by_meaning: bool,
     /// Nothing came close to the question, so these parts are probably about something else.
@@ -303,6 +312,7 @@ pub(crate) async fn search_library(
         )
         .await?;
     let mut by_meaning = Vec::new();
+    let mut meaning = None;
     let mut far = false;
     if let Some(model) = router.embedding_model() {
         let vector = embed(router, &model, &[query.to_string()]).await;
@@ -323,6 +333,7 @@ pub(crate) async fn search_library(
                 .await?;
             let nearest = by_meaning.first().map(|row| row.get::<_, f64>(2));
             far = model.contains(MEASURED_MODEL) && nearest.is_some_and(|n| n < FAR_BELOW);
+            meaning = Some((model, vector.clone()));
         }
     }
     // The stored text holds the title, so meaning covers it. Words alone would prefer a file that
@@ -374,11 +385,60 @@ pub(crate) async fn search_library(
             parts.push(part);
         }
     }
+    let linked = match &meaning {
+        Some((model, vector)) if !far => {
+            linked_parts(pg, choice, &parts, model, vector, &engine).await?
+        }
+        _ => Vec::new(),
+    };
     Ok(Found {
         parts,
+        linked,
         by_meaning: !by_meaning.is_empty(),
         far,
     })
+}
+
+async fn linked_parts(
+    pg: &PgStore,
+    choice: MemoryChoice,
+    parts: &[FoundPart],
+    model: &str,
+    vector: &str,
+    engine: &Option<String>,
+) -> Result<Vec<FoundPart>, String> {
+    let mut found: Vec<String> = Vec::new();
+    for part in parts {
+        let uri = format!("library:{}", part.source);
+        if !found.contains(&uri) {
+            found.push(uri);
+        }
+    }
+    let first = &found[..found.len().min(LINKS_OF_FIRST)];
+    let rows = pg
+        .rows_in(
+            choice,
+            "search linked documents",
+            &format!(
+                "WITH first AS (SELECT id FROM knowledge.documents WHERE uri = ANY($1)), \
+                 near AS (SELECT to_id AS id FROM knowledge.links \
+                     WHERE from_id IN (SELECT id FROM first) AND to_id IS NOT NULL \
+                   UNION SELECT from_id FROM knowledge.links \
+                     WHERE to_id IN (SELECT id FROM first)) \
+                 SELECT best.id, best.part FROM near \
+                 JOIN knowledge.documents d ON d.id = near.id AND d.uri <> ALL($2) \
+                   AND ($3::text IS NULL OR d.metadata->'page'->>'engine' IN ($3, 'any')) \
+                 CROSS JOIN LATERAL (SELECT {PART_COLUMNS} AS part, \
+                     c.embedding <=> $5::text::halfvec AS distance \
+                   FROM knowledge.chunks c \
+                   WHERE c.document_id = d.id AND c.model_id = $4 AND c.embedding IS NOT NULL \
+                   ORDER BY distance LIMIT 1) AS best \
+                 ORDER BY best.distance LIMIT $6"
+            ),
+            &[&first, &found, engine, &model, &vector, &MAX_LINKED],
+        )
+        .await?;
+    Ok(rows.iter().filter_map(|row| part(&row.get(1))).collect())
 }
 
 /// A whole file as it was read, up to a limit.
@@ -506,8 +566,10 @@ impl NeroControlPlane {
             self.library.note_state(&folder.name, state);
         }
         self.forget_removed_folders().await?;
+        let linked = self.pg.link_library().await;
         self.embed_library().await?;
-        self.copy_to_qdrant().await
+        self.copy_to_qdrant().await?;
+        linked
     }
 
     async fn store_folder(&self, folder: &Folder, files: &[ScannedFile]) -> Result<(), String> {

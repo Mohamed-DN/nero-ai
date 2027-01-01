@@ -2,7 +2,8 @@
 //!
 //! Addresses, account names and names of secrets never reach the model.
 
-use crate::approvals::{ApprovalDesk, Change};
+use crate::approvals::{Approval, ApprovalDesk, Change};
+use crate::knowledge::{tables_as_text, RunAnswer, RunRequest, Runner};
 use crate::library::{read_source, search_library};
 use crate::pg_store::PgStore;
 use crate::sentinel_notes::search_notes;
@@ -20,6 +21,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 const MAX_LISTED: usize = 100;
+/// Rows of each statement that the chat gets from a script.
+const CHAT_ROWS: usize = 40;
 /// A day, at the usual pace, in about this many points.
 const COURSE_POINTS: usize = 24;
 
@@ -47,6 +50,7 @@ impl DatabaseTools for SentinelTools {
                 "notes_search" => self.notes(word("query")).await,
                 "scripts_search" => self.scripts(word("query"), &args["engine"]).await,
                 "script_read" => read_source(&self.pg, MemoryChoice::Work, word("source")).await,
+                "script_run" => self.run_script(args, asker).await,
                 "change_propose" => self.propose(args, asker).await,
                 _ => Err(format!("unknown tool '{tool}'")),
             };
@@ -219,26 +223,56 @@ impl SentinelTools {
         let choice = MemoryChoice::Work;
         let found = search_library(&self.pg, &self.router, choice, query, engine, 5).await?;
         let mut answer = json!({ "parts": found.parts });
+        if !found.linked.is_empty() {
+            answer["linked_to_the_first"] = json!(found.linked);
+        }
         if found.far {
             answer["warning"] = json!("Nothing is close to this question. Say so to the operator.");
         }
         Ok(answer)
     }
 
+    /// Databases are work, so a script of the personal memory does not run from a chat.
+    async fn run_script(&self, args: &Value, asker: &Asker) -> Result<Value, String> {
+        let mut request: RunRequest = serde_json::from_value(args.clone())
+            .map_err(|e| format!("this script cannot run: {e}"))?;
+        request.licensed = false;
+        let runner = Runner {
+            pg: &self.pg,
+            sentinel: &self.sentinel,
+            approvals: &self.approvals,
+        };
+        Ok(
+            match runner.run(MemoryChoice::Work, &request, asker).await? {
+                RunAnswer::Tables(tables) => {
+                    json!({ "answer": tables_as_text(&tables, CHAT_ROWS) })
+                }
+                RunAnswer::Waits(approval) => waiting(&approval),
+            },
+        )
+    }
+
     async fn propose(&self, args: &Value, asker: &Asker) -> Result<Value, String> {
         let change: Change = serde_json::from_value(args.clone())
             .map_err(|e| format!("this change cannot be asked for: {e}"))?;
+        if matches!(change, Change::RunScript { .. }) {
+            return Err("use script_run, which reads the statements from the library".to_string());
+        }
         let approval = self
             .approvals
             .propose(&self.pg, &self.sentinel, change, asker)
             .await?;
-        Ok(json!({
-            "request": approval.id,
-            "status": "waiting_for_the_operator",
-            "subject": approval.subject,
-            "expires_at": approval.expires_at,
-        }))
+        Ok(waiting(&approval))
     }
+}
+
+fn waiting(approval: &Approval) -> Value {
+    json!({
+        "request": approval.id,
+        "status": "waiting_for_the_operator",
+        "subject": approval.subject,
+        "expires_at": approval.expires_at,
+    })
 }
 
 #[cfg(test)]

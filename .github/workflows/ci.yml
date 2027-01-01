@@ -424,6 +424,13 @@ jobs:
           NERO_DATABASE_URL: postgres://nero_runtime:nero_runtime_dev_only@127.0.0.1:5432/nero
         run: cargo test --locked -p nero-control-plane --lib library -- --ignored
 
+      - name: Links and scripts against the live PostgreSQL
+        env:
+          NERO_DATABASE_URL: postgres://nero_runtime:nero_runtime_dev_only@127.0.0.1:5432/nero
+          NERO_TEST_PG_PORT: "5432"
+          NERO_SENTINEL_SECRET_TEST_ADMIN: ci_postgres_password
+        run: cargo test --locked -p nero-control-plane --lib knowledge -- --ignored
+
       - name: Boot 100% Pure-Rust Live Stack + PG 19.0 + OPA v1 + Valkey 9 and run E2E Wire Tests
         env:
           NERO_ADMIN_TOKEN: ci-e2e-admin-secret

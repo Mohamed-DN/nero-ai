@@ -8,6 +8,7 @@
 //! - World Model + Persistent Goals + Bounded Spawner + MAST Guard + 11-Stage RSI + Dreaming + Arenas
 
 mod approvals;
+mod knowledge;
 mod library;
 mod memory_choice;
 pub mod observability;
@@ -1348,6 +1349,9 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
             "/api/v1/sentinel/notes/{name}",
             delete(sentinel_notes::delete_note),
         )
+        .route("/api/v1/knowledge", get(knowledge::overview))
+        .route("/api/v1/knowledge/document", get(knowledge::document))
+        .route("/api/v1/knowledge/run", post(knowledge::run))
         .route("/api/v1/library", get(library::view_library))
         .route("/api/v1/library/search", get(library::search))
         .route("/api/v1/library/refresh", post(library::refresh))

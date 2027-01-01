@@ -9,6 +9,7 @@ use crate::fleet::{
     is_valid_credential_ref, DbEngine, ReplicationMode, TargetConfig, TargetReading, TargetState,
     TlsMode,
 };
+use crate::script_run::{BoundStatement, Table};
 use crate::sql_guard::{inspect_sql, SqlGuardMode};
 use jiff::Timestamp;
 use rustls::pki_types::{pem::PemObject, CertificateDer};
@@ -124,26 +125,19 @@ pub struct OracleCheck {
     pub password: String,
     /// Directory of `ewallet.pem`, for a private certificate authority.
     pub wallet_dir: Option<String>,
+    /// The statements of a script to run in place of the check.
+    #[serde(default)]
+    pub script: Option<Vec<BoundStatement>>,
+    /// The operator said yes to a script that changes something.
+    #[serde(default)]
+    pub change: bool,
 }
 
 /// Runs the check in its own process, which ends when the time is up or this future is dropped.
 async fn collect_oracle(config: &TargetConfig) -> TargetReading {
-    let password = match config.credential_ref.as_deref().map(resolve_secret) {
-        Some(Ok(password)) => password,
-        Some(Err(e)) => return TargetReading::not_checked(e),
-        None => return TargetReading::not_checked("Oracle needs the name of a secret"),
-    };
-    let wallet_dir = match oracle_wallet_dir(config.tls) {
-        Ok(dir) => dir,
+    let (program, check) = match oracle_request(config, None, false) {
+        Ok(request) => request,
         Err(e) => return TargetReading::not_checked(e),
-    };
-    let Some(program) = oracle_collector_path() else {
-        return TargetReading::not_checked("nero-oracle-collector was not found");
-    };
-    let check = OracleCheck {
-        config: config.clone(),
-        password,
-        wallet_dir,
     };
     match tokio::time::timeout(CHECK_TIMEOUT, run_oracle_collector(&program, &check)).await {
         Ok(Ok(reading)) => reading,
@@ -153,6 +147,36 @@ async fn collect_oracle(config: &TargetConfig) -> TargetReading {
             CHECK_TIMEOUT.as_secs()
         )),
     }
+}
+
+fn oracle_request(
+    config: &TargetConfig,
+    script: Option<Vec<BoundStatement>>,
+    change: bool,
+) -> Result<(std::path::PathBuf, OracleCheck), String> {
+    let reference = config
+        .credential_ref
+        .as_deref()
+        .ok_or("Oracle needs the name of a secret")?;
+    let check = OracleCheck {
+        config: config.clone(),
+        password: resolve_secret(reference)?,
+        wallet_dir: oracle_wallet_dir(config.tls)?,
+        script,
+        change,
+    };
+    let program = oracle_collector_path().ok_or("nero-oracle-collector was not found")?;
+    Ok((program, check))
+}
+
+/// Runs the statements of a script in the process of Oracle's driver.
+pub(crate) async fn run_oracle_script(
+    config: &TargetConfig,
+    statements: Vec<BoundStatement>,
+    change: bool,
+) -> Result<Vec<Table>, String> {
+    let (program, check) = oracle_request(config, Some(statements), change)?;
+    run_oracle_collector::<Result<Vec<Table>, String>>(&program, &check).await?
 }
 
 /// Oracle's driver reads private authorities only from a file called `ewallet.pem`.
@@ -176,10 +200,10 @@ fn oracle_collector_path() -> Option<std::path::PathBuf> {
     })
 }
 
-async fn run_oracle_collector(
+async fn run_oracle_collector<T: serde::de::DeserializeOwned>(
     program: &std::path::Path,
     check: &OracleCheck,
-) -> Result<TargetReading, String> {
+) -> Result<T, String> {
     let request = serde_json::to_vec(check).map_err(|e| e.to_string())?;
     // The password goes through the pipe: arguments and environment are visible to others.
     let mut child = tokio::process::Command::new(program)
@@ -203,52 +227,66 @@ async fn run_oracle_collector(
 }
 
 async fn collect_postgres(config: &TargetConfig) -> TargetReading {
-    let password = match config.credential_ref.as_deref().map(resolve_secret) {
-        None => None,
-        Some(Ok(p)) => Some(p),
-        Some(Err(e)) => return TargetReading::not_checked(e),
-    };
-    let tls = match config.tls {
-        TlsMode::Disable => None,
-        TlsMode::Require => match tls_client_config() {
-            Ok(config) => Some(MakeRustlsConnect::new(config)),
-            Err(e) => return TargetReading::not_checked(e),
-        },
-    };
+    match connect_postgres(config, SESSION_OPTIONS).await {
+        // Dropping the client at the end of the check closes the connection task.
+        Ok(client) => read_postgres(&client).await,
+        Err(NoConnection::NotReady(e)) => TargetReading::not_checked(e),
+        Err(NoConnection::Refused(e)) => TargetReading::offline(e),
+    }
+}
 
+/// Why there is no connection.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum NoConnection {
+    /// Something is missing on this side.
+    #[error("{0}")]
+    NotReady(String),
+    /// The database did not let us in.
+    #[error("{0}")]
+    Refused(String),
+}
+
+pub(crate) async fn connect_postgres(
+    config: &TargetConfig,
+    session_options: &str,
+) -> Result<Client, NoConnection> {
+    let password = config
+        .credential_ref
+        .as_deref()
+        .map(resolve_secret)
+        .transpose()
+        .map_err(NoConnection::NotReady)?;
     let mut pg = tokio_postgres::Config::new();
     pg.host(&config.host)
         .port(config.port)
         .user(config.username.as_deref().unwrap_or_default())
         .dbname(config.database.as_deref().unwrap_or("postgres"))
         .application_name("nero-sentinel")
-        .options(SESSION_OPTIONS)
+        .options(session_options)
         .connect_timeout(CONNECT_TIMEOUT);
     if let Some(p) = password {
         pg.password(p);
     }
-
-    let connected = match tls {
-        None => {
+    let connected = match config.tls {
+        TlsMode::Disable => {
             pg.ssl_mode(tokio_postgres::config::SslMode::Disable);
             pg.connect(NoTls).await.map(|(client, connection)| {
                 tokio::spawn(connection);
                 client
             })
         }
-        Some(connector) => {
+        TlsMode::Require => {
+            let tls = tls_client_config().map_err(NoConnection::NotReady)?;
             pg.ssl_mode(tokio_postgres::config::SslMode::Require);
-            pg.connect(connector).await.map(|(client, connection)| {
-                tokio::spawn(connection);
-                client
-            })
+            pg.connect(MakeRustlsConnect::new(tls))
+                .await
+                .map(|(client, connection)| {
+                    tokio::spawn(connection);
+                    client
+                })
         }
     };
-    match connected {
-        // Dropping the client at the end of the check closes the connection task.
-        Ok(client) => read_postgres(&client).await,
-        Err(e) => TargetReading::offline(describe(&e)),
-    }
+    connected.map_err(|e| NoConnection::Refused(describe(&e)))
 }
 
 async fn read_postgres(client: &Client) -> TargetReading {
@@ -370,7 +408,7 @@ fn seconds(value: Option<f64>) -> Option<u64> {
 }
 
 /// The server's own message when there is one, otherwise the chain of causes.
-fn describe(error: &tokio_postgres::Error) -> String {
+pub(crate) fn describe(error: &tokio_postgres::Error) -> String {
     let text = match error.as_db_error() {
         Some(db) => format!("{} ({})", db.message(), db.code().code()),
         None => {
@@ -454,13 +492,15 @@ mod tests {
             config,
             password: "s3cret-value".to_string(),
             wallet_dir: None,
+            script: None,
+            change: false,
         };
         for (program, expected) in [
             ("/nonexistent/collector", "cannot start"),
             ("/bin/false", "nero-oracle-collector"),
             ("/bin/true", "stopped"),
         ] {
-            let error = run_oracle_collector(program.as_ref(), &check)
+            let error = run_oracle_collector::<TargetReading>(program.as_ref(), &check)
                 .await
                 .expect_err(program);
             assert!(error.contains(expected), "{error}");
