@@ -1128,7 +1128,7 @@
 
               <div class="panel">
                 <div class="panel-head">
-                  <h2 data-i18n="pve_title">Proxmox VE API v2 Status</h2>
+                  <h2 data-i18n="pve_title">Proxmox</h2>
                   <button onclick="probePve()" id="pveBadge" data-i18n="btn_refresh"></button>
                 </div>
                 <div id="pveOut" class="muted">—</div>
@@ -1234,7 +1234,7 @@
         dom_desc: 'All *.darknero.com domains stay strictly local on 127.0.0.1 (auto_https off). Run infrastructure/local-domains/setup-darknero-hosts.ps1 once in Administrator PowerShell to map them in Windows hosts.',
         fleet_title: 'Databases', btn_audit: '5-Pillar Audit',
         sqlguard_title: 'Lexical / AST Read-Only SQL Guard', btn_verify_sql: 'Verify SQL',
-        pve_title: 'Proxmox VE API v2 Status', grants_title: 'Persistent Grants (Valkey 9 HEXPIRE)',
+        pve_title: 'Proxmox', pve_off: 'Not connected', grants_title: 'Persistent Grants (Valkey 9 HEXPIRE)',
         mem_title: '10D Memory Search (HippoRAG 2 PPR)', missions_title: 'Durable Missions', btn_launch: 'Launch',
         ph_admin: 'Admin Token', ph_chat: 'Ask NERO AI...', ph_ghost: 'Ask privately (reads memory, saves nothing)...',
         ph_bb: 'Stateless prompt (zero memory read or write)...', ph_goal: 'Objective (Stop Gate blocks early exit)...',
@@ -1277,7 +1277,7 @@
         dom_desc: 'Tutti i domini *.darknero.com restano strettamente locali su 127.0.0.1 (auto_https off). Esegui una volta infrastructure/local-domains/setup-darknero-hosts.ps1 in PowerShell Amministratore per mapparli nel file hosts.',
         fleet_title: 'Database', btn_audit: 'Audit 5 Pilastri',
         sqlguard_title: 'SQL Guard Lessicale / AST Solo Lettura', btn_verify_sql: 'Verifica SQL',
-        pve_title: 'Stato Proxmox VE API v2', grants_title: 'Grant Persistenti (Valkey 9 HEXPIRE)',
+        pve_title: 'Proxmox', pve_off: 'Non collegato', grants_title: 'Grant Persistenti (Valkey 9 HEXPIRE)',
         mem_title: 'Ricerca Memoria 10D (HippoRAG 2 PPR)', missions_title: 'Missioni Durevoli', btn_launch: 'Lancia',
         ph_admin: 'Token Admin', ph_chat: 'Chiedi a NERO AI...', ph_ghost: 'Chiedi in segreto (legge memoria, non salva nulla)...',
         ph_bb: 'Prompt isolato (zero lettura o scrittura memoria)...', ph_goal: 'Obiettivo (Stop Gate blocca uscite premature)...',
@@ -1935,12 +1935,23 @@
     }
 
     async function probePve() {
+      const out=el('pveOut');
       try {
         const response=await fetch('/api/v1/sentinel/proxmox/status');
         if (!response.ok) throw Error();
         const pve=await response.json();
-        el('pveOut').textContent=pve.note || `${pve.nodes.length} nodes · ${pve.guests.length} guests`;
-      } catch {el('pveOut').textContent=t('failed');}
+        if (!pve.configured) { out.textContent=t('pve_off'); return; }
+        const gb=n=>(n/2**30).toFixed(1);
+        const line=i=>{
+          const parts=[];
+          if (i.cpu!=null && i.maxcpu!=null) parts.push(`CPU ${Math.round(i.cpu*100)}%`);
+          if (i.mem!=null && i.maxmem) parts.push(`RAM ${gb(i.mem)} / ${gb(i.maxmem)} GiB`);
+          const name=i.type==='node' ? i.node : `${i.vmid ?? ''} ${i.name ?? ''}`;
+          const on=i.status==='online' || i.status==='running';
+          return `<div class="row"><div><strong>${esc(name)}</strong><div class="muted">${parts.join(' · ')}</div></div><span class="pill ${on?'ok':''}">${esc(i.status ?? '—')}</span></div>`;
+        };
+        out.innerHTML=(pve.problem?`<div>${esc(pve.problem)}</div>`:'')+[...pve.nodes,...pve.guests].map(line).join('');
+      } catch {out.textContent=t('failed');}
     }
 
     function showProfiles(models) {

@@ -163,3 +163,7 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 ## [2027-01-01] feature | Charts of every database
 - **Console:** under each database, *Over time* shows nine measures and whether it could be reached, for 24 hours, 7 or 30 days. **Grafana:** two dashboards, in English and Italian. Design: [ADR-0038](../docs/adr/0038-charts-from-stored-readings.md).
 - **Repaired:** the GPU reported a temperature and a power before it was ever read.
+
+## [2027-01-01] repair | Read Proxmox
+- One read-only request lists nodes, virtual machines and containers. It now accepts the certificate Proxmox signs itself, never sends the key in clear, and shows nothing where nothing was measured. How: [runbook](../docs/runbooks/read-proxmox.md).
+- The Compose file can now give secrets and certificates to Sentinel. The system map no longer calls parts healthy that nobody checked.

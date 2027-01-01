@@ -6,6 +6,7 @@
 mod checkmk;
 mod enterprise_manager;
 mod http;
+pub(crate) use http::describe;
 
 pub use enterprise_manager::{latest_metrics, MetricRows};
 

@@ -93,7 +93,7 @@ impl Api {
 }
 
 /// The chain of causes, where the reason of a failed connection is.
-pub(super) fn describe(error: &dyn std::error::Error) -> String {
+pub(crate) fn describe(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {
