@@ -9,6 +9,7 @@
 //! - `sql_guard`: Multi-dialect lexical/AST read-only SQL guard blocking stacked SQL & server RCE
 //! - `hypopg`: HypoPG hypothetical index `EXPLAIN` cost-reduction & redundancy advisor
 //! - `ralph`: Hardened RALPH decision engine + SHA-256 pinned Code-as-Data + Skill Crystallization
+//! - `discovery`: Finds servers on the allowed addresses, without signing in
 //! - `fleet`: Registered targets with an A–Z index, 5-pillar audit & sandbox-only chaos
 //! - `alerts`: One alert per target and finding, opened, acknowledged and closed
 //! - `collector`: Read-only checks of registered PostgreSQL targets
@@ -16,6 +17,7 @@
 
 pub mod alerts;
 pub mod collector;
+pub mod discovery;
 pub mod fleet;
 pub mod forecaster;
 pub mod hypopg;

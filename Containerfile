@@ -19,7 +19,7 @@ RUN cargo build --locked --release --workspace --bins
 FROM docker.io/library/debian:trixie-slim AS runtime
 
 RUN apt-get update -qq \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl openssh-client \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 nero \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin nero
