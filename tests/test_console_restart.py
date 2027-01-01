@@ -120,11 +120,15 @@ class RestartTest(unittest.TestCase):
                 html.replace(b"\r\n", b"\n") == source.replace(b"\r\n", b"\n"), True, "wrong console build"
             )
 
-        def http(path, body=None):
+        def http(path, body=None, key=None):
             args = ["exec", "-i", api, "curl", "-fsS", "--max-time", "20"]
+            if key:
+                args.extend(["-H", "Idempotency-Key: " + key])
             if body is not None:
                 args.extend(["-H", "Content-Type: application/json", "--data-binary", "@-"])
             return pod(*args, "http://127.0.0.1:8000" + path, data=body)
+
+        created = []
 
         def route_request(route):
             request = route.request
@@ -135,7 +139,14 @@ class RestartTest(unittest.TestCase):
             if url.path == "/":
                 route.fulfill(body=http("/"), content_type="text/html")
             elif url.path.startswith("/api/v1/harness/sessions") or url.path == "/api/v1/chat/stream":
-                data = http(url.path, request.post_data_buffer)
+                key = request.headers.get("idempotency-key")
+                data = http(url.path, request.post_data_buffer, key)
+                if url.path == "/api/v1/harness/sessions" and request.method == "POST":
+                    created.append((key, json.loads(data)["id"]))
+                    if len(created) == 1:
+                        # Lose the first response only after the actual API has committed it.
+                        route.abort()
+                        return
                 route.fulfill(
                     body=data,
                     content_type="text/event-stream" if url.path.endswith("/stream") else "application/json",
@@ -161,6 +172,17 @@ class RestartTest(unittest.TestCase):
                 page.fill("#chatInput", ["first message", "continue"][index])
                 page.click("#send")
                 page.wait_for_selector("#send:enabled")
+                if not index:
+                    self.assertEqual(len(created), 1)
+                    self.assertTrue(created[0][0])
+                    self.assertEqual(page.input_value("#chatInput"), "first message")
+                    self.assertEqual(json.loads(pod(*psql, "-c", query)), [])
+                    page.click("#send")
+                    page.wait_for_selector("#send:enabled")
+                    self.assertEqual(created, [created[0], created[0]])
+                    self.assertEqual(
+                        pod(*psql, "-c", "SELECT count(*) FROM tasks.harness_sessions").strip(), b"1"
+                    )
                 expected = ["first answer", "restored answer"][index]
                 self.assertEqual(page.locator("#chatLog .assistant .msg-body").last.inner_text(), expected)
                 self.assertIn("Sessione salvata", page.locator("#chatLog .m-stat").last.inner_text())

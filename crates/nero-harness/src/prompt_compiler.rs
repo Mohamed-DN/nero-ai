@@ -60,6 +60,13 @@ impl PromptCompiler {
             ),
         };
 
+        let stable_tier = format!(
+            "{stable_tier}\n\nReply in the user's language. Lead with the answer. For ordinary questions use a short natural paragraph. \
+             Use headings or a table only when needed. Ask one clarifying question if the goal is ambiguous. \
+             Distinguish assumptions from facts. Never guarantee safety or invent measurements. \
+             When people or animals could be harmed, address the risk first and suggest a safer alternative."
+        );
+
         let mut hasher = Sha256::new();
         hasher.update(stable_tier.as_bytes());
         let stable_prefix_sha256 = hex::encode(hasher.finalize());
