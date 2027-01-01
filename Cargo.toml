@@ -9,6 +9,7 @@ members = [
     "crates/nero-cognitive",
     "crates/nero-evolution",
     "crates/nero-sentinel",
+    "crates/nero-oracle-collector",
     "crates/nero-harness",
     "crates/nero-control-plane",
     "crates/nero-cli",
@@ -29,6 +30,7 @@ criterion = { version = "0.5", features = ["async_tokio"] }
 dashmap = "6"
 hex = "0.4"
 jiff = { version = "0.2", features = ["serde", "tzdb-bundle-always"] }
+oracledb = "=26.0.0-beta.7"
 proptest = "1"
 reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "json", "rustls-tls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

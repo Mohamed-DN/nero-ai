@@ -1,6 +1,6 @@
 # NERO AI v1.0.0 — Machine-Readable Agent Index (`llms.txt`)
 
-> Self-hosted 12-crate pure-Rust personal autonomous AI operating system for RTX 5070 Ti 16 GB Blackwell, PostgreSQL 19.0 (`FORCE RLS`), Valkey 9 (zero Redis), OPA v1, self-hosted SearXNG, and local `*.darknero.com` routing.
+> Self-hosted 13-crate pure-Rust personal autonomous AI operating system for RTX 5070 Ti 16 GB Blackwell, PostgreSQL 19.0 (`FORCE RLS`), Valkey 9 (zero Redis), OPA v1, self-hosted SearXNG, and local `*.darknero.com` routing.
 
 ## Primary Documentation
 - [HANDOVER.md](HANDOVER.md): Universal bootstrap prompt for AI agents, live workstation topology, solved pitfalls, P0–P3 backlog

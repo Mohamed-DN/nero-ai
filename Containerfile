@@ -1,7 +1,7 @@
 # =============================================================================
 # NERO AI v6.0 — Multi-Stage OCI / Podman Containerfile (100% Pure-Rust OS)
-# Compiles all 6 Rust binaries across 12 workspace crates (`nero-apid`,
-# `nero-tool-gatewayd`, `nero-gpu-managerd`, `nero-model-routerd`, `nero`,
+# Compiles all 7 Rust binaries across 13 workspace crates (`nero-apid`,
+# `nero-oracle-collector`, `nero-tool-gatewayd`, `nero-gpu-managerd`, `nero-model-routerd`, `nero`,
 # `nero-rust-arena`) into a minimal rootless Debian Trixie image (non-root UID 10001).
 # =============================================================================
 
@@ -25,6 +25,7 @@ RUN apt-get update -qq \
     && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin nero
 
 COPY --from=builder /src/target/release/nero-apid /usr/local/bin/nero-apid
+COPY --from=builder /src/target/release/nero-oracle-collector /usr/local/bin/nero-oracle-collector
 COPY --from=builder /src/target/release/nero-tool-gatewayd /usr/local/bin/nero-tool-gatewayd
 COPY --from=builder /src/target/release/nero-gpu-managerd /usr/local/bin/nero-gpu-managerd
 COPY --from=builder /src/target/release/nero-model-routerd /usr/local/bin/nero-model-routerd

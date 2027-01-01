@@ -40,7 +40,7 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Build all 6 release binaries (--locked)
+      - name: Build all 7 release binaries (--locked)
         run: cargo build --release --locked --workspace --bins
 
       - name: Runtime smoke-verify built binaries (help + fail-closed non-loopback bind)
@@ -56,19 +56,19 @@ jobs:
             echo "ERROR: nero-tool-gatewayd allowed non-loopback bind without opt-in!"
             exit 1
           fi
-          echo "All 6 binaries passed runtime smoke verification."
+          echo "All 7 binaries passed runtime smoke verification."
 
       - name: Package release archive, Cargo metadata SBOM & SHA256SUMS
         run: |
           set -euo pipefail
           TAG="${{ steps.meta.outputs.tag }}"
           mkdir -p dist/bin
-          for bin in nero-apid nero-tool-gatewayd nero-gpu-managerd nero-model-routerd nero-rust-arena; do
+          for bin in nero-apid nero-oracle-collector nero-tool-gatewayd nero-gpu-managerd nero-model-routerd nero-rust-arena; do
             cp "target/release/${bin}" "dist/bin/${bin}"
           done
           cp target/release/nero-cli dist/bin/nero
           tar -czf "dist/nero-ai-${TAG}-linux-x86_64.tar.gz" -C dist/bin \
-            nero-apid nero-tool-gatewayd nero-gpu-managerd nero-model-routerd nero nero-rust-arena
+            nero-apid nero-oracle-collector nero-tool-gatewayd nero-gpu-managerd nero-model-routerd nero nero-rust-arena
           cargo metadata --locked --format-version 1 > "dist/nero-ai-${TAG}-sbom.json"
           (
             cd dist
@@ -95,7 +95,7 @@ jobs:
           Built reproducibly on GitHub Actions from commit \`${GITHUB_SHA}\` using \`cargo build --release --locked --workspace --bins\`.
 
           ### Assets
-          - \`nero-ai-${TAG}-linux-x86_64.tar.gz\` — 6 compiled Linux x86_64 release binaries (\`nero-apid\`, \`nero-tool-gatewayd\`, \`nero-gpu-managerd\`, \`nero-model-routerd\`, \`nero\`, \`nero-rust-arena\`)
+          - \`nero-ai-${TAG}-linux-x86_64.tar.gz\` — 7 compiled Linux x86_64 release binaries (\`nero-apid\`, \`nero-oracle-collector\`, \`nero-tool-gatewayd\`, \`nero-gpu-managerd\`, \`nero-model-routerd\`, \`nero\`, \`nero-rust-arena\`)
           - \`nero-ai-${TAG}-sbom.json\` — Locked Cargo dependency inventory (\`cargo metadata --locked\`)
           - \`SHA256SUMS.txt\` — SHA-256 checksums for all assets
 

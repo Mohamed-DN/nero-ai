@@ -74,8 +74,8 @@ const LABELS: &[(&str, &str, &str)] = &[
     ),
     (
         "archiving_failing",
-        "WAL archiving failing",
-        "Archiviazione WAL non riuscita",
+        "Log archiving failing",
+        "Archiviazione dei log non riuscita",
     ),
 ];
 

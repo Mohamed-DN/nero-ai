@@ -1,4 +1,4 @@
-name: NERO AI v1.0.3 — Rust-First Full CI (12 Crates + --locked + Coverage + PG19 + Valkey 9 + OPA + E2E)
+name: NERO AI v1.0.3 — Rust-First Full CI (13 Crates + --locked + Coverage + PG19 + Valkey 9 + OPA + E2E)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   rust:
-    name: "Rust OS Workspace (12 Crates — fmt, clippy, test, proptest, arena, bench, deny, SBOM)"
+    name: "Rust OS Workspace (13 Crates — fmt, clippy, test, proptest, arena, bench, deny, SBOM)"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -49,7 +49,7 @@ jobs:
       - name: Verify Criterion benchmark compiles (--locked)
         run: cargo bench --locked -p nero-gpu-manager --no-run
 
-      - name: Build all 6 Rust binaries & execute live isolated NERO Rust Arena reference run (--locked)
+      - name: Build all 7 Rust binaries & execute live isolated NERO Rust Arena reference run (--locked)
         run: |
           cargo build --locked --workspace --bins
           cargo run --locked -p nero-cli -- gpu-sim
@@ -72,6 +72,44 @@ jobs:
         with:
           name: rust-dependency-inventory
           path: rust-sbom-metadata.json
+
+  sentinel-oracle:
+    name: Sentinel Oracle Collector against a Live Oracle Database Free
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: gvenzl/oracle-free:slim-faststart
+        env:
+          ORACLE_PASSWORD: ci_oracle_password
+          APP_USER: nero_monitor
+          APP_USER_PASSWORD: ci_monitor_password
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd=healthcheck.sh
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Allow the account to read the catalog
+        run: >-
+          echo "GRANT SELECT_CATALOG_ROLE TO nero_monitor;" | docker exec -i ${{ job.services.oracle.id }}
+          sqlplus -s "sys/ci_oracle_password@localhost/FREEPDB1 as sysdba" | grep "Grant succeeded"
+
+      - name: Read the live database
+        env:
+          NERO_TEST_ORACLE_PORT: "1521"
+          NERO_SENTINEL_SECRET_TEST_ORACLE: ci_monitor_password
+        run: cargo test --locked -p nero-oracle-collector -- --ignored
 
   repo-integrity-and-sdk:
     name: Repo Integrity (Schemas, Links, OPSEC) & Thin Python SDK Adapter
