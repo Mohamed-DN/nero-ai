@@ -130,3 +130,7 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 
 ## [2027-01-01] feature | Sentinel finds databases on allowed addresses
 - **Search:** PostgreSQL, Oracle and Valkey are recognised without signing in, only on the addresses set on the server. SSH is optional and needs known host keys. Design and limits: [ADR-0031](../docs/adr/0031-sentinel-discovery-on-allowed-addresses.md). Setup: [runbook](../docs/runbooks/find-databases.md).
+
+## [2027-01-01] feature | Sentinel reads Oracle databases
+- **Collector:** Oracle targets are checked by `nero-oracle-collector`, a separate program built on Oracle's own Rust driver. Locks, idle transactions, space, recovery area, ASM, archiving, Data Guard, statistics, literals, waits and memory. No view of the Diagnostics or Tuning Pack is read. Design and limits: [ADR-0032](../docs/adr/0032-sentinel-oracle-collector-in-its-own-process.md). Setup: [runbook](../docs/runbooks/register-an-oracle-database.md).
+- **Changed:** checks that make no sense for an engine are no longer listed as not measured.

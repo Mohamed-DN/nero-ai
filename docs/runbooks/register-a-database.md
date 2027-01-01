@@ -1,5 +1,7 @@
 # Register a Database in Sentinel
 
+For Oracle, prepare the account as in [Register an Oracle database](register-an-oracle-database.md), then start here from step 2.
+
 1. Create a monitoring account on the PostgreSQL server. `pg_monitor` is enough; do not use a superuser.
 
    ```sql

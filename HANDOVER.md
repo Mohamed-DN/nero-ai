@@ -89,7 +89,7 @@ Read these 6 files before making any plan or edit:
 6. wiki/audits/honest-4-axis-evaluation.md (separate uninflated scores & open gaps)
 
 Hard non-negotiable rules:
-- 100% pure-Rust core (12 crates, clippy -D warnings, unwrap_used = "deny").
+- 100% pure-Rust core (13 crates, clippy -D warnings, unwrap_used = "deny").
 - PostgreSQL 19.0 (pgvector/pgvector:pg19) + Valkey 9 ONLY. Zero Redis servers or crates.
 - Full support for uncensored, abliterated, and unbound models (Muse Unbound, Qwen4 Uncensored). Never add model-censorship bans; safety lives deterministically outside the LLM (OPA v1, Lifecycle Hooks, MCP SHA-256 pinning, PG19 FORCE RLS, Anti-SSRF).
 - Preserve Ghost (secret_readonly: reads memory, zero writes/traces/cache) and Blackbox (detached: zero reads, zero writes/traces/cache) memory isolation invariants.
@@ -104,7 +104,7 @@ Hard non-negotiable rules:
 ## 2. What NERO AI v1.0.0 Actually Is Today (Verified vs Unproven)
 
 ### Proven & Verified Live (2026-12-29)
-- **Workspace:** 12 Rust crates, 6 release binaries (`nero-apid`, `nero-tool-gatewayd`, `nero-gpu-managerd`, `nero-model-routerd`, `nero`, `nero-rust-arena`), **57 Rust tests**, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo-deny` (0 advisories, 0 `redis` crates), **4 Python/schema/OPSEC tests**, **16 OPA v1.23.3 tests**.
+- **Workspace:** 13 Rust crates, 7 release binaries (`nero-apid`, `nero-oracle-collector`, `nero-tool-gatewayd`, `nero-gpu-managerd`, `nero-model-routerd`, `nero`, `nero-rust-arena`), **57 Rust tests**, `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo-deny` (0 advisories, 0 `redis` crates), **4 Python/schema/OPSEC tests**, **16 OPA v1.23.3 tests**.
 - **Embedded `wasmi 2.0.6` Fuel-Metered WebAssembly Sandbox (`crates/nero-harness/src/wasm_sandbox.rs`, ADR-0028):** 14th real tool `wasm_exec` + `POST /api/v1/harness/wasm/run`; zero host capabilities, `<= 1 MiB` linear memory cap, `OutOfFuel` kills infinite loops in `< 1 ms`, pre-instantiation SHA-256 digest pinning.
 - **Real SSE Streaming Chat (`POST /api/v1/chat/stream`) & MCP `2026-07-28` Hardening (`POST /mcp`):** streams `meta`, `tool_trace`, `delta`, `done` with Ghost/Blackbox `Cache-Control: no-store`; `/mcp` enforces DNS-rebinding `Origin` HTTP 403 and rejects legacy `Mcp-Session-Id` with HTTP 400.
 - **Live 5-Task Multi-File RTX 5070 Ti Arena (`evaluations/rust/results/rtx-5070-ti-v1-multifile-*.json`):** `Muse-Glimmer-1.5-30B-Unbound` scored **5/5 (`100%`, 2/2 multi-file 1st try, `318.36 avg / 460.3 peak tok/s`, `0.965`)** vs `Qwen4-35B-A3B-Uncensored` (`406.06 tok/s`, `0/2` multi-file, `0.435`).
@@ -194,6 +194,7 @@ powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-dark
 | `crates/nero-model-router/src/lib.rs` | Circuit-breaker OpenAI router (`Basalt STQ` → `Ollama`), `tools` forwarding, `no_cache` bypass |
 | `crates/nero-tool-gateway/src/{lib,egress,opa,valkey,camel}.rs` | Zero-Trust PDP, OPA v1 HTTP client, Valkey 9 `HEXPIRE`, Anti-SSRF, CaMeL, hash-chained audit |
 | `crates/nero-sentinel/src/` | DBA engine: Holt/MAD/CUSUM forecast, Watcher, AST SQL Guard, HypoPG, RALPH, A–Z Fleet, Proxmox client |
+| `crates/nero-oracle-collector/src/main.rs` | Separate program that checks one Oracle database read only, started by `nero-apid` for each check |
 | `crates/nero-memory/src/` | 10D bi-temporal memory, HippoRAG 2 PPR, Observation Masking, Temporal Claim-Check |
 | `database/migrations/000..006_*.sql` | PostgreSQL 19.0 schemas, `pgvector` `halfvec(1024)`, `FORCE RLS`, audit chain trigger |
 | `infrastructure/local-domains/{Caddyfile,setup-darknero-hosts.ps1}` | Loopback-only `*.darknero.com` reverse proxy + Windows hosts setup |

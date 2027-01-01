@@ -2,7 +2,8 @@
 //!
 //! Three independent barriers keep a check from changing anything: every statement passes
 //! [`sql_guard`](crate::sql_guard), the session is read-only on the server with short statement
-//! and lock timeouts, and the account needs nothing beyond `pg_monitor`.
+//! and lock timeouts, and the account needs nothing beyond `pg_monitor` (PostgreSQL) or
+//! `SELECT_CATALOG_ROLE` (Oracle).
 
 use crate::fleet::{
     is_valid_credential_ref, DbEngine, ReplicationMode, TargetConfig, TargetReading, TargetState,
@@ -11,8 +12,11 @@ use crate::fleet::{
 use crate::sql_guard::{inspect_sql, SqlGuardMode};
 use jiff::Timestamp;
 use rustls::pki_types::{pem::PemObject, CertificateDer};
+use serde::{Deserialize, Serialize};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use tokio_postgres::{Client, NoTls, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -108,10 +112,94 @@ pub async fn collect(config: &TargetConfig) -> TargetReading {
                 )),
             }
         }
-        DbEngine::Oracle | DbEngine::Valkey => {
-            TargetReading::not_checked("no collector for this engine yet")
-        }
+        DbEngine::Oracle => collect_oracle(config).await,
+        DbEngine::Valkey => TargetReading::not_checked("no collector for this engine yet"),
     }
+}
+
+/// One check, as `nero-oracle-collector` reads it from its standard input.
+#[derive(Serialize, Deserialize)]
+pub struct OracleCheck {
+    pub config: TargetConfig,
+    pub password: String,
+    /// Directory of `ewallet.pem`, for a private certificate authority.
+    pub wallet_dir: Option<String>,
+}
+
+/// Runs the check in its own process, which ends when the time is up or this future is dropped.
+async fn collect_oracle(config: &TargetConfig) -> TargetReading {
+    let password = match config.credential_ref.as_deref().map(resolve_secret) {
+        Some(Ok(password)) => password,
+        Some(Err(e)) => return TargetReading::not_checked(e),
+        None => return TargetReading::not_checked("Oracle needs the name of a secret"),
+    };
+    let wallet_dir = match oracle_wallet_dir(config.tls) {
+        Ok(dir) => dir,
+        Err(e) => return TargetReading::not_checked(e),
+    };
+    let Some(program) = oracle_collector_path() else {
+        return TargetReading::not_checked("nero-oracle-collector was not found");
+    };
+    let check = OracleCheck {
+        config: config.clone(),
+        password,
+        wallet_dir,
+    };
+    match tokio::time::timeout(CHECK_TIMEOUT, run_oracle_collector(&program, &check)).await {
+        Ok(Ok(reading)) => reading,
+        Ok(Err(e)) => TargetReading::not_checked(e),
+        Err(_) => TargetReading::offline(format!(
+            "no answer within {} seconds",
+            CHECK_TIMEOUT.as_secs()
+        )),
+    }
+}
+
+/// Oracle's driver reads private authorities only from a file called `ewallet.pem`.
+fn oracle_wallet_dir(tls: TlsMode) -> Result<Option<String>, String> {
+    let Some(path) = env_path("NERO_SENTINEL_CA_FILE").filter(|_| tls == TlsMode::Require) else {
+        return Ok(None);
+    };
+    if path.file_name().is_none_or(|name| name != "ewallet.pem") {
+        return Err(
+            "for Oracle, the file in NERO_SENTINEL_CA_FILE must be named ewallet.pem".into(),
+        );
+    }
+    Ok(path.parent().map(|dir| dir.display().to_string()))
+}
+
+/// Installed next to this program unless `NERO_SENTINEL_ORACLE_COLLECTOR` names another place.
+fn oracle_collector_path() -> Option<std::path::PathBuf> {
+    env_path("NERO_SENTINEL_ORACLE_COLLECTOR").or_else(|| {
+        let here = std::env::current_exe().ok()?;
+        Some(here.with_file_name("nero-oracle-collector"))
+    })
+}
+
+async fn run_oracle_collector(
+    program: &std::path::Path,
+    check: &OracleCheck,
+) -> Result<TargetReading, String> {
+    let request = serde_json::to_vec(check).map_err(|e| e.to_string())?;
+    // The password goes through the pipe: arguments and environment are visible to others.
+    let mut child = tokio::process::Command::new(program)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("nero-oracle-collector cannot start: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        // A program that stopped early is explained by its exit status below.
+        let _ = stdin.write_all(&request).await;
+    }
+    let output = child
+        .wait_with_output()
+        .await
+        .map_err(|e| format!("nero-oracle-collector: {e}"))?;
+    serde_json::from_slice(&output.stdout)
+        .map_err(|_| format!("nero-oracle-collector stopped ({})", output.status))
 }
 
 async fn collect_postgres(config: &TargetConfig) -> TargetReading {
@@ -352,5 +440,32 @@ mod tests {
         assert!(resolve_secret("lower").is_err());
         let missing = resolve_secret("NOT_SET_ANYWHERE").expect_err("missing secret");
         assert!(missing.contains("NOT_SET_ANYWHERE"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_broken_oracle_collector_is_reported_without_the_password() {
+        let config: TargetConfig = serde_json::from_value(serde_json::json!({
+            "name": "orders", "engine": "oracle", "host": "db.example.com", "port": 1521,
+            "environment": "lab", "database": "ORDERS", "username": "nero_monitor",
+            "credential_ref": "ORDERS_DB"
+        }))
+        .expect("target");
+        let check = OracleCheck {
+            config,
+            password: "s3cret-value".to_string(),
+            wallet_dir: None,
+        };
+        for (program, expected) in [
+            ("/nonexistent/collector", "cannot start"),
+            ("/bin/false", "nero-oracle-collector"),
+            ("/bin/true", "stopped"),
+        ] {
+            let error = run_oracle_collector(program.as_ref(), &check)
+                .await
+                .expect_err(program);
+            assert!(error.contains(expected), "{error}");
+            assert!(!error.contains("s3cret-value"));
+        }
     }
 }

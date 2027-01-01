@@ -1012,7 +1012,7 @@
         nav_console: 'Console & Chat', nav_vault: 'Private Vault', nav_harness: 'Harness, Tools & /goal',
         nav_obs: 'Observability & Vector', nav_sentinel: 'Sentinel DBA', nav_gov: 'Governance & Audit',
         rail_status: 'Live Runtime', btn_site: 'Site / Wiki',
-        top_sub: '12-Crate Rust OS · Full PG19 Durability + Valkey 9 + OPA v1 + wasmi 2.0 Sandbox · SSE Stream + 14-Tool Harness',
+        top_sub: '13-Crate Rust OS · Full PG19 Durability + Valkey 9 + OPA v1 + wasmi 2.0 Sandbox · SSE Stream + 14-Tool Harness',
         btn_refresh: 'Refresh', kpi_speed: 'Last Decode Speed', kpi_gpu: 'RTX 5070 Ti Lease',
         kpi_mem: '10D Memory + Vectors', kpi_audit: 'Audit Chain & Hooks',
         chat_title: 'Standard Chat (Memory Read+Write + Live Tools)', lbl_tools: 'Tools (Web/MCP/Skills)',
@@ -1055,7 +1055,7 @@
         nav_console: 'Console e Chat', nav_vault: 'Vault Privato', nav_harness: 'Harness, Tool e /goal',
         nav_obs: 'Observability e Vettori', nav_sentinel: 'Sentinel DBA', nav_gov: 'Governance e Audit',
         rail_status: 'Runtime Attivo', btn_site: 'Sito / Wiki',
-        top_sub: 'OS Rust 12 Crate · Durabilità PG19 Completa + Valkey 9 + OPA v1 + Sandbox wasmi 2.0 · Stream SSE + 14 Tool',
+        top_sub: 'OS Rust 13 Crate · Durabilità PG19 Completa + Valkey 9 + OPA v1 + Sandbox wasmi 2.0 · Stream SSE + 14 Tool',
         btn_refresh: 'Aggiorna', kpi_speed: 'Ultima Velocità Decode', kpi_gpu: 'Lease RTX 5070 Ti',
         kpi_mem: 'Memoria 10D + Vettori', kpi_audit: 'Audit Chain e Hooks',
         chat_title: 'Chat Standard (Memoria Lettura+Scrittura + Tool Live)', lbl_tools: 'Tool (Web/MCP/Skills)',
@@ -1156,6 +1156,7 @@
       db_secret_hint:'Name of NERO_SENTINEL_SECRET_<name> on the server. Never type the password here.',
       db_tls:'Encryption',db_tls_on:'TLS, verified',db_tls_off:'None',db_all:'All',
       db_online:'Online',db_offline:'Offline',db_unknown:'Not checked',db_check:'Check',db_remove:'Remove',
+      db_detail:'Details',db_role:'Role',db_instances:'Instances',db_containers:'Containers',db_waits:'Waiting now',db_memory:'Memory',
       db_none:'No databases registered',db_checking:'Checking…',db_removeAsk:'Remove this database and its history?',
       db_admin:'Enter the admin token in Governance first.',db_ram:'Added in memory only: PostgreSQL is not configured.',
       pass:'Pass',warning:'Warning',critical:'Critical',unknown:'Not measured',
@@ -1163,7 +1164,7 @@
       f_no_owner:'No owner',f_unreachable:'Unreachable',f_blocked_sessions:'{} sessions waiting on a lock',
       f_idle_in_transaction:'Transaction idle for {} s',f_storage:'Storage at {}%',f_tablespace:'Tablespace at {}%',
       f_connections:'Connections at {}%',f_wraparound:'Transaction IDs at {}%',f_replication_down:'Replication down',
-      f_replication_lag:'Replication lag {} s',f_archiving_failing:'WAL archiving failing',
+      f_replication_lag:'Replication lag {} s',f_archiving_failing:'Log archiving failing',
       f_large_tables:'{} large tables without partitions',f_no_statistics:'{} tables without statistics',
       f_no_bind_variables:'{} queries without bind variables',f_superuser:'Monitoring account is a superuser',
       f_not_encrypted:'Connection not encrypted',
@@ -1212,6 +1213,7 @@
       db_secret_hint:'Nome di NERO_SENTINEL_SECRET_<nome> sul server. Non scrivere qui la password.',
       db_tls:'Cifratura',db_tls_on:'TLS verificato',db_tls_off:'Nessuna',db_all:'Tutti',
       db_online:'Online',db_offline:'Offline',db_unknown:'Non verificato',db_check:'Verifica',db_remove:'Rimuovi',
+      db_detail:'Dettagli',db_role:'Ruolo',db_instances:'Istanze',db_containers:'Container',db_waits:'Attese in corso',db_memory:'Memoria',
       db_none:'Nessun database registrato',db_checking:'Verifica in corso…',db_removeAsk:'Rimuovere questo database e il suo storico?',
       db_admin:'Inserisci prima il token amministratore in Controlli.',db_ram:'Aggiunto solo in memoria: PostgreSQL non è configurato.',
       pass:'Conforme',warning:'Attenzione',critical:'Critico',unknown:'Non misurato',
@@ -1219,7 +1221,7 @@
       f_no_owner:'Nessun responsabile',f_unreachable:'Non raggiungibile',f_blocked_sessions:'{} sessioni in attesa di un lock',
       f_idle_in_transaction:'Transazione inattiva da {} s',f_storage:'Spazio al {}%',f_tablespace:'Tablespace al {}%',
       f_connections:'Connessioni al {}%',f_wraparound:'ID di transazione al {}%',f_replication_down:'Replica interrotta',
-      f_replication_lag:'Ritardo di replica {} s',f_archiving_failing:'Archiviazione WAL non riuscita',
+      f_replication_lag:'Ritardo di replica {} s',f_archiving_failing:'Archiviazione dei log non riuscita',
       f_large_tables:'{} tabelle grandi senza partizioni',f_no_statistics:'{} tabelle senza statistiche',
       f_no_bind_variables:'{} query senza variabili bind',f_superuser:'Account di monitoraggio superuser',
       f_not_encrypted:'Connessione non cifrata',
@@ -2404,6 +2406,20 @@
         : '<div class="muted">No vector matches (click Sync Brain → Qdrant first).</div>';
     }
 
+    function oracleDetail(o) {
+      if (!o) return '';
+      const size = bytes => `${(bytes / 1024 ** 3).toLocaleString(currentLang, {maximumFractionDigits:1})} GiB`;
+      const memory = [['SGA', o.sga_bytes], ['PGA', o.pga_bytes]].filter(m => m[1] != null).map(m => `${m[0]} ${size(m[1])}`);
+      const lines = [
+        ['db_role', o.role],
+        ['db_instances', o.instances.map(i => `${i.name} ${i.status}`).join(', ')],
+        ['db_containers', o.containers.map(c => `${c.name} ${c.open_mode}`).join(', ')],
+        ['db_memory', memory.join(', ')],
+        ['db_waits', o.waits.map(w => `${w.event} ×${w.sessions}`).join(', ')],
+      ].filter(line => line[1]);
+      return `<details><summary>${t('db_detail')}</summary>${lines.map(([key, value]) => `<div class="muted" style="overflow-wrap:anywhere;">${t(key)}: ${esc(value)}</div>`).join('')}</details>`;
+    }
+
     async function loadFleet() {
       const q = el('fleetSearch').value.trim();
       const p = new URLSearchParams();
@@ -2422,7 +2438,7 @@
       el('fleetList').innerHTML = f.items.map(db => {
         const version = db.version ? ` ${esc(db.version)}` : '';
         const notes = [db.error, ...db.problems].filter(Boolean).map(n => `<div class="muted">${esc(n)}</div>`).join('');
-        return `<div class="row"><div><strong>${esc(db.name)}</strong><div class="muted mono">${esc(db.engine)}${version} · ${esc(db.environment)} · ${esc(db.host)}:${esc(db.port)}</div>${notes}</div>
+        return `<div class="row"><div><strong>${esc(db.name)}</strong><div class="muted mono">${esc(db.engine)}${version} · ${esc(db.environment)} · ${esc(db.host)}:${esc(db.port)}</div>${notes}${oracleDetail(db.oracle)}</div>
           <div class="top-actions"><span class="pill ${tone[db.state]}">${t('db_'+db.state)}</span>
           <button data-target-action="check" data-target="${esc(db.name)}">${t('db_check')}</button>
           <button data-target-action="remove" data-target="${esc(db.name)}">${t('db_remove')}</button></div></div>`;
@@ -2528,7 +2544,7 @@
 
     function targetEngineChanged(form) {
       form.port.value = {postgresql: 5432, oracle: 1521, valkey: 6379}[form.engine.value];
-      form.username.required = form.engine.value === 'postgresql';
+      form.username.required = form.engine.value !== 'valkey';
     }
 
     async function registerTarget(event) {

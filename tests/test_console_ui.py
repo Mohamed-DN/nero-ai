@@ -550,7 +550,22 @@ class ConsoleTests(unittest.TestCase):
             page.wait_for_selector("#fleetList >> text=<b>connection refused</b>")
             page.evaluate("runFleetAudit()")
             page.wait_for_selector("text=Capacità: Attenzione · Connessioni al 91% · A newer check")
+            targets[0].update(
+                engine="oracle",
+                oracle={
+                    "role": "PRIMARY",
+                    "instances": [{"name": "FREE", "status": "OPEN"}],
+                    "containers": [{"name": "FREEPDB1", "open_mode": "READ WRITE"}],
+                    "waits": [{"event": "<i>enq: TX</i>", "wait_class": "Application", "sessions": 2}],
+                    "sga_bytes": 1610612736,
+                    "pga_bytes": None,
+                },
+            )
             page.evaluate("loadFleet()")
+            page.click("#fleetList summary")
+            page.wait_for_selector("#fleetList >> text=Memoria: SGA 1,5 GiB")
+            page.wait_for_selector("#fleetList >> text=Attese in corso: <i>enq: TX</i> ×2")
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
             page.once("dialog", lambda dialog: dialog.accept())
             page.click("[data-target-action=remove]")
             page.wait_for_selector("text=Nessun database registrato")

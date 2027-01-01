@@ -151,7 +151,7 @@ impl TargetConfig {
                 return Err(TargetConfigError::Text);
             }
         }
-        if self.engine == DbEngine::Postgresql && self.username.is_none() {
+        if self.engine != DbEngine::Valkey && self.username.is_none() {
             return Err(TargetConfigError::Username);
         }
         Ok(())
@@ -203,6 +203,41 @@ pub struct TargetReading {
     pub tables_without_statistics: Option<u32>,
     pub bind_variable_issues: Option<u32>,
     pub account_is_superuser: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle: Option<OracleDetail>,
+}
+
+/// What only Oracle has. It describes the server and is not judged.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OracleDetail {
+    /// `PRIMARY`, `PHYSICAL STANDBY` and so on.
+    pub role: Option<String>,
+    /// More than one on a RAC.
+    pub instances: Vec<OracleInstance>,
+    pub containers: Vec<OracleContainer>,
+    pub waits: Vec<OracleWait>,
+    pub sga_bytes: Option<u64>,
+    pub pga_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OracleInstance {
+    pub name: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OracleContainer {
+    pub name: String,
+    pub open_mode: String,
+}
+
+/// User sessions waiting for the same event at the moment of the check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OracleWait {
+    pub event: String,
+    pub wait_class: String,
+    pub sessions: u32,
 }
 
 impl TargetReading {
@@ -667,7 +702,14 @@ pub fn audit_database_5_pillars(db: &DatabaseAsset) -> DatabaseComplianceReport 
             (40.0, 75.0),
         ),
     ] {
-        capacity.percent(code, label, value, limits);
+        let meaningless = match code {
+            "wraparound" => config.engine != DbEngine::Postgresql,
+            "tablespace" => config.engine != DbEngine::Oracle,
+            _ => false,
+        };
+        if value.is_some() || !meaningless {
+            capacity.percent(code, label, value, limits);
+        }
     }
 
     let mut replication = Pillar::default();
@@ -697,7 +739,7 @@ pub fn audit_database_5_pillars(db: &DatabaseAsset) -> DatabaseComplianceReport 
     replication.fault(
         Critical,
         "archiving_failing",
-        "WAL archiving is failing",
+        "Log archiving is failing",
         reading.archiving_failing,
     );
 
@@ -724,7 +766,7 @@ pub fn audit_database_5_pillars(db: &DatabaseAsset) -> DatabaseComplianceReport 
     best_practices.fault(
         Warning,
         "superuser",
-        "The monitoring account is a superuser; pg_monitor is enough",
+        "The monitoring account can change the server; a read-only role is enough",
         reading.account_is_superuser,
     );
     if config.tls == TlsMode::Disable && !config.is_loopback() {
