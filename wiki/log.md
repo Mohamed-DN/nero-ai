@@ -153,3 +153,9 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 
 ## [2027-01-01] feature | The operator's scripts and procedures can be searched
 - **Library:** folders of `.sql`, `.md` and `.txt` files are read, cut at headings and statements, and searched by meaning and words. Each script says whether it only reads and whether it needs a paid Oracle option. Nothing is run. Qdrant gets a copy. Design and limits: [ADR-0035](../docs/adr/0035-library-of-scripts-and-procedures.md). Setup: [runbook](../docs/runbooks/add-scripts-and-procedures.md).
+
+## [2027-01-01] ship | Links between documents, runnable scripts and the Knowledge page (ADR-0037)
+- Migration 014: `knowledge.links` and `knowledge.script_runs`, both under row security by area. Repair notes stored before migration 013 get the area work.
+- Scripts that only read run with bound values on PostgreSQL and Oracle. Those that change something wait for approval and use a separate account.
+- The Knowledge page shows folders, one document with its links, and the cloud. Search adds linked documents.
+- The SQL guard now also refuses `pg_stat_statements_reset`, `pg_prewarm`, `pg_buffercache_evict` and functions that start or stop backups, log or restore statistics.

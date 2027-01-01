@@ -12,12 +12,16 @@ use nero_sentinel::fleet::{
     OracleContainer, OracleDetail, OracleInstance, OracleWait, ReplicationMode, TargetConfig,
     TargetReading, TargetState, TlsMode,
 };
+use nero_sentinel::script_run::{refused, BoundStatement, Table, MAX_ROWS as MAX_SCRIPT_ROWS};
 use nero_sentinel::sql_guard::{inspect_sql, SqlGuardMode};
-use oracledb::{Connection, Row};
+use oracledb::{
+    Connection, FromDbValue, OracleIntervalDS, OracleIntervalYM, OracleTimestamp, Row, ToDbValue,
+};
 use std::time::{Duration, Instant};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+const SCRIPT_CALL_TIMEOUT: Duration = Duration::from_secs(15);
 /// Leaves time to print what was measured before the caller gives up.
 const LAST_QUERY_AT: Duration = Duration::from_secs(12);
 const MAX_ROWS: usize = 50;
@@ -110,39 +114,162 @@ const LITERALS_SQL: &str = "SELECT count(*) AS statements FROM (\
      GROUP BY q.force_matching_signature HAVING count(*) > 100)";
 
 fn main() {
-    let reading = match serde_json::from_reader(std::io::stdin()) {
-        Ok(check) => collect(&check),
-        Err(e) => TargetReading::not_checked(format!("the request cannot be read: {e}")),
+    let answer = match serde_json::from_reader(std::io::stdin()) {
+        Ok(OracleCheck {
+            script: Some(ref statements),
+            ref config,
+            ref password,
+            ref wallet_dir,
+            change,
+        }) => serde_json::to_string(
+            &connect(config, password, wallet_dir.as_deref())
+                .map_err(|e| e.to_string())
+                .and_then(|connection| {
+                    if change {
+                        Ok(run_change(&connection, statements))
+                    } else {
+                        run_script(&connection, statements)
+                    }
+                }),
+        ),
+        Ok(check) => serde_json::to_string(&collect(&check)),
+        Err(e) => serde_json::to_string(&TargetReading::not_checked(format!(
+            "the request cannot be read: {e}"
+        ))),
     };
-    match serde_json::to_string(&reading) {
+    match answer {
         Ok(json) => println!("{json}"),
         Err(e) => {
-            eprintln!("the reading cannot be written: {e}");
+            eprintln!("the answer cannot be written: {e}");
             std::process::exit(1);
         }
     }
 }
 
-fn collect(check: &OracleCheck) -> TargetReading {
-    let started = Instant::now();
-    let descriptor = match descriptor(&check.config) {
-        Ok(descriptor) => descriptor,
-        Err(e) => return TargetReading::not_checked(e),
-    };
-    let user = check.config.username.as_deref().unwrap_or_default();
-    let mut config = oracledb::Config::default()
-        .set_credentials(user, &check.password)
-        .set_transport_connect_timeout(Some(CONNECT_TIMEOUT));
-    if let Some(wallet) = &check.wallet_dir {
-        config = config.set_wallet_location(wallet.as_str());
+/// Why there is no connection.
+enum NoConnection {
+    NotReady(String),
+    Refused(String),
+}
+
+impl std::fmt::Display for NoConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::NotReady(e) | Self::Refused(e)) = self;
+        f.write_str(e)
     }
-    let connected = config
+}
+
+fn connect(
+    target: &TargetConfig,
+    password: &str,
+    wallet_dir: Option<&str>,
+) -> Result<Connection, NoConnection> {
+    let descriptor = descriptor(target).map_err(NoConnection::NotReady)?;
+    let user = target.username.as_deref().unwrap_or_default();
+    let mut config = oracledb::Config::default()
+        .set_credentials(user, password)
+        .set_transport_connect_timeout(Some(CONNECT_TIMEOUT));
+    if let Some(wallet) = wallet_dir {
+        config = config.set_wallet_location(wallet);
+    }
+    config
         .set_program("nero-sentinel")
         .and_then(|c| c.set_connect_string(&descriptor))
-        .and_then(oracledb::connect);
-    let connection = match connected {
+        .and_then(oracledb::connect)
+        .map_err(|e| NoConnection::Refused(describe(&e)))
+}
+
+fn read_only(connection: &Connection, limit: Duration) -> Result<(), String> {
+    connection
+        .set_call_timeout(Some(limit))
+        .and_then(|()| connection.execute("SET TRANSACTION READ ONLY", &[]))
+        .map(drop)
+        .map_err(|e| format!("read-only session: {}", describe(&e)))
+}
+
+/// One statement that fails does not stop those after it.
+fn run_script(
+    connection: &Connection,
+    statements: &[BoundStatement],
+) -> Result<Vec<Table>, String> {
+    read_only(connection, SCRIPT_CALL_TIMEOUT)?;
+    Ok(statements
+        .iter()
+        .map(|statement| match refused(&statement.sql) {
+            Some(reason) => Table::failed(reason),
+            None => {
+                read_table(connection, statement).unwrap_or_else(|e| Table::failed(describe(&e)))
+            }
+        })
+        .collect())
+}
+
+/// Stops at the first statement that fails, and takes back what was not committed yet.
+fn run_change(connection: &Connection, statements: &[BoundStatement]) -> Vec<Table> {
+    let mut tables = Vec::with_capacity(statements.len());
+    for statement in statements {
+        let values: Vec<&dyn ToDbValue> = statement.values.iter().map(|v| v as _).collect();
+        if let Err(e) = connection.execute(&statement.sql, &values) {
+            tables.push(Table::failed(describe(&e)));
+            // The connection closes next, which takes it back as well.
+            let _ = connection.rollback();
+            return tables;
+        }
+        tables.push(Table::default());
+    }
+    if let (Err(e), Some(last)) = (connection.commit(), tables.last_mut()) {
+        last.error = Some(describe(&e));
+    }
+    tables
+}
+
+fn read_table(
+    connection: &Connection,
+    statement: &BoundStatement,
+) -> Result<Table, oracledb::Error> {
+    let values: Vec<&dyn ToDbValue> = statement.values.iter().map(|v| v as _).collect();
+    let mut table = Table::default();
+    for row in connection
+        .query(&statement.sql, &values)?
+        .take(MAX_SCRIPT_ROWS + 1)
+    {
+        let row = row?;
+        if table.columns.is_empty() {
+            table.columns = row.columns().iter().map(|c| c.name().to_string()).collect();
+        }
+        table.push((0..row.columns().len()).map(|i| cell(&row, i)).collect());
+    }
+    Ok(table)
+}
+
+/// A value as text. What cannot be shown says so, because an empty cell means NULL.
+fn cell(row: &Row, index: usize) -> Option<String> {
+    fn text<'a, T: FromDbValue<'a> + ToString>(row: &'a Row, index: usize) -> Option<String> {
+        row.get::<T>(index).ok().map(|v| v.to_string())
+    }
+    if let Ok(value) = row.get::<Option<String>>(index) {
+        return value;
+    }
+    text::<OracleTimestamp>(row, index)
+        .or_else(|| text::<f64>(row, index))
+        .or_else(|| text::<f32>(row, index))
+        .or_else(|| text::<bool>(row, index))
+        .or_else(|| text::<OracleIntervalDS>(row, index))
+        .or_else(|| text::<OracleIntervalYM>(row, index))
+        .or_else(|| {
+            row.get::<Vec<u8>>(index)
+                .ok()
+                .map(|b| b.iter().map(|b| format!("{b:02X}")).collect())
+        })
+        .or_else(|| Some("(not shown)".to_string()))
+}
+
+fn collect(check: &OracleCheck) -> TargetReading {
+    let started = Instant::now();
+    let connection = match connect(&check.config, &check.password, check.wallet_dir.as_deref()) {
         Ok(connection) => connection,
-        Err(e) => return TargetReading::offline(describe(&e)),
+        Err(NoConnection::NotReady(e)) => return TargetReading::not_checked(e),
+        Err(NoConnection::Refused(e)) => return TargetReading::offline(e),
     };
     let mut session = Session {
         connection,
@@ -218,13 +345,8 @@ impl Session {
             checked_at: Some(Timestamp::now()),
             ..TargetReading::default()
         };
-        let guarded = self
-            .connection
-            .set_call_timeout(Some(CALL_TIMEOUT))
-            .and_then(|()| self.connection.execute("SET TRANSACTION READ ONLY", &[]));
-        if let Err(e) = guarded {
-            self.problems
-                .push(format!("read-only session: {}", describe(&e)));
+        if let Err(e) = read_only(&self.connection, CALL_TIMEOUT) {
+            self.problems.push(e);
             return reading;
         }
         reading.version = self.connection.version().ok().map(|v| v.to_string());

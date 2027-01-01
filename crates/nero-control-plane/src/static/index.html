@@ -194,6 +194,7 @@
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; margin: 10px 0 14px; }
     .approvals:empty { display: none; }
     .approvals { margin-bottom: 14px; }
+    .approvals .note-text { max-height: 340px; overflow: auto; }
     .diagnosis { border-left: 2px solid var(--hairline-strong); margin: 0 0 12px; padding: 4px 0 4px 14px; overflow-wrap: anywhere; }
     .diagnosis ol { margin: 6px 0; padding-left: 20px; }
     .diagnosis p, .note-text p { margin: 6px 0; white-space: pre-wrap; }
@@ -492,6 +493,55 @@
     #memoryList p {margin:2px 0 0;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
     #memoryNotice {color:var(--warn)}
     #memoryNotice:empty {display:none}
+    #knowNotice {color:var(--warn)}
+    #knowNotice:empty {display:none}
+    .know-bar {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px}
+    .know-bar .choice {margin:0}
+    .know-bar>.seg {border-radius:9px}
+    .know-bar>.seg button {font:500 13px var(--font-body);padding:6px 13px}
+    .know {display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:18px;align-items:start}
+    .know.cloud {grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+    .know-tree {max-height:calc(100vh - 170px);overflow:auto;padding:14px;scrollbar-width:thin}
+    #knowQuery {width:100%;margin-bottom:10px}
+    .know-tree details details,.know-tree details>button {margin-left:13px}
+    .know-tree summary {cursor:pointer;padding:5px 0;font-size:13.5px;overflow-wrap:anywhere}
+    .know-tree summary .muted {margin-left:6px}
+    .know-file {display:block;width:calc(100% - 13px);text-align:left;white-space:normal;overflow-wrap:anywhere;border:0;background:none;padding:5px 8px;font-size:13px;color:color-mix(in srgb,var(--ink) 82%,var(--muted))}
+    .know-tree>div>.know-file {width:100%}
+    .know-file[aria-current=true] {background:var(--surface-raised);color:var(--ink);box-shadow:inset 2px 0 0 var(--vermilion)}
+    .know-cloud {padding:0;position:relative;overflow:hidden;height:calc(100vh - 170px);min-height:380px}
+    .know-cloud canvas {width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+    .know-legend {position:absolute;left:14px;bottom:12px;display:flex;gap:16px;pointer-events:none;padding:3px 7px;border-radius:6px;background:var(--surface)}
+    .know-legend>span {display:flex;gap:7px;align-items:center}
+    .know-legend i {width:9px;height:9px;border-radius:50%;background:var(--muted)}
+    .know-legend i.script {background:none;border:1.5px solid var(--muted)}
+    .know-zoom {position:absolute;right:12px;bottom:10px;display:flex;gap:6px}
+    .know-zoom button {width:32px;height:32px;padding:0;font-size:16px}
+    #knowHover {position:absolute;max-width:260px;padding:6px 10px;background:var(--surface);border:1px solid var(--hairline-strong);border-radius:8px;font-size:12.5px;pointer-events:none;overflow-wrap:anywhere}
+    .know-note {min-height:200px;overflow-wrap:anywhere}
+    .know-note h1 {font-size:1.25rem;margin:0 0 6px;font-family:var(--font-display);letter-spacing:-.015em}
+    .know-note h2,.know-note h3 {font-family:var(--font-display);font-size:1rem;margin:22px 0 6px}
+    .know-note h3 {font-size:.92rem}
+    .know-note p,.know-note li {line-height:1.6}
+    .know-note pre {margin:10px 0;padding:12px;border-radius:8px;background:var(--canvas);border:1px solid var(--hairline);overflow:auto;font-size:12.5px;max-height:60vh}
+    .know-note p code,.know-note li code {font-size:.92em;background:var(--surface-raised);border-radius:4px;padding:1px 5px}
+    .know-note table {border-collapse:collapse;font-size:12.5px;width:100%}
+    .know-note th,.know-note td {text-align:left;padding:6px 10px 6px 0;border-bottom:1px solid var(--hairline);vertical-align:top;overflow-wrap:break-word}
+    .know-table {overflow-x:auto}
+    .know-answer {overflow:auto;max-height:420px;margin:10px 0}
+    .know-answer td {font-family:var(--font-mono);white-space:pre-wrap;min-width:60px;max-width:420px}
+    .know-answer td.none {color:var(--muted);font-style:italic}
+    .know-link {border:0;background:none;padding:0;font:inherit;color:inherit;text-decoration:underline;text-decoration-color:var(--vermilion);text-underline-offset:3px;white-space:normal;text-align:left}
+    .know-link:hover {background:none}
+    .know-pills {display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 16px}
+    .know-run {border:1px solid var(--hairline);border-radius:10px;padding:14px;margin:0 0 16px}
+    .know-run .form-grid {margin:0}
+    .know-run button {justify-self:start}
+    .know-note pre,.know-answer td {font-variant-ligatures:none}
+    .know-run .tick {display:flex;grid-column:1/-1;align-items:center;gap:8px}
+    .know-run .tick input {width:16px;accent-color:var(--vermilion)}
+    .know-list {display:grid;gap:6px;justify-items:start;margin:6px 0 0;font-size:13.5px}
+    @media(max-width:900px) {.know,.know.cloud {grid-template-columns:minmax(0,1fr)} .know-tree {max-height:44vh} .know-cloud {height:56vh;min-height:300px}}
 
   </style>
 </head>
@@ -507,6 +557,7 @@
         <nav class="nav-group" aria-label="Workspace">
           <button class="nav-btn" data-view="console" onclick="switchView('console', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a5 5 0 0 1-5 5H8l-5 3V8a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5z"/></svg><span data-i18n="page_console">Chat</span><span class="nav-count" id="navChatCount"></span></button>
           <button class="nav-btn" data-view="memory" onclick="switchView('memory', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z M3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span data-i18n="page_memory">Memory</span></button>
+          <button class="nav-btn" data-view="knowledge" onclick="switchView('knowledge', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 6.5m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M18.5 8m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M11 18m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M8 6.8l8 .9 M6.5 8.8l3.5 7 M17.2 10.2l-4.7 5.8"/></svg><span data-i18n="page_knowledge">Knowledge</span></button>
           <button class="nav-btn" data-view="dashboard" onclick="switchView('dashboard', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z"/></svg><span data-i18n="page_dashboard">Dashboard</span></button>
           <button class="nav-btn" data-view="vault" onclick="switchView('vault', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span data-i18n="page_vault">Private</span></button>
           <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M7 9l3 3-3 3m6 0h4"/></svg><span data-i18n="page_harness">Harness</span><span class="nav-count" id="navToolsCount"></span></button>
@@ -595,6 +646,28 @@
             <p id="memoryNotice" role="alert"></p>
             <div id="memoryList"></div>
             <button id="memoryMore" data-i18n="showMore" hidden></button>
+          </div>
+        </section>
+
+        <section id="view-knowledge" class="view">
+          <div class="approvals"></div>
+          <div class="know-bar">
+            <div class="choice" role="group" data-label="memory"><span data-i18n="memory"></span><div class="seg memory-choice"><button data-area="all" data-i18n="me_all"></button><button data-area="work" data-i18n="me_work"></button><button data-area="personal" data-i18n="me_personal"></button></div></div>
+            <div class="seg" id="knowShape" role="group" data-label="kn_shape"><button data-shape="folders" data-i18n="kn_folders"></button><button data-shape="cloud" data-i18n="kn_cloud"></button></div>
+          </div>
+          <p id="knowNotice" role="alert"></p>
+          <div class="know" id="know">
+            <div class="panel know-tree">
+              <form id="knowSearch"><input id="knowQuery" type="search" maxlength="300" data-i18n-ph="kn_ph" data-label="kn_ph" /></form>
+              <div id="knowTree"></div>
+            </div>
+            <div class="panel know-cloud" id="knowCloud" hidden>
+              <canvas id="knowCanvas" data-label="kn_cloud"></canvas>
+              <div class="know-legend muted"><span><i></i><span data-i18n="kn_note"></span></span><span><i class="script"></i><span data-i18n="kn_script"></span></span></div>
+              <div class="know-zoom"><button data-zoom="1.3" data-label="kn_in">+</button><button data-zoom="0.77" data-label="kn_out">−</button></div>
+              <div id="knowHover" hidden></div>
+            </div>
+            <article class="panel know-note" id="knowNote"></article>
           </div>
         </section>
 
@@ -955,6 +1028,8 @@
                   <label><span data-i18n="db_user"></span><input name="username" required maxlength="200" autocomplete="off" /></label>
                   <label><span><span data-i18n="db_secret"></span> <span class="info" tabindex="0" role="img" data-label="db_secret_hint">ⓘ</span></span><input name="credential_ref" maxlength="64" pattern="[A-Z0-9_]+" placeholder="ORDERS_DB" autocomplete="off" /></label>
                   <label><span data-i18n="db_owner"></span><input name="owner_contact" maxlength="200" autocomplete="off" /></label>
+                  <label><span><span data-i18n="db_change_user"></span> <span class="info" tabindex="0" role="img" data-label="db_change_hint">ⓘ</span></span><input name="change_username" maxlength="200" autocomplete="off" /></label>
+                  <label><span><span data-i18n="db_change_secret"></span> <span class="info" tabindex="0" role="img" data-label="db_secret_hint">ⓘ</span></span><input name="change_credential_ref" maxlength="64" pattern="[A-Z0-9_]+" placeholder="ORDERS_DB_CHANGE" autocomplete="off" /></label>
                   <label><span data-i18n="db_tls"></span><select name="tls">
                     <option value="require" data-i18n="db_tls_on"></option><option value="disable" data-i18n="db_tls_off"></option>
                   </select></label>
@@ -1217,6 +1292,12 @@
 
     const el = id => document.getElementById(id);
     Object.assign(I18N.en, {
+      page_knowledge:'Knowledge',kn_shape:'View',kn_folders:'Folders',kn_cloud:'Cloud',kn_ph:'Search your notes and scripts',kn_note:'Note',kn_script:'Script',kn_in:'Zoom in',kn_out:'Zoom out',
+      kn_none:'No document yet',kn_noneHint:'Name your folders in NERO_LIBRARY on the server. NERO reads them every hour and never changes them.',kn_pick:'Choose a document',kn_links:'Links',kn_by:'Named by',kn_missing:'Not found',kn_runs:'Last runs',
+      kn_db:'Database',kn_run:'Run',kn_ask:'Request approval',kn_waits:'Waiting for your approval, at the top of the page.',kn_noDb:'No database of this kind is registered.',kn_licence:'I have the Oracle Diagnostics and Tuning Pack licence',
+      kn_noAccount:'This database has no account for changes. Add one under Sentinel DBA.',kn_statement:'Statement',kn_ok:'Done, no rows',kn_more:'The first 200 rows are shown.',kn_running:'Running…',kn_changed:'changed the database',kn_statements:'Statements',
+      kn_why_empty:'Nothing to run',kn_why_asks_for_a_name:'Asks for an object name: run it in your own program',kn_why_calls_outside:'Calls other files: run it in your own program',kn_why_personal:'Only work scripts run on a database',kn_why_password:'Holds a hidden password: run it in your own program',
+      ap_run_script:'Run script',db_change_user:'User for changes',db_change_secret:'Secret for changes',db_change_hint:'Optional. NERO uses it only for the scripts you approve. Without it, NERO changes nothing in this database.',
       page_memory:'Memory',me_all:'All',me_work:'Work',me_personal:'Personal',me_unsorted:'To sort',
       me_about:'How it works',me_hint:'This chat reads and saves only in the chosen memory. Changing it opens a new chat.',
       me_hintSort:'Memories to sort are read only with All. Choose All to sort them.',
@@ -1261,7 +1342,7 @@
       di_noAnswer:'The model does not answer.',di_unreadable:'The model’s answer could not be read.',di_contradicts:'The model said false alarm, but the check still fails.',di_noFact:'The model’s verdict rests on no fact, so it was not used.',
       ap_title:'Waiting for your approval',ap_yes:'Approve',ap_no:'Reject',ap_tainted:'This chat had read text from outside. Check that you want this.',ap_done:'Done',ap_rejected:'Rejected',
       ap_acknowledge_alert:'Acknowledge alert',ap_resolve_alert:'Resolve alert',ap_check_database:'Check database',ap_remove_database:'Remove database and its history',ap_save_note:'Save note',
-      li_title:'Scripts and procedures',li_hint:'Your own files, read from the folders set on the server (NERO_LIBRARY). They are never run.',li_ph:'What should it do?',li_refresh:'Read again',li_reading:'Reading the folders…',li_none:'No folder is set on the server.',
+      li_title:'Scripts and procedures',li_hint:'Your own files, read from the folders set on the server (NERO_LIBRARY). The Knowledge page shows them in full.',li_ph:'What should it do?',li_refresh:'Read again',li_reading:'Reading the folders…',li_none:'No folder is set on the server.',
       li_files:'{} files',li_indexing:'search by meaning {}% ready',li_changes:'can change the database',li_licensed:'paid Oracle option',li_far:'Nothing is close to this question.',li_yours:'Your scripts about this',
       no_title:'Repair notes',no_hint:'Used by the diagnosis and by chat. Search works by words, codes and, with an embedding model, by meaning.',no_ph:'Error, code or words…',no_find:'Search',no_add:'Add note',no_name:'Title',
       no_codes:'Codes',no_source:'Source',no_body:'Text',no_mine:'Yours',no_words:'Search by meaning is off: no embedding model.',no_removeAsk:'Remove this note?',no_name_bad:'The title needs at least one letter or digit.',
@@ -1291,6 +1372,12 @@
       offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
     });
     Object.assign(I18N.it, {
+      page_knowledge:'Conoscenza',kn_shape:'Vista',kn_folders:'Cartelle',kn_cloud:'Nuvola',kn_ph:'Cerca fra note e script',kn_note:'Nota',kn_script:'Script',kn_in:'Ingrandisci',kn_out:'Riduci',
+      kn_none:'Ancora nessun documento',kn_noneHint:'Indica le cartelle in NERO_LIBRARY sul server. NERO le legge ogni ora e non le modifica mai.',kn_pick:'Scegli un documento',kn_links:'Collegamenti',kn_by:'Citato da',kn_missing:'Non trovati',kn_runs:'Ultime esecuzioni',
+      kn_db:'Database',kn_run:'Esegui',kn_ask:'Richiedi approvazione',kn_waits:'In attesa della tua approvazione, in cima alla pagina.',kn_noDb:'Nessun database di questo tipo è registrato.',kn_licence:'Ho la licenza Oracle Diagnostics e Tuning Pack',
+      kn_noAccount:'Questo database non ha un utente per le modifiche. Aggiungilo in Sentinel DBA.',kn_statement:'Istruzione',kn_ok:'Eseguita, nessuna riga',kn_more:'Sono mostrate le prime 200 righe.',kn_running:'In esecuzione…',kn_changed:'ha modificato il database',kn_statements:'Istruzioni',
+      kn_why_empty:'Niente da eseguire',kn_why_asks_for_a_name:'Chiede il nome di un oggetto: eseguilo dal tuo programma',kn_why_calls_outside:'Richiama altri file: eseguilo dal tuo programma',kn_why_personal:'Solo gli script di lavoro si eseguono su un database',kn_why_password:'Contiene una password nascosta: eseguilo dal tuo programma',
+      ap_run_script:'Esegui lo script',db_change_user:'Utente per le modifiche',db_change_secret:'Segreto per le modifiche',db_change_hint:'Facoltativo. NERO lo usa solo per gli script che approvi. Senza, NERO non modifica nulla in questo database.',
       page_memory:'Memoria',me_all:'Tutta',me_work:'Lavoro',me_personal:'Personale',me_unsorted:'Da sistemare',
       me_about:'Come funziona',me_hint:'Questa chat legge e salva solo nella memoria scelta. Cambiarla apre una nuova chat.',
       me_hintSort:'I ricordi da sistemare si leggono solo con Tutta. Per sistemarli scegli Tutta.',
@@ -1335,7 +1422,7 @@
       di_noAnswer:'Il modello non risponde.',di_unreadable:'La risposta del modello non è leggibile.',di_contradicts:'Il modello diceva falso allarme, ma la verifica fallisce ancora.',di_noFact:'Il giudizio del modello non si basa su alcun fatto e non è stato usato.',
       ap_title:'In attesa della tua approvazione',ap_yes:'Approva',ap_no:'Rifiuta',ap_tainted:'Questa chat aveva letto testo esterno. Controlla di volerlo davvero.',ap_done:'Eseguito',ap_rejected:'Rifiutato',
       ap_acknowledge_alert:'Prendi in carico l’avviso',ap_resolve_alert:'Risolvi l’avviso',ap_check_database:'Verifica il database',ap_remove_database:'Rimuovi il database e il suo storico',ap_save_note:'Salva la nota',
-      li_title:'Script e procedure',li_hint:'I tuoi file, letti dalle cartelle impostate sul server (NERO_LIBRARY). Non vengono mai eseguiti.',li_ph:'Che cosa deve fare?',li_refresh:'Rileggi',li_reading:'Lettura delle cartelle…',li_none:'Nessuna cartella impostata sul server.',
+      li_title:'Script e procedure',li_hint:'I tuoi file, letti dalle cartelle impostate sul server (NERO_LIBRARY). La pagina Conoscenza li mostra per intero.',li_ph:'Che cosa deve fare?',li_refresh:'Rileggi',li_reading:'Lettura delle cartelle…',li_none:'Nessuna cartella impostata sul server.',
       li_files:'{} file',li_indexing:'ricerca per significato pronta al {}%',li_changes:'può modificare il database',li_licensed:'opzione Oracle a pagamento',li_far:'Niente è vicino a questa domanda.',li_yours:'I tuoi script su questo',
       no_title:'Note di riparazione',no_hint:'Le usano la diagnosi e la chat. La ricerca va per parole, codici e, con un modello di embedding, per significato.',no_ph:'Errore, codice o parole…',no_find:'Cerca',no_add:'Aggiungi nota',no_name:'Titolo',
       no_codes:'Codici',no_source:'Fonte',no_body:'Testo',no_mine:'Tua',no_words:'Ricerca per significato spenta: nessun modello di embedding.',no_removeAsk:'Rimuovere questa nota?',no_name_bad:'Nel titolo serve almeno una lettera o una cifra.',
@@ -1394,7 +1481,8 @@
         method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({memory_area:area})
       }).catch(()=>null);
       if (!response?.ok) {
-        el(inChat?'chatMeta':'memoryNotice').textContent=t('failed');
+        const notice=el('view-knowledge').classList.contains('active')?'knowNotice':'memoryNotice';
+        el(inChat?'chatMeta':notice).textContent=t('failed');
         return;
       }
       memoryChoice=area;
@@ -1407,7 +1495,8 @@
       }
       showMemoryChoice();
       loadSessions();
-      if (!inChat) loadMemories();
+      if (el('view-knowledge').classList.contains('active')) loadKnowledge();
+      else if (!inChat) loadMemories();
     }
     for (const button of document.querySelectorAll('.memory-choice button')) {
       button.onclick=()=>chooseMemory(button.dataset.area,!!button.closest('#view-console'));
@@ -1518,6 +1607,7 @@
       ['Basso','Medio','Alto'].forEach((v,i) => el('chatEffort').options[i+1].text = currentLang === 'it' ? v : ['Low','Medium','High'][i]);
       renderRecents();
       renderMemories();
+      renderKnowledge();
     }
     function selectPanel(id) {
       if (id==='goalObjInput' && el('view-harness').classList.contains('active')) loadGoals();
@@ -1702,6 +1792,7 @@
       window.scrollTo(0,0);
       if (name==='dashboard') refreshAll();
       if (name==='memory') loadMemories();
+      if (name==='knowledge') loadKnowledge();
       if (name==='harness') loadSessions();
       if (name==='harness' && !el('goalObjInput').closest('.panel').hidden) loadGoals();
       if (name==='sentinel') {
@@ -1711,7 +1802,7 @@
         loadNotes().catch(()=>el('noteMessage').textContent=t('failed'));
         loadLibrary().catch(()=>el('libraryMessage').textContent=t('failed'));
       }
-      if (name==='sentinel' || name==='console') {
+      if (name==='sentinel' || name==='console' || name==='knowledge') {
         loadApprovals().catch(()=>{});
       }
       if (name==='observability') refreshObservability();
@@ -1752,6 +1843,7 @@
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('nero_console_theme', next);
       document.getElementById('themeBtn').textContent = next === 'dark' ? 'Light' : 'Dark';
+      paintCloud();
     }
 
     function adminHeaders(json = true) {
@@ -1790,6 +1882,7 @@
       const shortcuts = [
         {label:t('fresh'),run:()=>selectSession(null,'')},
         {label:t('page_dashboard'),run:()=>switchView('dashboard')},
+        {label:t('page_knowledge'),run:()=>switchView('knowledge')},
         ...(el('view-vault').classList.contains('active') ? [] : historyList.map(s=>({label:s.title,run:()=>selectSession(s.id,s.title)})))
       ];
       const filtered = shortcuts.concat(PALETTE_COMMANDS).filter(c => c.label.toLowerCase().includes(q));
@@ -2963,12 +3056,477 @@
       } catch (error) { el('libraryMessage').textContent = error.message; }
     }
 
+    /* Knowledge: folders, one document, and the cloud of links */
+    const know={view:null,shape:'folders',open:null,found:null,answer:null,message:'',databases:[],request:0,reading:0,
+      places:null,zoom:1,x:0,y:0,hover:-1};
+    const leaf=source=>source.slice(source.lastIndexOf('/')+1);
+    const statementsBox=list=>`<details class="note-text" open><summary>${t('kn_statements')} · ${list.length}</summary>${list.map(s=>`<pre class="mono">${esc(s.sql)}${s.values.length?'\n'+esc(s.values.map((v,i)=>`${i+1} = ${v}`).join('\n')):''}</pre>`).join('')}</details>`;
+
+    async function loadKnowledge() {
+      const request=++know.request;
+      await loadMemoryChoice();
+      let view=null;
+      if (memoryChoice) try {
+        const response=await fetch('/api/v1/knowledge?memory_area='+memoryChoice);
+        if (response.ok) view=await response.json();
+      } catch {}
+      if (request!==know.request) return;
+      el('knowNotice').textContent=view?'':t('failed');
+      know.view=view;
+      know.found=know.places=null;
+      if (!view?.documents.some(d=>d.source===know.open?.source)) know.open=know.answer=null;
+      renderKnowledge();
+      fetch('/api/v1/sentinel/fleet').then(r=>r.ok?r.json():null).then(f=>{
+        if (!f) return;
+        know.databases=f.items;
+        if (know.open?.script && !el('knowNote').contains(document.activeElement)) renderDocument();
+      }).catch(()=>{});
+    }
+
+    function renderKnowledge() {
+      if (!el('view-knowledge').classList.contains('active')) return;
+      const cloud=know.shape==='cloud';
+      for (const button of el('knowShape').children) {
+        button.classList.toggle('active',button.dataset.shape===know.shape);
+        button.setAttribute('aria-pressed',String(button.dataset.shape===know.shape));
+      }
+      el('know').classList.toggle('cloud',cloud);
+      el('knowCloud').hidden=!cloud;
+      document.querySelector('.know-tree').hidden=cloud;
+      renderTree();
+      renderDocument();
+      if (cloud) drawCloud();
+    }
+
+    function fileButton(d,label) {
+      const button=document.createElement('button');
+      button.className='know-file';
+      button.textContent=label||leaf(d.source);
+      button.title=d.title;
+      button.dataset.source=d.source;
+      button.setAttribute('aria-current',String(d.source===know.open?.source));
+      return button;
+    }
+    function renderTree() {
+      const box=el('knowTree');
+      const opened=new Set([...box.querySelectorAll('details[open]')].map(d=>d.dataset.path));
+      const documents=know.view?.documents||[];
+      if (know.found) {
+        box.replaceChildren(...know.found.map(d=>fileButton(d,d.title)));
+        if (!know.found.length) box.textContent=t('noMatches');
+        return;
+      }
+      const query=el('knowQuery').value.trim().toLowerCase();
+      const root={folders:new Map(),files:[],count:0};
+      for (const d of documents) {
+        if (query && !(d.source+' '+d.title).toLowerCase().includes(query)) continue;
+        let at=root;
+        root.count++;
+        const names=d.source.split('/');
+        names.slice(0,-1).forEach((name,i)=>{
+          if (!at.folders.has(name)) at.folders.set(name,{folders:new Map(),files:[],count:0,path:names.slice(0,i+1).join('/')});
+          at=at.folders.get(name);
+          at.count++;
+        });
+        at.files.push(d);
+      }
+      const draw=(node,depth)=>[
+        ...[...node.folders].map(([name,folder])=>{
+          const details=document.createElement('details');
+          const summary=document.createElement('summary');
+          summary.textContent=name;
+          const count=document.createElement('span');
+          count.className='muted';
+          count.textContent=folder.count;
+          summary.append(count);
+          details.append(summary);
+          details.dataset.path=folder.path;
+          // Long folders are drawn only when they open.
+          const fill=()=>{if (details.childElementCount===1) details.append(...draw(folder,depth+1));};
+          details.ontoggle=()=>{if (details.open) fill();};
+          if (query || opened.has(folder.path) || know.open?.source.startsWith(folder.path+'/') || (!depth && node.folders.size<3)) {
+            fill();
+            details.open=true;
+          }
+          return details;
+        }),
+        ...node.files.map(d=>fileButton(d))
+      ];
+      box.replaceChildren(...draw(root,0));
+      if (!documents.length && know.view) box.textContent=t('kn_none');
+      else if (!root.count) box.textContent=t('noMatches');
+    }
+
+    async function openDocument(source) {
+      const reading=++know.reading;
+      if (source!==know.open?.source) know.answer=null;
+      know.message='';
+      try {
+        const response=await fetch('/api/v1/knowledge/document?memory_area='+memoryChoice+'&source='+encodeURIComponent(source));
+        if (!response.ok) throw Error();
+        const document=await response.json();
+        if (reading!==know.reading) return;
+        know.open=document;
+        el('knowNotice').textContent='';
+      } catch {
+        if (reading===know.reading) el('knowNotice').textContent=t('failed');
+        return;
+      }
+      renderTree();
+      renderDocument();
+      if (know.shape==='cloud') paintCloud();
+    }
+
+    /* Small Markdown: everything is escaped first, and only https addresses become links. */
+    function markdown(text,links) {
+      const clean=path=>{try {path=decodeURIComponent(path);} catch {} return path.split('#')[0].replace(/^(\.\.?\/)+/,'').toLowerCase();};
+      const lead=target=>{
+        const wanted=clean(target);
+        return wanted && links.find(d=>{
+          const source=d.source.toLowerCase();
+          return [source,source.replace(/\.[^./]+$/,'')].some(s=>s===wanted||s.endsWith('/'+wanted)||leaf(s)===leaf(wanted));
+        });
+      };
+      const jump=(label,target)=>{
+        const d=lead(target);
+        return d?`<button class="know-link" data-source="${esc(d.source)}">${esc(label)}</button>`:esc(label);
+      };
+      const inline=line=>line.split(/(`[^`]+`)/).map((part,i)=>i%2?`<code>${esc(part.slice(1,-1))}</code>`:
+        part.split(/(\[\[[^\]]+\]\]|!?\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\))/).map((piece,j)=>{
+          if (!(j%2)) return esc(piece).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+          if (piece.startsWith('[[')) {
+            const [target,label]=piece.slice(2,-2).split('|');
+            return jump(label||target,target);
+          }
+          const [,label,target]=piece.match(/^!?\[([^\]]*)\]\(([^)\s]+)/);
+          if (/^https:\/\//i.test(target)) return `<a href="${esc(target)}" target="_blank" rel="noopener noreferrer">${esc(label||target)}</a>`;
+          return jump(label||target,target);
+        }).join('')).join('');
+      const out=[];
+      let list='',paragraph=[],code=null;
+      const close=()=>{
+        if (paragraph.length) out.push(`<p>${paragraph.map(inline).join(' ')}</p>`);
+        paragraph=[];
+        if (list) out.push(`</${list}>`);
+        list='';
+      };
+      const lines=text.split(/\r?\n/);
+      for (let i=0;i<lines.length;i++) {
+        const line=lines[i];
+        if (code) {
+          if (line.trim().startsWith(code.mark)) {out.push(`<pre class="mono">${esc(code.lines.join('\n'))}</pre>`);code=null;}
+          else code.lines.push(line);
+          continue;
+        }
+        const fence=line.match(/^\s*(```|~~~)/);
+        const heading=line.match(/^(#{1,6})\s+(.*?)\s*#*$/);
+        const item=line.match(/^\s*(?:([-*+])|\d+[.)])\s+(.*)/);
+        if (fence) {close();code={mark:fence[1],lines:[]};}
+        else if (heading) {close();out.push(heading[1].length===1?`<h2>${inline(heading[2])}</h2>`:`<h3>${inline(heading[2])}</h3>`);}
+        else if (/^\s*\|.*\|\s*$/.test(line)) {
+          close();
+          const rows=[];
+          for (;i<lines.length && /^\s*\|.*\|\s*$/.test(lines[i]);i++) rows.push(lines[i].trim().slice(1,-1).split('|'));
+          i--;
+          const head=rows[1]?.every(c=>/^\s*:?-+:?\s*$/.test(c));
+          if (head) rows.splice(1,1);
+          out.push(`<div class="know-table"><table>${rows.map((row,n)=>`<tr>${row.map(c=>head&&!n?`<th>${inline(c.trim())}</th>`:`<td>${inline(c.trim())}</td>`).join('')}</tr>`).join('')}</table></div>`);
+        }
+        else if (item) {
+          const kind=item[1]?'ul':'ol';
+          if (list!==kind) {close();out.push(`<${kind}>`);list=kind;}
+          out.push(`<li>${inline(item[2])}</li>`);
+        }
+        else if (!line.trim() || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) close();
+        else {if (list) close();paragraph.push(line.trim());}
+      }
+      if (code) out.push(`<pre class="mono">${esc(code.lines.join('\n'))}</pre>`);
+      close();
+      return out.join('');
+    }
+
+    function runForm(d) {
+      const script=d.script;
+      const why=d.area!=='work'?'personal':d.hides_a_password?'password':script.not_run_because==='not_only_reads'?null:script.not_run_because;
+      if (why) return `<p class="muted">${t('kn_why_'+why)}</p>`;
+      const databases=know.databases.filter(c=>d.engine==='any'?c.engine!=='valkey':c.engine===d.engine);
+      if (!databases.length) return `<p class="muted">${t('kn_noDb')}</p>`;
+      const changes=script.not_run_because==='not_only_reads';
+      const option=c=>`<option ${c.name===know.database?'selected':''}>${esc(c.name)}</option>`;
+      const field=a=>`<label><span>${esc(a.about||a.name)}</span><input data-value="${esc(a.name)}" required maxlength="1000" autocomplete="off" value="${esc(know.answer?.values?.[a.name]??a.default??'')}" /></label>`;
+      return `<form class="know-run" id="knowRun"><div class="form-grid">
+        <label><span>${t('kn_db')}</span><select name="database">${databases.map(option).join('')}</select></label>${script.asks.map(field).join('')}
+        ${d.licensed?`<label class="tick"><input type="checkbox" name="licensed" required /><span>${t('kn_licence')}</span></label>`:''}
+        <button class="primary" type="submit">${t(changes?'kn_ask':'kn_run')}</button></div>
+        <div class="muted" id="knowMessage" role="status">${esc(know.message)}</div></form>`;
+    }
+    function tableBox(table,i,all) {
+      const title=all.length>1?`<div class="muted">${t('kn_statement')} ${i+1}</div>`:'';
+      if (table.error) return `<div class="know-answer">${title}<span class="pill danger" style="white-space:normal">${esc(table.error)}</span></div>`;
+      if (!table.rows.length) return `<div class="know-answer">${title}<span class="muted">${t('kn_ok')}</span></div>`;
+      const cell=c=>c===null?'<td class="none">null</td>':`<td>${esc(c)}</td>`;
+      return `<div class="know-answer">${title}<table><tr>${table.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${table.rows.map(r=>`<tr>${r.map(cell).join('')}</tr>`).join('')}</table></div>${table.more?`<div class="muted">${t('kn_more')}</div>`:''}`;
+    }
+    function renderDocument() {
+      const box=el('knowNote'),d=know.open;
+      if (!d) {
+        const none=know.view && !know.view.documents.length;
+        box.innerHTML=none?`<h1>${t('kn_none')}</h1><p class="muted">${t('kn_noneHint')}</p>`:`<p class="muted">${t('kn_pick')}</p>`;
+        return;
+      }
+      const engines={postgresql:'PostgreSQL',oracle:'Oracle'};
+      const pills=[engines[d.engine],memoryChoice==='all'&&t('me_'+d.area)].filter(Boolean).map(p=>`<span class="pill">${p}</span>`).join('');
+      const open=(list,key)=>list.length?`<h2>${t(key)}</h2><div class="know-list">${list.map(l=>`<button class="know-link" data-source="${esc(l.source)}">${esc(l.title)}</button>`).join('')}</div>`:'';
+      const time=value=>new Date(value).toLocaleString(currentLang,{dateStyle:'short',timeStyle:'short'});
+      const past=r=>`<div>${esc(time(r.ran_at))} · ${esc(r.database)}${r.changed?` · ${t('kn_changed')}`:''}${r.error?`<div class="muted">${esc(r.error)}</div>`:''}</div>`;
+      const note=d.kind==='procedure';
+      const body=note?markdown(d.text.replace(/^\s*#\s+.*\n?/,''),d.links):`<pre class="mono">${esc(d.text)}</pre>`;
+      box.innerHTML=`<h1>${esc(d.title)}</h1><div class="muted mono">${esc(d.source)}</div>
+        <div class="know-pills">${pills}${note?'':scriptPills(d)}</div>
+        ${note?'':runForm(d)}${(know.answer?.tables||[]).map(tableBox).join('')}${body}
+        ${open(d.links,'kn_links')}${open(d.named_by,'kn_by')}
+        ${d.missing.length?`<h2>${t('kn_missing')}</h2><div class="know-list muted">${d.missing.map(m=>`<span>${esc(m)}</span>`).join('')}</div>`:''}
+        ${d.runs.length?`<h2>${t('kn_runs')}</h2><div class="know-list">${d.runs.map(past).join('')}</div>`:''}`;
+    }
+
+    async function runDocument(form) {
+      const d=know.open;
+      const values=Object.fromEntries([...form.querySelectorAll('[data-value]')].map(i=>[i.dataset.value,i.value]));
+      know.database=form.database.value;
+      const config=know.databases.find(c=>c.name===know.database);
+      if (d.script.not_run_because && !config?.change_username) {el('knowMessage').textContent=t('kn_noAccount');return;}
+      form.querySelector('button').disabled=true;
+      el('knowMessage').textContent=t('kn_running');
+      let message='',tables=[];
+      try {
+        const answer=await sentinelRequest('/run?memory_area='+memoryChoice,'POST',
+          {source:d.source,database:know.database,values,licensed:!!form.licensed?.checked},'/api/v1/knowledge');
+        if (answer.tables) tables=answer.tables;
+        else {message=t('kn_waits');await loadApprovals();}
+      } catch (error) {message=error.message;}
+      if (know.open?.source!==d.source) return;
+      know.answer={values,tables};
+      await openDocument(d.source);
+      know.message=message;
+      renderDocument();
+    }
+
+    /* The cloud. Each folder gathers its documents, each link pulls two together. */
+    function placeDocuments() {
+      const {documents,links}=know.view;
+      const groups=new Map();
+      const nodes=documents.map(d=>{
+        const parts=d.source.split('/');
+        const name=parts.slice(0,parts.length>2?2:1).join('/');
+        if (!groups.has(name)) groups.set(name,{name,size:0});
+        const group=groups.get(name);
+        return {d,group,turn:group.size++*2.4,degree:0,vx:0,vy:0};
+      });
+      let used=0;
+      [...groups.values()].sort((a,b)=>b.size-a.size).forEach((group,i)=>{
+        group.radius=13*Math.sqrt(group.size)+20;
+        const far=i?Math.sqrt(used)*1.25+group.radius*.55:0;
+        group.x=Math.cos(i*2.4)*far;
+        group.y=Math.sin(i*2.4)*far*.8;
+        used+=group.radius**2;
+      });
+      for (const n of nodes) {
+        const far=12*Math.sqrt(n.turn/2.4);
+        n.x=n.group.x+Math.cos(n.turn)*far;
+        n.y=n.group.y+Math.sin(n.turn)*far;
+      }
+      for (const [a,b] of links) {nodes[a].degree++;nodes[b].degree++;}
+      const reach=46,rounds=nodes.length>1500?60:140;
+      for (let round=0;round<rounds;round++) {
+        const cool=1-round/rounds,cells=new Map();
+        for (const n of nodes) {
+          const key=Math.floor(n.x/reach)+','+Math.floor(n.y/reach);
+          cells.has(key)?cells.get(key).push(n):cells.set(key,[n]);
+        }
+        for (const n of nodes) {
+          const cx=Math.floor(n.x/reach),cy=Math.floor(n.y/reach);
+          for (let i=-1;i<2;i++) for (let j=-1;j<2;j++) for (const m of cells.get((cx+i)+','+(cy+j))||[]) {
+            if (m===n) continue;
+            const dx=n.x-m.x,dy=n.y-m.y,far=Math.hypot(dx,dy)||.1;
+            if (far<reach) {const push=(reach-far)/far*.16;n.vx+=dx*push;n.vy+=dy*push;}
+          }
+          n.vx+=(n.group.x-n.x)*.02;
+          n.vy+=(n.group.y-n.y)*.02;
+        }
+        for (const [a,b] of links) {
+          const p=nodes[a],q=nodes[b],dx=q.x-p.x,dy=q.y-p.y,far=Math.hypot(dx,dy)||.1;
+          const pull=(far-44)/far*.05/Math.sqrt(Math.max(p.degree,q.degree));
+          p.vx+=dx*pull;p.vy+=dy*pull;q.vx-=dx*pull;q.vy-=dy*pull;
+        }
+        for (const n of nodes) {n.x+=n.vx*cool;n.y+=n.vy*cool;n.vx*=.55;n.vy*=.55;}
+      }
+      for (const group of groups.values()) {
+        const own=nodes.filter(n=>n.group===group);
+        group.x=own.reduce((sum,n)=>sum+n.x,0)/own.length;
+        group.top=Math.min(...own.map(n=>n.y));
+      }
+      know.places={nodes,groups:[...groups.values()]};
+    }
+    function drawCloud() {
+      const canvas=el('knowCanvas');
+      if (!know.view || !canvas.clientWidth) return;
+      if (!know.places) {
+        placeDocuments();
+        const {nodes}=know.places;
+        const side=key=>nodes.length?[Math.min(...nodes.map(n=>n[key])),Math.max(...nodes.map(n=>n[key]))]:[0,0];
+        const [left,right]=side('x'),[top,bottom]=side('y');
+        know.zoom=Math.min(2,canvas.clientWidth/(right-left+110),canvas.clientHeight/(bottom-top+110));
+        know.x=-(left+right)/2;
+        know.y=-(top+bottom)/2;
+      }
+      paintCloud();
+    }
+    function paintCloud() {
+      const canvas=el('knowCanvas');
+      if (!know.places || !canvas.clientWidth) return;
+      const ratio=window.devicePixelRatio||1,width=canvas.clientWidth,height=canvas.clientHeight;
+      canvas.width=width*ratio;
+      canvas.height=height*ratio;
+      const ctx=canvas.getContext('2d'),style=getComputedStyle(document.documentElement);
+      const color=name=>style.getPropertyValue(name).trim();
+      const ink=color('--ink'),muted=color('--muted'),chosen=color('--vermilion'),surface=color('--surface');
+      ctx.scale(ratio,ratio);
+      const at=n=>[(n.x+know.x)*know.zoom+width/2,(n.y+know.y)*know.zoom+height/2];
+      const {nodes,groups}=know.places;
+      const centre=know.hover>=0?know.hover:nodes.findIndex(n=>n.d.source===know.open?.source);
+      const near=new Set([centre]);
+      for (const [a,b] of know.view.links) {if (a===centre) near.add(b);if (b===centre) near.add(a);}
+      for (const own of [false,true]) {
+        ctx.strokeStyle=own?chosen:muted;
+        ctx.globalAlpha=own?.75:.22;
+        ctx.lineWidth=1;
+        ctx.beginPath();
+        for (const [a,b] of know.view.links) {
+          if ((a===centre||b===centre)!==own) continue;
+          ctx.moveTo(...at(nodes[a]));
+          ctx.lineTo(...at(nodes[b]));
+        }
+        ctx.stroke();
+      }
+      nodes.forEach((n,i)=>{
+        const [x,y]=at(n);
+        if (x<-20||y<-20||x>width+20||y>height+20) return;
+        const size=Math.max(2,(3+Math.sqrt(n.degree)*1.5)*Math.min(1.5,Math.max(.6,know.zoom)));
+        ctx.globalAlpha=centre<0||near.has(i)?.95:.45;
+        ctx.beginPath();
+        ctx.arc(x,y,size,0,7);
+        ctx.fillStyle=i===centre?chosen:n.d.kind==='script'?surface:muted;
+        ctx.fill();
+        ctx.strokeStyle=i===centre?chosen:muted;
+        ctx.lineWidth=1.3;
+        ctx.stroke();
+      });
+      ctx.textAlign='center';
+      const taken=[];
+      const write=(text,x,y,font,fill,alpha)=>{
+        ctx.font=font;
+        const half=ctx.measureText(text).width/2+5;
+        x=Math.max(half,Math.min(width-half,x));
+        if (taken.some(b=>Math.abs(b.x-x)<b.half+half && Math.abs(b.y-y)<16)) return;
+        taken.push({x,y,half});
+        ctx.globalAlpha=.85;
+        ctx.fillStyle=surface;
+        ctx.fillRect(x-half,y-11,half*2,15);
+        ctx.globalAlpha=alpha;
+        ctx.fillStyle=fill;
+        ctx.fillText(text,x,y);
+      };
+      const short=text=>text.length>34?text.slice(0,33)+'…':text;
+      const body='12px '+color('--font-body'),strong='600 12.5px '+color('--font-display');
+      if (centre>=0) for (const i of near) {const [x,y]=at(nodes[i]);write(short(nodes[i].d.title),x,y-12,i===centre?'600 '+body:body,ink,1);}
+      for (const group of groups) {const [x,y]=at({x:group.x,y:group.top});write(group.name,x,Math.max(14,y-14),strong,muted,1);}
+      if (know.zoom>.9) for (const n of [...nodes].sort((a,b)=>b.degree-a.degree).slice(0,know.zoom>1.8?400:24)) {
+        const [x,y]=at(n);
+        if (x>0&&y>0&&x<width&&y<height) write(short(n.d.title),x,y-11,body,muted,.9);
+      }
+      ctx.globalAlpha=1;
+    }
+    function nodeAt(event) {
+      if (!know.places) return -1;
+      const canvas=el('knowCanvas'),box=canvas.getBoundingClientRect();
+      const x=(event.clientX-box.left-box.width/2)/know.zoom-know.x,y=(event.clientY-box.top-box.height/2)/know.zoom-know.y;
+      let best=-1,far=14/know.zoom;
+      know.places.nodes.forEach((n,i)=>{const d=Math.hypot(n.x-x,n.y-y);if (d<far) {far=d;best=i;}});
+      return best;
+    }
+    function zoomCloud(by) {
+      know.zoom=Math.max(.08,Math.min(6,know.zoom*by));
+      paintCloud();
+    }
+    {
+      const canvas=el('knowCanvas');
+      let drag=null;
+      canvas.onpointerdown=event=>{drag={x:event.clientX,y:event.clientY,moved:false};canvas.setPointerCapture(event.pointerId);};
+      canvas.onpointermove=event=>{
+        if (drag) {
+          const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+          if (!drag.moved && Math.hypot(dx,dy)<4) return;
+          know.x+=dx/know.zoom;
+          know.y+=dy/know.zoom;
+          drag={x:event.clientX,y:event.clientY,moved:true};
+          return paintCloud();
+        }
+        const hover=nodeAt(event);
+        if (hover===know.hover) return;
+        know.hover=hover;
+        canvas.style.cursor=hover<0?'grab':'pointer';
+        const tip=el('knowHover');
+        tip.hidden=hover<0;
+        if (hover>=0) {
+          const box=canvas.getBoundingClientRect();
+          tip.textContent=know.places.nodes[hover].d.source;
+          tip.style.left=Math.min(event.clientX-box.left+14,Math.max(0,box.width-270))+'px';
+          tip.style.top=event.clientY-box.top+16+'px';
+        }
+        paintCloud();
+      };
+      canvas.onpointerup=event=>{
+        const moved=drag?.moved;
+        drag=null;
+        const node=moved?-1:nodeAt(event);
+        if (node>=0) openDocument(know.places.nodes[node].d.source);
+      };
+      canvas.onpointercancel=()=>{drag=null;};
+      canvas.onpointerleave=()=>{know.hover=-1;el('knowHover').hidden=true;paintCloud();};
+      canvas.addEventListener('wheel',event=>{event.preventDefault();zoomCloud(event.deltaY<0?1.15:.87);},{passive:false});
+      for (const button of document.querySelectorAll('[data-zoom]')) button.onclick=()=>zoomCloud(Number(button.dataset.zoom));
+      for (const button of el('knowShape').children) button.onclick=()=>{know.shape=button.dataset.shape;renderKnowledge();};
+      el('view-knowledge').addEventListener('click',event=>{
+        const source=event.target.closest('[data-source]')?.dataset.source;
+        if (source) openDocument(source);
+      });
+      el('view-knowledge').addEventListener('submit',event=>{
+        event.preventDefault();
+        if (event.target.id==='knowRun') runDocument(event.target);
+      });
+      el('knowQuery').oninput=()=>{know.found=null;renderTree();};
+      el('knowSearch').addEventListener('submit',async()=>{
+        const query=el('knowQuery').value.trim();
+        if (!query) return;
+        try {
+          const response=await fetch('/api/v1/library/search?memory_area='+memoryChoice+'&q='+encodeURIComponent(query));
+          if (!response.ok) throw Error();
+          const {parts,linked=[]}=await response.json();
+          if (query!==el('knowQuery').value.trim()) return;
+          const seen=new Set();
+          know.found=[...parts,...linked].filter(p=>!seen.has(p.source)&&seen.add(p.source));
+          renderTree();
+        } catch {el('knowNotice').textContent=t('failed');}
+      });
+      new ResizeObserver(()=>{if (know.shape==='cloud') drawCloud();}).observe(el('knowCloud'));
+    }
+
     async function loadApprovals(message = '') {
       const res = await fetch('/api/v1/approvals');
       if (!res.ok) return;
       const waiting = (await res.json()).filter(a => a.status === 'pending' && new Date(a.expires_at) > new Date());
       const row = a => `<div class="row"><div style="min-width:0;overflow-wrap:anywhere;"><strong>${t('ap_' + a.change.action)}</strong><div>${esc(a.subject)}</div>
-        ${a.change.note ? noteBox(a.change.note) : ''}${a.tainted ? `<div class="pill warn" style="white-space:normal;">${t('ap_tainted')}</div>` : ''}</div>
+        ${a.change.note ? noteBox(a.change.note) : ''}${a.change.statements ? statementsBox(a.change.statements) : ''}${a.tainted ? `<div class="pill warn" style="white-space:normal;">${t('ap_tainted')}</div>` : ''}</div>
         <div class="top-actions"><button data-approval="${esc(a.id)}" data-answer="reject">${t('ap_no')}</button><button class="primary" data-approval="${esc(a.id)}" data-answer="approve">${t('ap_yes')}</button></div></div>`;
       const html = waiting.length || message ? `<div class="panel"><div class="panel-head"><h2>${t('ap_title')}</h2><span class="pill ${waiting.length ? 'warn' : ''}">${waiting.length}</span></div><div class="muted" role="status">${esc(message)}</div>${waiting.map(row).join('')}</div>` : '';
       document.querySelectorAll('.approvals').forEach(box => box.innerHTML = html);
@@ -2986,6 +3544,7 @@
       } catch (error) { message = error.message; }
       await loadApprovals(message);
       for (const load of [loadFleet, loadAlerts, loadNotes]) load().catch(() => {});
+      if (know.open && el('view-knowledge').classList.contains('active')) openDocument(know.open.source);
     }));
 
     async function loadAlerts() {

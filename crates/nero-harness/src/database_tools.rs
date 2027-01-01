@@ -29,6 +29,8 @@ pub trait DatabaseTools: Send + Sync {
 }
 
 pub(crate) const PROPOSE: &str = "change_propose";
+/// Reads a database, or asks the operator when the script would change something.
+const RUN_SCRIPT: &str = "script_run";
 /// Returns only names, codes and measured values.
 const PLAIN_READS: &[&str] = &["databases_list", "alerts_list", "notes_search"];
 /// Returns also text that others wrote: log lines, server messages, files of a folder.
@@ -37,6 +39,7 @@ const TEXT_READS: &[&str] = &[
     "alert_read",
     "scripts_search",
     "script_read",
+    RUN_SCRIPT,
 ];
 
 pub(crate) fn is_database_read(tool: &str) -> bool {
@@ -53,7 +56,7 @@ pub(crate) fn returns_outside_text(tool: &str) -> bool {
 }
 
 pub(crate) fn allowed_in(tool: &str, mode: MemoryMode) -> bool {
-    if tool == PROPOSE {
+    if tool == PROPOSE || tool == RUN_SCRIPT {
         mode.allows_memory_write()
     } else {
         mode.allows_memory_read()
@@ -97,7 +100,7 @@ pub(crate) fn definitions() -> Vec<(&'static str, &'static str, Value)> {
         ),
         (
             "scripts_search",
-            "Search the operator's own scripts and procedures for Oracle and PostgreSQL. Name the source and the lines of what you use. Say when a script can change a database (only_reads is false) or needs a paid Oracle option (licensed is true). You cannot run them.",
+            "Search the operator's own scripts and procedures for Oracle and PostgreSQL. Name the source and the lines of what you use. Say when a script can change a database (only_reads is false) or needs a paid Oracle option (licensed is true).",
             json!({
                 "type": "object",
                 "properties": {
@@ -111,6 +114,23 @@ pub(crate) fn definitions() -> Vec<(&'static str, &'static str, Value)> {
             "script_read",
             "Read a whole script or procedure found with scripts_search.",
             by("source", "The source given by scripts_search"),
+        ),
+        (
+            RUN_SCRIPT,
+            "Run one of the operator's scripts, found with scripts_search, on a watched database. Read it first and fill in the values it asks for. One that only reads answers at once. One that changes something waits until the operator approves it in the console: say so, and never say that it is done.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "source": { "type": "string", "description": "The source given by scripts_search" },
+                    "database": { "type": "string", "description": "Name from databases_list" },
+                    "values": {
+                        "type": "object",
+                        "description": "A text for each value that the script asks for, such as &owner or :owner, by name without the mark and in lowercase",
+                        "additionalProperties": { "type": "string" }
+                    }
+                },
+                "required": ["source", "database"]
+            }),
         ),
         (
             PROPOSE,

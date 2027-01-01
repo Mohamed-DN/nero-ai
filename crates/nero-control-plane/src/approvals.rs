@@ -13,7 +13,7 @@ use axum::{
 };
 use jiff::{Timestamp, ToSpan};
 use nero_harness::Asker;
-use nero_sentinel::{notes::Note, NeroSentinelEngine};
+use nero_sentinel::{notes::Note, script_run::BoundStatement, NeroSentinelEngine};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -26,11 +26,27 @@ const MAX_KEPT: usize = 200;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub(crate) enum Change {
-    AcknowledgeAlert { alert_id: String },
-    ResolveAlert { alert_id: String },
-    CheckDatabase { name: String },
-    RemoveDatabase { name: String },
-    SaveNote { note: Note },
+    AcknowledgeAlert {
+        alert_id: String,
+    },
+    ResolveAlert {
+        alert_id: String,
+    },
+    CheckDatabase {
+        name: String,
+    },
+    RemoveDatabase {
+        name: String,
+    },
+    SaveNote {
+        note: Note,
+    },
+    /// The exact statements with their values. Only the server writes it, from a stored script.
+    RunScript {
+        source: String,
+        database: String,
+        statements: Vec<BoundStatement>,
+    },
 }
 
 impl Change {
@@ -41,13 +57,14 @@ impl Change {
             Self::CheckDatabase { .. } => "check_database",
             Self::RemoveDatabase { .. } => "remove_database",
             Self::SaveNote { .. } => "save_note",
+            Self::RunScript { .. } => "run_script",
         }
     }
 
-    /// R4 is what cannot be taken back: a database goes with its history.
+    /// R4 is what cannot be taken back: a database goes with its history, and a script does what it says.
     fn risk_class(&self) -> &'static str {
         match self {
-            Self::RemoveDatabase { .. } => "R4",
+            Self::RemoveDatabase { .. } | Self::RunScript { .. } => "R4",
             _ => "R3",
         }
     }
@@ -72,6 +89,16 @@ impl Change {
                 .accepts(note)
                 .map(|()| format!("{} ({})", note.title, note.name))
                 .map_err(|e| e.to_string()),
+            Self::RunScript {
+                source, database, ..
+            } => match sentinel.fleet.get(database) {
+                None => Err(format!("database '{database}' is not registered")),
+                Some(asset) if asset.config.for_changes().is_none() => Err(format!(
+                    "database '{database}' has no account for changes: the operator can add one \
+                     in the inventory"
+                )),
+                Some(_) => Ok(format!("{source} ({database})")),
+            },
         }
     }
 }
@@ -286,16 +313,20 @@ pub(crate) async fn approve(
         ));
     }
     let approval = st.approvals.decide(&st.pg, &id, true).await?;
-    let outcome = match st.apply_change(&approval.change).await {
-        Ok(()) => "done".to_string(),
-        Err((_, reason)) => reason,
-    };
-    let approval = st
-        .approvals
-        .note_outcome(&st.pg, &id, outcome)
-        .await
-        .unwrap_or(approval);
-    Ok(Json(approval))
+    // On its own, so that a page closed in the middle does not stop it half done.
+    let work = tokio::spawn(async move {
+        let outcome = match st.apply_change(&approval.change).await {
+            Ok(()) => "done".to_string(),
+            Err((_, reason)) => reason,
+        };
+        st.approvals
+            .note_outcome(&st.pg, &id, outcome)
+            .await
+            .unwrap_or(approval)
+    });
+    work.await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }
 
 pub(crate) async fn reject(
@@ -315,6 +346,11 @@ impl NeroControlPlane {
             Change::CheckDatabase { name } => self.check_database(name).await.map(|_| ()),
             Change::RemoveDatabase { name } => self.remove_database(name).await,
             Change::SaveNote { note } => self.save_note(note.clone()).await,
+            Change::RunScript {
+                source,
+                database,
+                statements,
+            } => self.run_approved_script(source, database, statements).await,
         }
     }
 }

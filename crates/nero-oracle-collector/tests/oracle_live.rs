@@ -13,7 +13,10 @@
 use nero_sentinel::collector::{collect, resolve_secret};
 use nero_sentinel::fleet::{ReplicationMode, TargetConfig, TargetState};
 use nero_sentinel::notes::{NoteBook, NoteEngine};
+use nero_sentinel::script_run;
+use nero_sentinel::script_values::{self, Placeholder};
 use serde_json::json;
+use std::collections::BTreeMap;
 
 fn target(port: u16, service: &str, secret: &str) -> TargetConfig {
     serde_json::from_value(json!({
@@ -83,6 +86,114 @@ fn every_statement_of_the_notes_runs() {
         }
     }
     assert!(ran > 15, "{ran}");
+}
+
+#[tokio::test]
+#[ignore = "needs an Oracle server"]
+async fn a_script_runs_with_its_values_apart() {
+    use_built_collector();
+    let port = std::env::var("NERO_TEST_ORACLE_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .expect("NERO_TEST_ORACLE_PORT");
+    let script = script_values::read(
+        "SET LINESIZE 200\nACCEPT who CHAR PROMPT 'Which account? '\nSPOOL users.txt\n\
+         SELECT username, user_id, created, CAST(NULL AS NUMBER) AS nothing, \
+           CAST(1.5 AS BINARY_DOUBLE) AS half, INTERVAL '1' DAY AS one_day, HEXTORAW('0AFF') AS bytes, \
+           TO_CLOB('long text') AS long_text \
+         FROM dba_users WHERE username = UPPER('&who');\n\
+         SELECT level FROM dual CONNECT BY level <= &&rows;\n\
+         SELECT * FROM no_such_table;\n\
+         SELECT name FROM v$database\n/\nSPOOL OFF\n",
+        Placeholder::Colon,
+        &|_| None,
+    );
+    assert_eq!(script.not_run_because, None, "{script:?}");
+    let run = |who: &'static str, rows: &'static str| {
+        let values = BTreeMap::from([
+            ("who".to_string(), who.to_string()),
+            ("rows".to_string(), rows.to_string()),
+        ]);
+        let bound = script_run::bind(&script.statements, &values).expect("values");
+        async move { script_run::run(&target(port, "FREEPDB1", "TEST_ORACLE"), bound).await }
+    };
+
+    let tables = run("nero_monitor", "300").await.expect("answer");
+    let first = &tables[0];
+    assert_eq!(first.error, None);
+    assert_eq!(first.columns[0], "USERNAME");
+    let cells: Vec<_> = first.rows[0].iter().map(Option::as_deref).collect();
+    assert_eq!(cells[0], Some("NERO_MONITOR"));
+    assert!(cells[2].is_some_and(|c| c.starts_with("20")), "{cells:?}");
+    assert_eq!(cells[3], None);
+    assert_eq!(cells[4], Some("1.5"));
+    assert!(cells[5].is_some_and(|c| c != "(not shown)"), "{cells:?}");
+    assert_eq!(cells[6], Some("0AFF"));
+    assert_eq!(cells[7], Some("long text"));
+    assert!(tables[1].more && tables[1].rows.len() == script_run::MAX_ROWS);
+    assert!(tables[2]
+        .error
+        .as_ref()
+        .is_some_and(|e| e.contains("00942")));
+    assert_eq!(tables[3].rows[0][0].as_deref(), Some("FREE"));
+
+    let attack = run("x' OR '1'='1", "1").await.expect("answer");
+    assert!(attack[0].rows.is_empty() && attack[0].error.is_none());
+}
+
+#[tokio::test]
+#[ignore = "needs an Oracle server"]
+async fn a_change_runs_only_with_its_own_account() {
+    use_built_collector();
+    let port = std::env::var("NERO_TEST_ORACLE_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .expect("NERO_TEST_ORACLE_PORT");
+    let script = script_values::read(
+        "CREATE TABLE nero_change_test (a NUMBER);\n\
+         BEGIN\n  INSERT INTO nero_change_test VALUES (&n);\nEND;\n/\n\
+         EXEC UPDATE nero_change_test SET a = a + 1\nCOMMIT;\n\
+         INSERT INTO nero_change_test SELECT 1/(a - 8) FROM nero_change_test;\n\
+         DROP TABLE nero_change_test;\n",
+        Placeholder::Colon,
+        &|_| None,
+    );
+    assert_eq!(
+        script.not_run_because,
+        Some(script_values::NotRun::NotOnlyReads)
+    );
+    let bound = |n: &str| {
+        let values = BTreeMap::from([("n".to_string(), n.to_string())]);
+        script_run::bind(&script.statements, &values).expect("values")
+    };
+    let mut config = target(port, "FREEPDB1", "TEST_ORACLE");
+    assert!(script_run::change(&config, bound("7")).await.is_err());
+    config.change_username = Some("nero_monitor".to_string());
+    config.change_credential_ref = Some("TEST_ORACLE".to_string());
+    let stopped = script_run::change(&config, bound("7"))
+        .await
+        .expect("answer");
+    assert_eq!(stopped.len(), 5, "{stopped:?}");
+    assert!(
+        stopped[4]
+            .error
+            .as_ref()
+            .is_some_and(|e| e.contains("01476")),
+        "{stopped:?}"
+    );
+    let drop = vec![script_run::BoundStatement {
+        sql: "DROP TABLE nero_change_test".to_string(),
+        values: Vec::new(),
+    }];
+    let dropped = script_run::change(&config, drop).await.expect("answer");
+    assert_eq!(dropped[0].error, None);
+    let whole = script_run::change(&config, bound("1"))
+        .await
+        .expect("answer");
+    assert!(
+        whole.len() == 6 && whole.iter().all(|t| t.error.is_none()),
+        "{whole:?}"
+    );
 }
 
 #[tokio::test]

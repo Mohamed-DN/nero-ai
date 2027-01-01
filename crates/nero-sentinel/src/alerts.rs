@@ -524,6 +524,8 @@ mod tests {
                 username: Some("m".to_string()),
                 credential_ref: None,
                 tls: TlsMode::Disable,
+                change_username: None,
+                change_credential_ref: None,
                 gateway_ref: None,
                 owner_contact: None,
             },

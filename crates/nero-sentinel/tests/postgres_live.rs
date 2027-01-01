@@ -9,7 +9,10 @@ use nero_sentinel::{
         TargetState, TlsMode,
     },
     notes::{NoteBook, NoteEngine},
+    script_run,
+    script_values::{self, NotRun, Placeholder},
 };
+use std::collections::BTreeMap;
 use tokio_postgres::NoTls;
 
 fn target(username: &str, credential_ref: Option<&str>) -> TargetConfig {
@@ -26,6 +29,8 @@ fn target(username: &str, credential_ref: Option<&str>) -> TargetConfig {
         username: Some(username.to_string()),
         credential_ref: credential_ref.map(str::to_string),
         tls: TlsMode::Disable,
+        change_username: None,
+        change_credential_ref: None,
         gateway_ref: None,
         owner_contact: Some("ci".to_string()),
     }
@@ -140,4 +145,134 @@ async fn every_statement_of_the_notes_runs() {
         }
     }
     assert!(ran > 10, "{ran}");
+}
+
+#[tokio::test]
+#[ignore = "needs a PostgreSQL server"]
+async fn a_change_runs_only_with_its_own_account_and_stops_at_an_error() {
+    let script = script_values::read(
+        "BEGIN;\nCREATE TABLE nero_change_test (a int);\n\
+         INSERT INTO nero_change_test VALUES (:n);\nCOMMIT;\n\
+         DO $$ BEGIN UPDATE nero_change_test SET a = a + 1; END $$;\n\
+         SELECT 1/(a - 8) FROM nero_change_test;\nDROP TABLE nero_change_test;",
+        Placeholder::Dollar,
+        &|_| None,
+    );
+    assert_eq!(script.not_run_because, Some(NotRun::NotOnlyReads));
+    let bound = |n: &str| {
+        let values = BTreeMap::from([("n".to_string(), n.to_string())]);
+        script_run::bind(&script.statements, &values).expect("values")
+    };
+    let mut config = target("postgres", Some("TEST_ADMIN"));
+    assert!(script_run::change(&config, bound("7")).await.is_err());
+    assert!(script_run::run(&config, bound("7")).await.is_err());
+
+    config.change_username = Some("postgres".to_string());
+    config.change_credential_ref = Some("TEST_ADMIN".to_string());
+    let stopped = script_run::change(&config, bound("7"))
+        .await
+        .expect("answer");
+    assert_eq!(stopped.len(), 6, "{stopped:?}");
+    assert!(stopped[5]
+        .error
+        .as_ref()
+        .is_some_and(|e| e.contains("zero")));
+
+    let again = script_run::change(&config, bound("7"))
+        .await
+        .expect("answer");
+    assert!(again[1]
+        .error
+        .as_ref()
+        .is_some_and(|e| e.contains("exists")));
+    let drop = vec![script_run::BoundStatement {
+        sql: "DROP TABLE nero_change_test".to_string(),
+        values: Vec::new(),
+    }];
+    let dropped = script_run::change(&config, drop).await.expect("answer");
+    assert_eq!(dropped[0].error, None);
+    let whole = script_run::change(&config, bound("1"))
+        .await
+        .expect("answer");
+    assert!(whole.iter().all(|t| t.error.is_none()), "{whole:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs a PostgreSQL server"]
+async fn a_script_runs_with_its_values_apart() {
+    let (admin, connection) = tokio_postgres::Config::new()
+        .host("127.0.0.1")
+        .port(target("postgres", None).port)
+        .user("postgres")
+        .password(resolve_secret("TEST_ADMIN").expect("NERO_SENTINEL_SECRET_TEST_ADMIN"))
+        .dbname("postgres")
+        .connect(NoTls)
+        .await
+        .expect("superuser connection");
+    tokio::spawn(connection);
+    admin
+        .batch_execute(
+            "CREATE OR REPLACE FUNCTION nero_script_test_writes() RETURNS int LANGUAGE plpgsql \
+             AS 'BEGIN CREATE TABLE nero_script_test (a int); RETURN 1; END'",
+        )
+        .await
+        .expect("function that writes");
+    let script = script_values::read(
+        "-- Tables of a schema\n\\prompt 'Which schema?' schema\n\
+         SELECT relname, relpages, relkind, NULL AS nothing FROM pg_class c \
+         JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = :'schema' ORDER BY 1;\n\
+         SHOW work_mem;\n\
+         SELECT g, g FROM generate_series(1, :rows) g;\n\
+         SELECT count(*) FROM no_such_table;\n\
+         SELECT nero_script_test_writes();\n",
+        Placeholder::Dollar,
+        &|_| None,
+    );
+    assert_eq!(script.not_run_because, None, "{script:?}");
+    let run = |schema: &'static str, rows: &'static str| {
+        let values = BTreeMap::from([
+            ("schema".to_string(), schema.to_string()),
+            ("rows".to_string(), rows.to_string()),
+        ]);
+        let bound = script_run::bind(&script.statements, &values).expect("values");
+        async move { script_run::run(&target("postgres", Some("TEST_ADMIN")), bound).await }
+    };
+
+    let tables = run("pg_catalog", "1000").await.expect("answer");
+    assert_eq!(
+        tables[0].columns,
+        ["relname", "relpages", "relkind", "nothing"]
+    );
+    assert!(tables[0].more && tables[0].rows.len() == script_run::MAX_ROWS);
+    assert_eq!(tables[0].rows[0][3], None);
+    assert!(
+        tables[1].rows[0][0]
+            .as_ref()
+            .is_some_and(|v| v.ends_with("MB")),
+        "{:?}",
+        tables[1]
+    );
+    assert_eq!(tables[2].columns, ["g", "g"]);
+    assert!(tables[3]
+        .error
+        .as_ref()
+        .is_some_and(|e| e.contains("no_such_table")));
+    // A statement that the guard lets through still cannot write.
+    assert!(tables[4]
+        .error
+        .as_ref()
+        .is_some_and(|e| e.contains("read-only")));
+    admin
+        .batch_execute("DROP FUNCTION nero_script_test_writes()")
+        .await
+        .expect("remove the function");
+
+    let attack = run("x' OR true --", "2").await.expect("answer");
+    assert!(attack[0].rows.is_empty() && attack[0].error.is_none());
+    assert_eq!(attack[2].rows.len(), 2);
+    let wrong = run("pg_catalog", "1; DROP TABLE x").await.expect("answer");
+    assert!(wrong[2]
+        .error
+        .as_ref()
+        .is_some_and(|e| e.contains("invalid input syntax")));
 }
