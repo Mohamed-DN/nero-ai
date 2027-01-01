@@ -10,6 +10,7 @@
 pub mod observability;
 pub mod pg_store;
 mod sentinel_alerts;
+mod sentinel_discovery;
 mod sentinel_inventory;
 
 use crate::observability::{
@@ -327,6 +328,8 @@ pub struct NeroControlPlane {
     /// Keeps the in-memory inventory and its PostgreSQL copy in step.
     inventory_lock: tokio::sync::Mutex<()>,
     notices: sentinel_alerts::Notices,
+    /// Result of the last search for databases, locked while one is running.
+    discovery: tokio::sync::Mutex<Option<sentinel_discovery::Search>>,
     idempotency: IdempotencyCache,
     require_operator_auth: bool,
     http_requests_total: AtomicU64,
@@ -382,6 +385,7 @@ impl NeroControlPlane {
             memory_write_lock: tokio::sync::Mutex::new(()),
             inventory_lock: tokio::sync::Mutex::new(()),
             notices: sentinel_alerts::Notices::from_env(),
+            discovery: tokio::sync::Mutex::new(None),
             idempotency: IdempotencyCache::new(),
             require_operator_auth,
             http_requests_total: AtomicU64::new(0),
@@ -1203,6 +1207,10 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route(
             "/api/v1/sentinel/targets/{name}/history",
             get(sentinel_inventory::target_history),
+        )
+        .route(
+            "/api/v1/sentinel/discovery",
+            get(sentinel_discovery::discovery_status).post(sentinel_discovery::run_discovery),
         )
         .route("/api/v1/sentinel/alerts", get(sentinel_alerts::list_alerts))
         .route(

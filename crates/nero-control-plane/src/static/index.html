@@ -913,6 +913,12 @@
                   <button class="primary" type="submit" data-i18n="db_save">Add</button>
                 </form>
               </details>
+              <details id="discoveryPanel" ontoggle="if (this.open) loadDiscovery().catch(() => el('discoveryMessage').textContent = t('failed'))">
+                <summary><span data-i18n="ds_title">Find databases</span> <span class="info" tabindex="0" role="img" data-label="ds_hint">ⓘ</span></summary>
+                <button class="primary" id="discoveryRun" onclick="runDiscovery()" data-i18n="ds_run">Search</button>
+                <div id="discoveryMessage" class="muted" role="status"></div>
+                <div id="discoveryList"></div>
+              </details>
               <div id="fleetMessage" class="muted" role="status"></div>
               <div class="alpha-bar" id="alphaBar"></div>
               <div id="fleetList" class="muted">…</div>
@@ -1142,6 +1148,9 @@
       al_hint:'Critical alerts go to Telegram. Warnings go in the daily report.',al_ack:'Acknowledge',al_resolve:'Resolve',
       al_acked:'Acknowledged',al_log:'{} in the log',al_lines:'Log lines',al_off:'Telegram is not configured.',
       al_failed:'Last message not sent: ',
+      ds_title:'Find databases',ds_hint:'Searches only the addresses allowed on the server (NERO_SENTINEL_DISCOVERY_ALLOW). No password is tried.',
+      ds_run:'Search',ds_running:'Searching…',ds_off:'No address is allowed yet.',ds_none:'No databases found',ds_found:'Addresses searched: {}',
+      ds_open:'No password required',ds_noTls:'No TLS',ds_local:'Answers only on its own machine',ds_known:'Registered as {}',ds_stopped:'Interrupted by the kill switch',
       db_add:'Add database',db_save:'Add',db_name:'Name',db_engine:'Engine',db_host:'Host',db_port:'Port',
       db_env:'Environment',db_database:'Database',db_user:'User',db_secret:'Secret name',db_owner:'Owner',
       db_secret_hint:'Name of NERO_SENTINEL_SECRET_<name> on the server. Never type the password here.',
@@ -1195,6 +1204,9 @@
       al_hint:'Gli avvisi critici arrivano su Telegram. Gli altri sono nel rapporto giornaliero.',al_ack:'Prendi in carico',al_resolve:'Risolvi',
       al_acked:'Preso in carico',al_log:'{} nel log',al_lines:'Righe del log',al_off:'Telegram non è configurato.',
       al_failed:'Ultimo messaggio non inviato: ',
+      ds_title:'Cerca database',ds_hint:'Cerca solo sugli indirizzi permessi nel server (NERO_SENTINEL_DISCOVERY_ALLOW). Non prova password.',
+      ds_run:'Cerca',ds_running:'Ricerca in corso…',ds_off:'Nessun indirizzo ancora permesso.',ds_none:'Nessun database trovato',ds_found:'Indirizzi cercati: {}',
+      ds_open:'Accesso senza password',ds_noTls:'Senza TLS',ds_local:'Risponde solo sulla sua macchina',ds_known:'Registrato come {}',ds_stopped:'Interrotta dal kill switch',
       db_add:'Aggiungi database',db_save:'Aggiungi',db_name:'Nome',db_engine:'Motore',db_host:'Host',db_port:'Porta',
       db_env:'Ambiente',db_database:'Database',db_user:'Utente',db_secret:'Nome del segreto',db_owner:'Responsabile',
       db_secret_hint:'Nome di NERO_SENTINEL_SECRET_<nome> sul server. Non scrivere qui la password.',
@@ -2416,6 +2428,52 @@
           <button data-target-action="remove" data-target="${esc(db.name)}">${t('db_remove')}</button></div></div>`;
       }).join('') || `<div class="muted">${t(f.total_fleet ? 'noMatches' : 'db_none')}</div>`;
     }
+
+    function showDiscovery(search) {
+      const names = {postgresql:'PostgreSQL', oracle:'Oracle', valkey:'Valkey / Redis'};
+      const pill = (key, tone) => `<span class="pill ${tone}">${t(key)}</span>`;
+      const row = f => {
+        const place = f.address.includes(':') ? `[${f.address}]:${f.port}` : `${f.address}:${f.port}`;
+        const known = f.registered_as ? `<div class="muted">${esc(t('ds_known').replace('{}', f.registered_as))}</div>` : '';
+        const flags = (f.open_access ? pill('ds_open', 'danger') : '') + (f.tls === false ? pill('ds_noTls', 'warn') : '') + (f.local_only ? pill('ds_local', '') : '');
+        const add = f.registered_as || f.local_only ? '' : `<button data-found="${esc(JSON.stringify([f.engine, f.address, f.port]))}">${t('db_save')}</button>`;
+        return `<div class="row"><div><strong>${names[f.engine]}${f.confirmed ? '' : ' ?'}</strong><div class="muted mono">${esc(place)}</div>${known}</div><div class="top-actions">${flags}${add}</div></div>`;
+      };
+      el('discoveryList').innerHTML = (search.found.map(row).join('') || `<div class="muted">${t('ds_none')}</div>`)
+        + search.problems.map(p => `<div class="muted">${esc(p.address)} · ${esc(p.message)}</div>`).join('');
+      el('discoveryMessage').textContent = search.interrupted ? t('ds_stopped') : t('ds_found').replace('{}', search.addresses);
+    }
+
+    async function loadDiscovery() {
+      const res = await fetch('/api/v1/sentinel/discovery');
+      if (!res.ok) throw new Error(res.status);
+      const status = await res.json();
+      el('discoveryRun').disabled = status.running || !status.addresses;
+      if (status.last) showDiscovery(status.last);
+      if (status.running) el('discoveryMessage').textContent = t('ds_running');
+      else if (!status.addresses) el('discoveryMessage').textContent = status.error.startsWith('no address') ? t('ds_off') : status.error;
+    }
+
+    async function runDiscovery() {
+      el('discoveryRun').disabled = true;
+      el('discoveryMessage').textContent = t('ds_running');
+      try { showDiscovery(await sentinelRequest('', 'POST', undefined, '/api/v1/sentinel/discovery')); }
+      catch (error) { el('discoveryMessage').textContent = error.message; }
+      finally { el('discoveryRun').disabled = false; }
+    }
+
+    el('discoveryList').addEventListener('click', event => {
+      const button = event.target.closest('[data-found]');
+      if (!button) return;
+      const [engine, address, port] = JSON.parse(button.dataset.found);
+      const form = el('targetForm');
+      form.engine.value = engine;
+      targetEngineChanged(form);
+      form.host.value = address;
+      form.port.value = port;
+      el('targetPanel').open = true;
+      form.elements.name.focus();
+    });
 
     async function loadAlerts() {
       const res = await fetch('/api/v1/sentinel/alerts');

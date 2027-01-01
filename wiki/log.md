@@ -127,3 +127,6 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 - **Alerts:** findings and log signatures open one alert each, kept in `sentinel.alerts` (migration 009). Check alerts close on their own, log alerts by hand. Design and limits: [ADR-0030](../docs/adr/0030-sentinel-alerts-telegram-and-daily-report.md).
 - **Messages:** critical alerts go to Telegram, warnings to the daily report. Setup: [runbook](../docs/runbooks/receive-alerts-on-telegram.md).
 - **Changed:** `POST /api/v1/sentinel/watch-log` needs the admin token. A session counts as blocked after 30 s.
+
+## [2027-01-01] feature | Sentinel finds databases on allowed addresses
+- **Search:** PostgreSQL, Oracle and Valkey are recognised without signing in, only on the addresses set on the server. SSH is optional and needs known host keys. Design and limits: [ADR-0031](../docs/adr/0031-sentinel-discovery-on-allowed-addresses.md). Setup: [runbook](../docs/runbooks/find-databases.md).

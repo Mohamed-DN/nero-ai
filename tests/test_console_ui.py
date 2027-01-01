@@ -476,6 +476,18 @@ class ConsoleTests(unittest.TestCase):
                         "items": targets,
                     }
                 )
+            elif path.endswith("/sentinel/discovery"):
+                base = {"confirmed": True, "local_only": False, "tls": None, "open_access": False}
+                base["registered_as"] = None
+                found = [
+                    {**base, "address": "192.0.2.7", "port": 5433, "engine": "postgresql", "tls": False},
+                    {**base, "address": "192.0.2.8", "port": 6379, "engine": "valkey", "open_access": True},
+                ]
+                found.append({**found[0], "address": "192.0.2.9", "local_only": True, "confirmed": False})
+                problems = [{"address": "192.0.2.9", "message": "<i>SSH</i>"}]
+                last = {"addresses": 3, "interrupted": False, "found": found, "problems": problems}
+                status = {"addresses": 3, "ssh": False, "running": False, "error": None, "last": None}
+                route.fulfill(json=last if req.method == "POST" else status)
             elif path.endswith("/fleet/audit"):
                 ok = {"status": "pass", "issues": [], "not_measured": []}
                 found = [
@@ -510,7 +522,18 @@ class ConsoleTests(unittest.TestCase):
             page.goto("http://localhost/")
             page.evaluate("setLang('it'); switchView('sentinel')")
             page.wait_for_selector("text=Nessun database registrato")
-            page.click("#targetPanel summary")
+            page.evaluate("document.getElementById('adminTokenInput').value = 'secret'")
+            page.click("#discoveryPanel summary")
+            page.click("#discoveryRun")
+            page.wait_for_selector("#discoveryPanel >> text=Accesso senza password")
+            page.wait_for_selector("#discoveryPanel >> text=<i>SSH</i>")
+            self.assertEqual(page.locator("[data-found]").count(), 2)
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.click("[data-found] >> nth=0")
+            self.assertEqual(page.input_value("#targetForm [name=host]"), "192.0.2.7")
+            self.assertEqual(page.input_value("#targetForm [name=port]"), "5433")
+            page.fill("#targetForm [name=port]", "5432")
+            page.evaluate("document.getElementById('adminTokenInput').value = ''")
             page.fill("#targetForm [name=name]", "orders")
             page.fill("#targetForm [name=host]", "orders.example.com")
             page.fill("#targetForm [name=username]", "nero_monitor")

@@ -36,3 +36,4 @@ Every major architectural decision in **NERO AI** is documented below with conte
 | [ADR-0028](0028-v1-wasm-sandbox-sse-streaming-and-full-pg19-durability.md) | NERO AI v1.0.0 — Embedded Fuel-Metered WebAssembly Sandbox (`wasmi 2.0`), SSE Streaming, MCP 2026-07-28 Hardening & Full PG 19.0 Durability | **Accepted (v1.0.0)** |
 | [ADR-0029](0029-sentinel-real-inventory-and-read-only-collector.md) | Sentinel Inventory of Registered Databases & Read-Only Collector | Accepted |
 | [ADR-0030](0030-sentinel-alerts-telegram-and-daily-report.md) | Sentinel Alerts, Telegram Messages & Daily Report | Accepted |
+| [ADR-0031](0031-sentinel-discovery-on-allowed-addresses.md) | Sentinel Discovery on Allowed Addresses | Accepted |
