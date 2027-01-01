@@ -1599,6 +1599,7 @@ dependencies = [
  "dashmap",
  "hex",
  "jiff 0.2.46",
+ "nero-contracts",
  "serde",
  "sha2 0.10.9",
  "thiserror",

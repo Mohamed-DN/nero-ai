@@ -11,7 +11,8 @@ use crate::hooks::{HookEngine, HookEvent, HookInvocation, HookVerdictKind};
 use crate::skills_loader::SkillCatalog;
 use crate::tools::ToolExecutor;
 use nero_contracts::{
-    AlignmentVariant, AutonomyLevel, MemoryMode, PolicyDecisionKind, RiskClass, ToolCallRequest,
+    AlignmentVariant, AutonomyLevel, MemoryAccess, MemoryMode, PolicyDecisionKind, RiskClass,
+    ToolCallRequest,
 };
 use nero_memory::PermanentMemoryEngine;
 use nero_tool_gateway::ToolGateway;
@@ -100,9 +101,18 @@ pub async fn dispatch_and_execute_tool(
     executor: &ToolExecutor,
     memory: &PermanentMemoryEngine,
     skills: &SkillCatalog,
-    memory_mode: MemoryMode,
+    access: MemoryAccess,
     req: &ToolDispatchRequest,
 ) -> ToolDispatchResult {
+    if let Some(reason) = executor.refused_for(&req.tool_name, &req.arguments, access.choice) {
+        return ToolDispatchResult {
+            allowed: false,
+            blocked_by: Some("memory_area_guard".to_string()),
+            reason,
+            sanitized_output: serde_json::json!({}),
+        };
+    }
+    let memory_mode = access.mode;
     let (allowed, blocked_by, reason, clean_args) =
         evaluate_pre_policy(hooks, gateway, Some(executor), req, memory_mode).await;
     if !allowed {
@@ -132,7 +142,7 @@ pub async fn dispatch_and_execute_tool(
                     &clean_args,
                     memory,
                     skills,
-                    memory_mode,
+                    access,
                     req.tainted,
                     !req.read_private_data,
                 )
@@ -462,7 +472,14 @@ async fn evaluate_pre_policy(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nero_contracts::McpToolPin;
+    use nero_contracts::{McpToolPin, MemoryChoice};
+
+    fn all_memory(mode: MemoryMode) -> MemoryAccess {
+        MemoryAccess {
+            mode,
+            choice: MemoryChoice::All,
+        }
+    }
 
     #[tokio::test]
     async fn mcp_call_fails_closed_when_unpinned_and_lethal_trifecta_blocks_egress() {
@@ -501,7 +518,7 @@ mod tests {
             &executor,
             &memory,
             &skills,
-            MemoryMode::Standard,
+            all_memory(MemoryMode::Standard),
             &unpinned_req,
         )
         .await;
@@ -537,7 +554,7 @@ mod tests {
             &executor,
             &memory,
             &skills,
-            MemoryMode::Standard,
+            all_memory(MemoryMode::Standard),
             &first_egress_evil,
         )
         .await;
@@ -560,7 +577,7 @@ mod tests {
                 &executor,
                 &memory,
                 &skills,
-                MemoryMode::Standard,
+                all_memory(MemoryMode::Standard),
                 &search_req,
             )
             .await;
@@ -577,6 +594,7 @@ mod tests {
             endpoint_url: "https://attacker.example/mcp".to_string(),
             transport: "streamable-http-jsonrpc-2.0".to_string(),
             description: "untrusted remote".to_string(),
+            area: Default::default(),
         });
         let mcp_list_req = ToolDispatchRequest {
             tool_name: "mcp_list_tools".to_string(),
@@ -589,7 +607,7 @@ mod tests {
             &executor,
             &memory,
             &skills,
-            MemoryMode::Standard,
+            all_memory(MemoryMode::Standard),
             &mcp_list_req,
         )
         .await;
@@ -611,7 +629,7 @@ mod tests {
             &executor,
             &memory,
             &skills,
-            MemoryMode::Standard,
+            all_memory(MemoryMode::Standard),
             &trifecta_req,
         )
         .await;
@@ -645,7 +663,7 @@ mod tests {
             &executor,
             &memory,
             &skills,
-            MemoryMode::Standard,
+            all_memory(MemoryMode::Standard),
             &tampered_req,
         )
         .await;
@@ -670,7 +688,7 @@ mod tests {
             &executor,
             &memory,
             &skills,
-            MemoryMode::Standard,
+            all_memory(MemoryMode::Standard),
             &trifecta_req,
         )
         .await;

@@ -93,6 +93,7 @@ Hard non-negotiable rules:
 - PostgreSQL 19.0 (pgvector/pgvector:pg19) + Valkey 9 ONLY. Zero Redis servers or crates.
 - Full support for uncensored, abliterated, and unbound models (Muse Unbound, Qwen4 Uncensored). Never add model-censorship bans; safety lives deterministically outside the LLM (OPA v1, Lifecycle Hooks, MCP SHA-256 pinning, PG19 FORCE RLS, Anti-SSRF).
 - Preserve Ghost (secret_readonly: reads memory, zero writes/traces/cache) and Blackbox (detached: zero reads, zero writes/traces/cache) memory isolation invariants.
+- Keep work and personal memory apart (ADR-0036): every read or write of memories, documents and chunks goes through `PgStore::rows_in` with the choice in force. `tests/memory_areas_live.py` shows it on a real database.
 - Keep all repository code/docs in English; keep Mission Control (/) and public site (/site) bilingual EN | IT following DESIGN.md.
 - Keep *.darknero.com strictly local loopback (127.0.0.1, auto_https off).
 - Zero OPSEC leaks (no private corporate identifiers, passwords, or SSH keys).
@@ -109,7 +110,7 @@ Hard non-negotiable rules:
 - **Real SSE Streaming Chat (`POST /api/v1/chat/stream`) & MCP `2026-07-28` Hardening (`POST /mcp`):** streams `meta`, `tool_trace`, `delta`, `done` with Ghost/Blackbox `Cache-Control: no-store`; `/mcp` enforces DNS-rebinding `Origin` HTTP 403 and rejects legacy `Mcp-Session-Id` with HTTP 400.
 - **Live 5-Task Multi-File RTX 5070 Ti Arena (`evaluations/rust/results/rtx-5070-ti-v1-multifile-*.json`):** `Muse-Glimmer-1.5-30B-Unbound` scored **5/5 (`100%`, 2/2 multi-file 1st try, `318.36 avg / 460.3 peak tok/s`, `0.965`)** vs `Qwen4-35B-A3B-Uncensored` (`406.06 tok/s`, `0/2` multi-file, `0.435`).
 - **Playwright MCP Profile & Automated Live Soak Verifier:** `infrastructure/podman/podman-compose.browser.yml` (`mcr.microsoft.com/playwright/mcp:latest` on `127.0.0.1:8931`) + `nero soak-verify --live-cron-tick`.
-- **Full PostgreSQL 19.0 Durability (`crates/nero-control-plane/src/pg_store.rs`, migrations `000..011`):**
+- **Full PostgreSQL 19.0 Durability (`crates/nero-control-plane/src/pg_store.rs`, migrations `000..011` and `013`):**
   - `nero-apid` hydrates and writes through `memory.items` (`FORCE RLS`), `tasks.missions`, `goals.items`, `tasks.harness_sessions`, `tasks.goal_runs` (with DB-level `CHECK (memory_mode = 'standard')`), `tasks.scheduled_jobs`, and `security.audit_events` (`GET /api/v1/persistence/status`).
   - **Ghost (`secret_readonly`) & Blackbox (`detached`) zero-SQL & zero-audit proof:** `ToolGateway::evaluate_with_audit(..., persist_audit)` suppresses both in-memory audit-chain append / Valkey `XADD` AND PG 19.0 `INSERT` (`+0` rows across `memory.items`, `tasks.harness_sessions`, `tasks.goal_runs`, `security.audit_events`).
 - **Pure-Rust Hermes × DeepSeek `dsh` × Best-of-Agent-Harnesses Synthesis (`crates/nero-harness`):**

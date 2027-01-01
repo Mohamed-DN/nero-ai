@@ -13,7 +13,7 @@
 use crate::{Mission, MissionStatus};
 use jiff::Timestamp;
 use nero_cognitive::{Goal, GoalHorizon, GoalStatus, InitiativePolicy};
-use nero_contracts::{MemoryMode, PolicyDecisionKind, RiskClass};
+use nero_contracts::{MemoryArea, MemoryChoice, MemoryMode, PolicyDecisionKind, RiskClass};
 use nero_harness::{
     AcceptanceCriterion, GoalCheckpoint, GoalRun, GoalRunStatus, HarnessSession, ScheduledJob,
     SessionEvent,
@@ -32,6 +32,8 @@ use tokio_postgres::{Client, NoTls};
 use uuid::Uuid;
 
 const DEFAULT_ALLOWED_SCOPES: &str = "global,shared:agents";
+/// Memories kept in RAM for the search. Older ones stay in PostgreSQL.
+const MAX_LOADED_MEMORIES: i64 = 20_000;
 
 /// Live PostgreSQL 19.0 persistence health and SQL row-count snapshot.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -57,6 +59,39 @@ pub struct PgStore {
     client: Arc<Mutex<Option<Client>>>,
     write_errors_total: AtomicU64,
     last_write_error: RwLock<Option<String>>,
+}
+
+/// Sets what the row-level security of memories and documents lets this transaction touch.
+async fn allow(
+    tx: &tokio_postgres::Transaction<'_>,
+    scopes: &str,
+    choice: MemoryChoice,
+) -> Result<(), tokio_postgres::Error> {
+    set_allowed(tx, scopes, choice.allowed_areas()).await
+}
+
+async fn set_allowed(
+    tx: &tokio_postgres::Transaction<'_>,
+    scopes: &str,
+    areas: &str,
+) -> Result<(), tokio_postgres::Error> {
+    tx.execute(
+        "SELECT set_config('app.allowed_scopes', $1, true), \
+                set_config('app.allowed_areas', $2, true)",
+        &[&scopes, &areas],
+    )
+    .await
+    .map(|_| ())
+}
+
+/// A stored choice that nobody knows is refused instead of read as "all".
+fn stored_choice(row: &tokio_postgres::Row, column: usize) -> Option<MemoryChoice> {
+    let text: String = row.get(column);
+    let choice = MemoryChoice::from_stored(&text);
+    if choice.is_none() {
+        eprintln!("[pg_store] row skipped: unknown memory area '{text}'");
+    }
+    choice
 }
 
 impl PgStore {
@@ -151,6 +186,33 @@ impl PgStore {
             })
     }
 
+    /// Like [`Self::rows`], in a transaction that sees only the areas of `choice`. Memories and
+    /// documents answer to nothing else.
+    pub(crate) async fn rows_in(
+        &self,
+        choice: MemoryChoice,
+        what: &str,
+        statement: &str,
+        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<Vec<tokio_postgres::Row>, String> {
+        let failed = |e: tokio_postgres::Error| match e.as_db_error() {
+            Some(db) => format!("{what}: {}", db.message()),
+            None => format!("{what}: {e}"),
+        };
+        self.ensure_connected().await?;
+        let mut guard = self.client.lock().await;
+        let client = guard
+            .as_mut()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        let tx = client.transaction().await.map_err(failed)?;
+        allow(&tx, DEFAULT_ALLOWED_SCOPES, choice)
+            .await
+            .map_err(failed)?;
+        let rows = tx.query(statement, params).await.map_err(failed)?;
+        tx.commit().await.map_err(failed)?;
+        Ok(rows)
+    }
+
     /// Checks live SQL reachability (`SELECT 1`).
     pub async fn ping(&self) -> bool {
         if self.ensure_connected().await.is_err() {
@@ -163,8 +225,13 @@ impl PgStore {
         c.simple_query("SELECT 1").await.is_ok()
     }
 
-    /// Persists a `MemoryItem` into `memory.items` inside a `FORCE RLS`-scoped transaction.
-    pub async fn persist_memory_item(&self, item: &MemoryItem) -> Result<(), String> {
+    /// Persists a `MemoryItem` into `memory.items` inside a `FORCE RLS`-scoped transaction that can
+    /// touch only the area of the item, and closes the memories that it replaces.
+    pub async fn persist_memory_item(
+        &self,
+        item: &MemoryItem,
+        replaced: &[String],
+    ) -> Result<(), String> {
         if !self.is_configured() {
             return Ok(());
         }
@@ -198,19 +265,19 @@ impl PgStore {
             .await
             .map_err(|e| format!("PG begin tx error: {e}"))?;
         let allowed_scopes = format!("{DEFAULT_ALLOWED_SCOPES},{scope}");
-        tx.execute(
-            "SELECT set_config('app.allowed_scopes', $1, true)",
-            &[&allowed_scopes],
-        )
-        .await
-        .map_err(|e| format!("PG set_config error: {e}"))?;
+        set_allowed(&tx, &allowed_scopes, item.area.as_str())
+            .await
+            .map_err(|e| format!("PG set_config error: {e}"))?;
 
         tx.execute(
             "INSERT INTO memory.items \
              (id, kind, subject, content, decision_rationale, source_type, source_ref, \
-              trust, status, confidence, importance_score, decay_rate, scope, sensitivity, tags) \
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) \
-             ON CONFLICT (id) DO NOTHING",
+              trust, status, confidence, importance_score, decay_rate, scope, sensitivity, tags, area) \
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) \
+             ON CONFLICT (id) DO UPDATE SET \
+               confidence = EXCLUDED.confidence, \
+               access_count = memory.items.access_count + 1, \
+               last_accessed_at = now()",
             &[
                 &id,
                 &kind,
@@ -227,10 +294,24 @@ impl PgStore {
                 &scope,
                 &sensitivity,
                 &item.tags,
+                &item.area.as_str(),
             ],
         )
         .await
         .map_err(|e| format!("PG insert memory.items error: {e}"))?;
+
+        let replaced: Vec<Uuid> = replaced
+            .iter()
+            .filter_map(|id| Uuid::parse_str(id).ok())
+            .collect();
+        tx.execute(
+            "UPDATE memory.items \
+             SET status = 'superseded', valid_to = greatest(now(), valid_from), superseded_by = $1 \
+             WHERE id = ANY($2)",
+            &[&id, &replaced],
+        )
+        .await
+        .map_err(|e| format!("PG close replaced memories error: {e}"))?;
 
         tx.commit()
             .await
@@ -238,7 +319,8 @@ impl PgStore {
         Ok(())
     }
 
-    /// Loads active `memory.items` rows from PG 19.0 under `FORCE RLS` scoping.
+    /// Loads the latest `memory.items` rows of every area, the oldest first. The area travels with
+    /// each item, and the search reads only the chosen ones.
     pub async fn load_memory_items(&self) -> Result<Vec<MemoryItem>, String> {
         if !self.is_configured() {
             return Ok(Vec::new());
@@ -253,23 +335,20 @@ impl PgStore {
             .transaction()
             .await
             .map_err(|e| format!("PG begin tx error: {e}"))?;
-        tx.execute(
-            "SELECT set_config('app.allowed_scopes', $1, true)",
-            &[&DEFAULT_ALLOWED_SCOPES],
-        )
-        .await
-        .map_err(|e| format!("PG set_config error: {e}"))?;
+        allow(&tx, DEFAULT_ALLOWED_SCOPES, MemoryChoice::All)
+            .await
+            .map_err(|e| format!("PG set_config error: {e}"))?;
 
         let rows = tx
             .query(
                 "SELECT id, kind, coalesce(subject, ''), content, decision_rationale, \
                         source_type, source_ref, trust, status, confidence, importance_score, \
-                        decay_rate, scope, sensitivity, tags \
-                 FROM memory.items \
-                 WHERE deleted_at IS NULL AND valid_to IS NULL \
-                 ORDER BY recorded_at ASC \
-                 LIMIT 500",
-                &[],
+                        decay_rate, scope, sensitivity, tags, area \
+                 FROM (SELECT * FROM memory.items \
+                       WHERE deleted_at IS NULL AND valid_to IS NULL \
+                       ORDER BY recorded_at DESC LIMIT $1) latest \
+                 ORDER BY recorded_at ASC",
+                &[&MAX_LOADED_MEMORIES],
             )
             .await
             .map_err(|e| format!("PG select memory.items error: {e}"))?;
@@ -294,6 +373,7 @@ impl PgStore {
             let scope: String = row.get(12);
             let sensitivity: String = row.get(13);
             let tags: Vec<String> = row.get(14);
+            let area: String = row.get(15);
 
             let mut item = MemoryItem::new(
                 pg_to_memory_kind(&kind_str),
@@ -312,6 +392,7 @@ impl PgStore {
             item.scope = scope;
             item.sensitivity = sensitivity;
             item.tags = tags;
+            item.area = MemoryArea::from_stored(&area);
             items.push(item);
         }
         Ok(items)
@@ -336,6 +417,7 @@ impl PgStore {
             "assigned_agent": m.assigned_agent,
             "reflex_queue": m.reflex_queue,
             "category": m.category,
+            "memory_area": m.memory_area,
         });
 
         client
@@ -408,6 +490,8 @@ impl PgStore {
                     .as_str()
                     .unwrap_or("general")
                     .to_string(),
+                memory_area: serde_json::from_value(budget["memory_area"].clone())
+                    .unwrap_or_default(),
                 category: budget["category"].as_str().unwrap_or("general").to_string(),
                 created_at: now,
                 updated_at: now,
@@ -618,8 +702,8 @@ impl PgStore {
             .execute(
                 "INSERT INTO tasks.harness_sessions \
                  (id, title, profile, parent_session_id, forked_at_seq, compacted_summary, \
-                  compacted_up_to_seq, events, created_at, updated_at) \
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10::text::timestamptz) \
+                  compacted_up_to_seq, events, created_at, updated_at, memory_area) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10::text::timestamptz,$11) \
                  ON CONFLICT (id) DO UPDATE SET \
                    title = EXCLUDED.title, \
                    compacted_summary = EXCLUDED.compacted_summary, \
@@ -637,6 +721,7 @@ impl PgStore {
                     &events_json,
                     &created_s,
                     &updated_s,
+                    &sess.memory_area.as_str(),
                 ],
             )
             .await
@@ -660,8 +745,8 @@ impl PgStore {
                 "SELECT id, title, profile, parent_session_id, forked_at_seq, compacted_summary, \
                         compacted_up_to_seq, events, \
                         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-                        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
-                 FROM tasks.harness_sessions ORDER BY created_at ASC LIMIT 200",
+                        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), memory_area \
+                 FROM tasks.harness_sessions ORDER BY updated_at DESC LIMIT 200",
                 &[],
             )
             .await
@@ -675,10 +760,14 @@ impl PgStore {
             let updated_s: String = row.get(9);
             let forked_seq: Option<i64> = row.get(4);
             let compacted_seq: i64 = row.get(6);
+            let Some(memory_area) = stored_choice(&row, 10) else {
+                continue;
+            };
             out.push(HarnessSession {
                 id: row.get(0),
                 title: row.get(1),
                 profile: row.get(2),
+                memory_area,
                 parent_session_id: row.get(3),
                 forked_at_seq: forked_seq.map(|v| v.max(0) as u64),
                 compacted_summary: row.get(5),
@@ -717,8 +806,8 @@ impl PgStore {
             .execute(
                 "INSERT INTO tasks.goal_runs \
                  (id, objective, profile, memory_mode, enable_tools, status, max_iterations, \
-                  current_iteration, criteria, checkpoints, final_summary, created_at, updated_at) \
-                 VALUES ($1,$2,$3,'standard',$4,$5,$6,$7,$8,$9,$10,$11::text::timestamptz,$12::text::timestamptz) \
+                  current_iteration, criteria, checkpoints, final_summary, created_at, updated_at, memory_area) \
+                 VALUES ($1,$2,$3,'standard',$4,$5,$6,$7,$8,$9,$10,$11::text::timestamptz,$12::text::timestamptz,$13) \
                  ON CONFLICT (id) DO UPDATE SET \
                    status = EXCLUDED.status, \
                    current_iteration = EXCLUDED.current_iteration, \
@@ -739,6 +828,7 @@ impl PgStore {
                     &run.final_summary,
                     &created_s,
                     &updated_s,
+                    &run.memory_area.as_str(),
                 ],
             )
             .await
@@ -762,8 +852,8 @@ impl PgStore {
                 "SELECT id, objective, profile, enable_tools, status, max_iterations, \
                         current_iteration, criteria, checkpoints, final_summary, \
                         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
-                        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
-                 FROM tasks.goal_runs ORDER BY created_at ASC LIMIT 200",
+                        to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), memory_area \
+                 FROM tasks.goal_runs ORDER BY updated_at DESC LIMIT 200",
                 &[],
             )
             .await
@@ -778,11 +868,15 @@ impl PgStore {
             let cp_val: serde_json::Value = row.get(8);
             let created_s: String = row.get(10);
             let updated_s: String = row.get(11);
+            let Some(memory_area) = stored_choice(&row, 12) else {
+                continue;
+            };
             out.push(GoalRun {
                 id: row.get(0),
                 objective: row.get(1),
                 profile: row.get(2),
                 memory_mode: MemoryMode::Standard,
+                memory_area,
                 enable_tools: row.get(3),
                 status: pg_to_goal_run_status(&status_s),
                 max_iterations: max_it.max(1) as u32,
@@ -818,8 +912,8 @@ impl PgStore {
             .execute(
                 "INSERT INTO tasks.scheduled_jobs \
                  (id, name, cron_expr, profile, prompt, target_skill, enabled, run_count, \
-                  last_run_at, last_status, created_at, updated_at) \
-                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10,$11::text::timestamptz,now()) \
+                  last_run_at, last_status, created_at, updated_at, memory_area) \
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::timestamptz,$10,$11::text::timestamptz,now(),$12) \
                  ON CONFLICT (id) DO UPDATE SET \
                    name = EXCLUDED.name, \
                    cron_expr = EXCLUDED.cron_expr, \
@@ -843,6 +937,7 @@ impl PgStore {
                     &last_run_s,
                     &job.last_status,
                     &created_s,
+                    &job.memory_area.as_str(),
                 ],
             )
             .await
@@ -1230,7 +1325,8 @@ impl PgStore {
                 "SELECT id, name, cron_expr, profile, prompt, target_skill, enabled, run_count, \
                         to_char(last_run_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
                         last_status, \
-                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') \
+                        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
+                        memory_area \
                  FROM tasks.scheduled_jobs ORDER BY id ASC LIMIT 200",
                 &[],
             )
@@ -1242,12 +1338,16 @@ impl PgStore {
             let run_cnt: i64 = row.get(7);
             let last_run_s: Option<String> = row.get(8);
             let created_s: String = row.get(10);
+            let Some(memory_area) = stored_choice(&row, 11) else {
+                continue;
+            };
             out.push(ScheduledJob {
                 id: row.get(0),
                 name: row.get(1),
                 cron_expr: row.get(2),
                 profile: row.get(3),
                 prompt: row.get(4),
+                memory_area,
                 target_skill: row.get(5),
                 enabled: row.get(6),
                 run_count: run_cnt.max(0) as u64,
@@ -1299,12 +1399,7 @@ impl PgStore {
             Err(e) => return empty(true, Some(e.to_string())),
         };
 
-        let _ = tx
-            .execute(
-                "SELECT set_config('app.allowed_scopes', $1, true)",
-                &[&DEFAULT_ALLOWED_SCOPES],
-            )
-            .await;
+        let _ = allow(&tx, DEFAULT_ALLOWED_SCOPES, MemoryChoice::All).await;
 
         let mem_cnt: i64 = tx
             .query_one("SELECT count(*) FROM memory.items", &[])

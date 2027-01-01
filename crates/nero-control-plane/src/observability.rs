@@ -8,6 +8,7 @@
 //! - **Mission Control UI** (`:8000`) via live in-memory time-series ring buffer (`/api/v1/observability/timeseries`)
 
 use jiff::Timestamp;
+use nero_contracts::MemoryChoice;
 use nero_memory::PermanentMemoryEngine;
 use nero_model_router::{EmbeddingsRequest, ModelRouter};
 use serde::{Deserialize, Serialize};
@@ -63,6 +64,8 @@ pub struct VectorSearchReq {
     pub query: String,
     #[serde(default = "default_top_k")]
     pub limit: usize,
+    #[serde(default)]
+    pub memory_area: Option<MemoryChoice>,
 }
 
 const fn default_top_k() -> usize {
@@ -92,6 +95,8 @@ pub struct OpenInferenceSpan<'a> {
     pub span_name: &'a str,
     pub openinference_kind: &'a str,
     pub model_name: &'a str,
+    /// Personal text never reaches the trace viewer: only its size does.
+    pub memory_area: MemoryChoice,
     pub input_preview: &'a str,
     pub output_preview: &'a str,
     pub latency_ms: u64,
@@ -283,6 +288,7 @@ impl ObservabilityEngine {
                     "kind": format!("{:?}", item.kind),
                     "trust": format!("{:?}", item.trust),
                     "scope": item.scope,
+                    "area": item.area,
                     "source_ref": item.source_ref,
                     "confidence": item.confidence,
                     "tags": item.tags,
@@ -361,6 +367,7 @@ impl ObservabilityEngine {
         &self,
         router: &ModelRouter,
         req: &VectorSearchReq,
+        choice: MemoryChoice,
     ) -> serde_json::Value {
         let Some(ref qdrant_url) = self.qdrant_url else {
             return serde_json::json!({
@@ -379,6 +386,11 @@ impl ObservabilityEngine {
             .post(&url)
             .json(&serde_json::json!({
                 "vector": vector,
+                // Every point has to match, so a point stored without an area is never found.
+                "filter": { "must": [{
+                    "key": "area",
+                    "match": { "any": choice.allowed_areas().split(',').collect::<Vec<_>>() }
+                }] },
                 "limit": req.limit.clamp(1, 25),
                 "with_payload": true
             }))
@@ -606,6 +618,10 @@ pub fn encode_otlp_trace_protobuf(
     start_ns: u64,
     end_ns: u64,
 ) -> Vec<u8> {
+    let traced = |text: &str| match span.memory_area {
+        MemoryChoice::Personal => format!("[personal, {} characters]", text.chars().count()),
+        MemoryChoice::All | MemoryChoice::Work => truncate_str(text, 1200),
+    };
     let mut status = Vec::new();
     pb_tag(&mut status, 3, 0);
     pb_varint(&mut status, 1); // STATUS_CODE_OK
@@ -621,8 +637,9 @@ pub fn encode_otlp_trace_protobuf(
     for kv in [
         pb_kv_str("openinference.span.kind", span.openinference_kind),
         pb_kv_str("llm.model_name", span.model_name),
-        pb_kv_str("input.value", &truncate_str(span.input_preview, 1200)),
-        pb_kv_str("output.value", &truncate_str(span.output_preview, 1200)),
+        pb_kv_str("nero.memory_area", span.memory_area.as_str()),
+        pb_kv_str("input.value", &traced(span.input_preview)),
+        pb_kv_str("output.value", &traced(span.output_preview)),
         pb_kv_int("llm.token_count.prompt", span.prompt_tokens),
         pb_kv_int("llm.token_count.completion", span.completion_tokens),
         pb_kv_int(
@@ -693,6 +710,7 @@ mod tests {
                 span_name: "nero.chat.general",
                 openinference_kind: "LLM",
                 model_name: "general",
+                memory_area: MemoryChoice::All,
                 input_preview: "hello",
                 output_preview: "world",
                 latency_ms: 420,

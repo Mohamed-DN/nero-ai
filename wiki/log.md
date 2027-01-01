@@ -146,3 +146,7 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 - **Diagnosis:** the check is repeated, facts are listed, and the model explains them. It cannot overrule a measurement and runs nothing. 18 repair notes with their sources, searched by code, words and meaning. Tables in migration 011. Design and limits: [ADR-0034](../docs/adr/0034-sentinel-diagnosis-notes-and-approvals.md). Use: [runbook](../docs/runbooks/diagnose-an-alert.md).
 - **Chat:** five tools read databases, alerts and notes. One asks for a change, which runs once after the operator's yes.
 - **Roadmap:** [rewritten](../docs/roadmap.md) to say what is true now.
+
+## [2027-01-01] feature | Work and personal memory
+- **Choice:** all, only work or only personal, above the chat. It decides what is read and where new things are saved. A new Memory page sorts what has no area. Migration 013, to apply together with this version. Design and limits: [ADR-0036](../docs/adr/0036-work-and-personal-memory.md).
+- **Repaired:** only the oldest 500 memories were loaded, replaced memories came back after a restart, each chat hid the previous one, and memories written by tools were lost at restart.

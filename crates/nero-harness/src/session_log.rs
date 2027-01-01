@@ -6,6 +6,7 @@
 //! `Ghost` (`secret_readonly`) and `Blackbox` (`detached`) sessions NEVER touch `SessionLogStore`.
 
 use jiff::Timestamp;
+use nero_contracts::MemoryChoice;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -41,6 +42,9 @@ pub struct HarnessSession {
     pub id: String,
     pub title: String,
     pub profile: String,
+    /// Fixed when the chat starts: a chat never moves to other memories.
+    #[serde(default)]
+    pub memory_area: MemoryChoice,
     pub parent_session_id: Option<String>,
     pub forked_at_seq: Option<u64>,
     pub compacted_summary: Option<String>,
@@ -64,6 +68,9 @@ pub struct SessionSummary {
     pub id: String,
     pub title: String,
     pub profile: String,
+    /// Fixed when the chat starts: a chat never moves to other memories.
+    #[serde(default)]
+    pub memory_area: MemoryChoice,
     pub parent_session_id: Option<String>,
     pub forked_at_seq: Option<u64>,
     pub event_count: usize,
@@ -141,12 +148,17 @@ impl SessionLogStore {
 
     /// Constructs a new `HarnessSession` without publishing it into RAM yet (persist-first).
     #[must_use]
-    pub fn prepare_create(title: impl Into<String>, profile: impl Into<String>) -> HarnessSession {
+    pub fn prepare_create(
+        title: impl Into<String>,
+        profile: impl Into<String>,
+        memory_area: MemoryChoice,
+    ) -> HarnessSession {
         let now = Timestamp::now();
         HarnessSession {
             id: Uuid::new_v4().to_string(),
             title: title.into(),
             profile: profile.into(),
+            memory_area,
             parent_session_id: None,
             forked_at_seq: None,
             compacted_summary: None,
@@ -165,8 +177,13 @@ impl SessionLogStore {
             .insert(session.id.clone(), session);
     }
 
-    pub fn create(&self, title: impl Into<String>, profile: impl Into<String>) -> HarnessSession {
-        let sess = Self::prepare_create(title, profile);
+    pub fn create(
+        &self,
+        title: impl Into<String>,
+        profile: impl Into<String>,
+        memory_area: MemoryChoice,
+    ) -> HarnessSession {
+        let sess = Self::prepare_create(title, profile, memory_area);
         self.commit(sess.clone());
         sess
     }
@@ -248,6 +265,7 @@ impl SessionLogStore {
             id: Uuid::new_v4().to_string(),
             title: new_title.unwrap_or_else(|| format!("{} (fork @{cut})", parent.title)),
             profile: parent.profile.clone(),
+            memory_area: parent.memory_area,
             parent_session_id: Some(parent.id),
             forked_at_seq: Some(cut),
             compacted_summary: parent.compacted_summary,
@@ -400,7 +418,7 @@ impl SessionLogStore {
     /// Searches across all persisted `Standard` sessions (Hermes `session_search_tool`).
     /// Never contains Ghost or Blackbox turns because those never enter `SessionLogStore`.
     #[must_use]
-    pub fn search(&self, query: &str, limit: usize) -> Vec<SessionSearchHit> {
+    pub fn search(&self, query: &str, choice: MemoryChoice, limit: usize) -> Vec<SessionSearchHit> {
         let terms: Vec<String> = query
             .to_ascii_lowercase()
             .split_whitespace()
@@ -414,7 +432,8 @@ impl SessionLogStore {
         let guard = self.sessions.read().unwrap_or_else(|e| e.into_inner());
         let mut hits = Vec::new();
 
-        for sess in guard.values() {
+        let readable = |s: &&HarnessSession| choice.reads(s.memory_area.saves_as());
+        for sess in guard.values().filter(readable) {
             let title_lower = sess.title.to_ascii_lowercase();
             let title_bonus = terms
                 .iter()
@@ -475,15 +494,22 @@ impl SessionLogStore {
 
     #[must_use]
     pub fn list(&self) -> Vec<SessionSummary> {
+        self.list_for(MemoryChoice::All)
+    }
+
+    #[must_use]
+    pub fn list_for(&self, choice: MemoryChoice) -> Vec<SessionSummary> {
         let mut out: Vec<SessionSummary> = self
             .sessions
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .values()
+            .filter(|s| choice.reads(s.memory_area.saves_as()))
             .map(|s| SessionSummary {
                 id: s.id.clone(),
                 title: s.title.clone(),
                 profile: s.profile.clone(),
+                memory_area: s.memory_area,
                 parent_session_id: s.parent_session_id.clone(),
                 forked_at_seq: s.forked_at_seq,
                 event_count: s.events.len(),
@@ -509,7 +535,7 @@ mod tests {
     #[test]
     fn references_survive_reload_without_copying_source_metadata() {
         let store = SessionLogStore::new();
-        let session = store.create("fixture", "general");
+        let session = store.create("fixture", "general", MemoryChoice::All);
         let event = store
             .append(
                 &session.id,
@@ -537,7 +563,7 @@ mod tests {
     #[test]
     fn session_supports_append_fork_compaction_and_sharegpt_export() {
         let store = SessionLogStore::new();
-        let s = store.create("Rust debug session", "coder");
+        let s = store.create("Rust debug session", "coder", MemoryChoice::All);
         for i in 1..=6 {
             store.append(
                 &s.id,
@@ -572,7 +598,7 @@ mod tests {
         assert_eq!(exp["conversations"].as_array().expect("arr").len(), 3);
 
         // Hermes cross-session recall search finds matches in both original and forked sessions
-        let hits = store.search("Rust debug turn content", 10);
+        let hits = store.search("Rust debug turn content", MemoryChoice::All, 10);
         assert!(hits.iter().any(|h| h.session_id == s.id));
         assert!(hits.iter().any(|h| h.session_id == fork.id));
     }
