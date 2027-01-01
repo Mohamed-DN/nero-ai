@@ -370,6 +370,36 @@ class ConsoleTests(unittest.TestCase):
                     page.evaluate("name=>switchView(name)", view)
                     self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, view)
             self.assertFalse(any("proxmox" in path for path, _ in requests))
+            answers = [
+                {"configured": False, "nodes": [], "guests": []},
+                {"configured": True, "problem": "the key was refused", "nodes": [], "guests": []},
+                {
+                    "configured": True,
+                    "nodes": [{"type": "node", "node": "one", "status": "online"}],
+                    "guests": [
+                        {
+                            "type": "qemu",
+                            "vmid": 201,
+                            "name": "<b>db</b>",
+                            "status": "running",
+                            "cpu": 0.25,
+                            "maxcpu": 4,
+                            "mem": 2**30,
+                            "maxmem": 2**32,
+                        }
+                    ],
+                },
+            ]
+            page.route("**/sentinel/proxmox/status", lambda route: route.fulfill(json=answers.pop(0)))
+            for expected in (
+                "Not connected",
+                "the key was refused",
+                "one\nonline\n201 <b>db</b>\nCPU 25% · RAM 1.0 / 4.0 GiB\nrunning",
+            ):
+                page.evaluate("probePve()")
+                self.assertEqual(page.locator("#pveOut").evaluate("e=>e.textContent.length>0"), True)
+                text = page.evaluate("document.getElementById('pveOut').textContent")
+                self.assertEqual(text, expected.replace("\n", ""))
             self.assertEqual(errors, [])
             browser.close()
 

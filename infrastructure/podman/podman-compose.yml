@@ -129,7 +129,7 @@ services:
       NERO_PVE_URL: ${NERO_PVE_URL:-}
       NERO_PVE_TOKEN: ${NERO_PVE_TOKEN:-}
       NERO_SENTINEL_INTERVAL_SECS: ${NERO_SENTINEL_INTERVAL_SECS:-300}
-      NERO_SENTINEL_SECRETS_DIR: ${NERO_SENTINEL_SECRETS_DIR:-}
+      NERO_SENTINEL_SECRETS_DIR: ${NERO_SENTINEL_SECRETS_DIR:-/run/nero-sentinel}
       NERO_SENTINEL_CA_FILE: ${NERO_SENTINEL_CA_FILE:-}
       NERO_SENTINEL_DISCOVERY_ALLOW: ${NERO_SENTINEL_DISCOVERY_ALLOW:-}
       NERO_SENTINEL_DISCOVERY_PORTS: ${NERO_SENTINEL_DISCOVERY_PORTS:-}
@@ -151,6 +151,8 @@ services:
       NERO_SKILLS_DIR: "/app/skills"
       NERO_LIBRARY: ${NERO_LIBRARY:-}
     volumes:
+      # Secrets and certificates for what Sentinel reads, one file each. Set a folder of this computer.
+      - ${NERO_SENTINEL_FILES:-nero_sentinel_files}:/run/nero-sentinel:ro
       # Scripts and procedures to search, read only. See docs/runbooks/add-scripts-and-procedures.md.
       - ${NERO_LIBRARY_DIR:-../../docs/runbooks}:/library:ro
     ports:
@@ -182,3 +184,4 @@ services:
 volumes:
   nero_pg19_data:
   nero_valkey9_data:
+  nero_sentinel_files:

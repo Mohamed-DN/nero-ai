@@ -865,7 +865,7 @@ impl NeroControlPlane {
                 external_key: key.to_string(),
                 node_type: ntype,
                 name: name.to_string(),
-                status: "healthy".to_string(),
+                status: "unknown".to_string(),
             });
         }
         self.world.link("vm:vm-data", "runs_on", "host:proxmox");

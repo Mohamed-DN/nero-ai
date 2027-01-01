@@ -45,7 +45,7 @@ use forecaster::{forecast_series, ForecastRequest, ForecastResult};
 use hypopg::{evaluate_hypothetical_index, HypoPgEvaluationInput, HypoPgRecommendation};
 use monitors::MonitorRegistry;
 use notes::NoteBook;
-use proxmox::{ProxmoxClient, ProxmoxClusterSnapshot};
+use proxmox::ProxmoxClusterSnapshot;
 use ralph::{RalphDecisionRequest, RalphEngine, RalphVerdict, SignedRunbook};
 use sql_guard::{inspect_sql, SqlGuardMode, SqlGuardVerdict};
 use sql_packs::{builtin_diagnostic_packs, DiagnosticSqlPack};
@@ -59,7 +59,6 @@ pub struct NeroSentinelEngine {
     pub alerts: AlertBook,
     pub monitors: MonitorRegistry,
     pub notes: NoteBook,
-    pub proxmox: Option<ProxmoxClient>,
 }
 
 impl NeroSentinelEngine {
@@ -72,23 +71,11 @@ impl NeroSentinelEngine {
             alerts: AlertBook::default(),
             monitors: MonitorRegistry::default(),
             notes: NoteBook::default(),
-            proxmox: ProxmoxClient::from_env(),
         }
     }
 
     pub async fn proxmox_status(&self) -> ProxmoxClusterSnapshot {
-        match &self.proxmox {
-            Some(client) => client.fetch_cluster_snapshot().await,
-            None => ProxmoxClusterSnapshot {
-                configured: false,
-                reachable: false,
-                api_url: None,
-                nodes: Vec::new(),
-                guests: Vec::new(),
-                note: "Set NERO_PVE_URL and NERO_PVE_TOKEN for live Proxmox VE telemetry."
-                    .to_string(),
-            },
-        }
+        proxmox::read_cluster().await
     }
 
     #[must_use]

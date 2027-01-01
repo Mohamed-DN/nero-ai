@@ -11,7 +11,7 @@ For Oracle, prepare the account as in [Register an Oracle database](register-an-
 
 2. Give the password to `nero-apid` under a name of your choice, here `ORDERS_DB`. Use one of:
    - the environment variable `NERO_SENTINEL_SECRET_ORDERS_DB`;
-   - a file named `ORDERS_DB`, readable only by the service account, in the directory set by `NERO_SENTINEL_SECRETS_DIR`.
+   - a file named `ORDERS_DB`, readable only by the service account, in the directory set by `NERO_SENTINEL_SECRETS_DIR`. With the Compose file, put it in the folder set by `NERO_SENTINEL_FILES`.
 
    Files are read at each check. A new environment variable needs a restart.
 
