@@ -111,6 +111,52 @@ jobs:
           NERO_SENTINEL_SECRET_TEST_ORACLE: ci_monitor_password
         run: cargo test --locked -p nero-oracle-collector -- --ignored
 
+  sentinel-checkmk:
+    name: Sentinel against a Live Checkmk (REST API and Livestatus with TLS)
+    runs-on: ubuntu-latest
+    env:
+      CMK_PASSWORD: ci_checkmk_password
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Start Checkmk
+        run: docker run -d --name cmk -p 8080:5000 -p 6557:6557 -e CMK_PASSWORD -e CMK_LIVESTATUS_TCP=on checkmk/check-mk-raw:2.4.0-latest
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build the test
+        run: cargo test --locked -p nero-sentinel --test checkmk_live --no-run
+
+      - name: Add a host that does not answer
+        run: |
+          set -euo pipefail
+          API=http://127.0.0.1:8080/cmk/check_mk/api/1.0
+          call() { curl -fsS -m 30 -H "Authorization: Bearer cmkadmin $CMK_PASSWORD" -H "Accept: application/json" -H "Content-Type: application/json" "$@"; }
+          for _ in $(seq 60); do call "$API/version" >/dev/null 2>&1 && break; sleep 2; done
+          call -o /dev/null "$API/domain-types/host_config/collections/all" \
+            -d '{"folder":"/","host_name":"gone-01","attributes":{"ipaddress":"192.0.2.77","tag_agent":"no-agent"}}'
+          call -o /dev/null -H "If-Match: *" "$API/domain-types/activation_run/actions/activate-changes/invoke" \
+            -d '{"redirect":false,"sites":["cmk"]}'
+          for _ in $(seq 60); do
+            DOWN=$(call "$API/domain-types/host/collections/all" -d '{"columns":["name"],"query":{"op":"=","left":"state","right":"1"}}' | jq '.value | length')
+            [ "$DOWN" = 1 ] && break
+            sleep 2
+          done
+          [ "$DOWN" = 1 ]
+          docker exec cmk cat /omd/sites/cmk/etc/ssl/ca.pem > ca.pem
+
+      - name: Read it in both ways
+        env:
+          NERO_TEST_CHECKMK: 127.0.0.1:8080
+          NERO_TEST_LIVESTATUS: 127.0.0.1:6557
+          NERO_SENTINEL_CA_FILE: ${{ github.workspace }}/ca.pem
+        run: NERO_SENTINEL_SECRET_TEST_CMK=$CMK_PASSWORD cargo test --locked -p nero-sentinel --test checkmk_live -- --ignored
+
   repo-integrity-and-sdk:
     name: Repo Integrity (Schemas, Links, OPSEC) & Thin Python SDK Adapter
     runs-on: ubuntu-latest
@@ -147,7 +193,7 @@ jobs:
           opa test policies/ -v
 
   postgres19:
-    name: PostgreSQL 19.0 + pgvector (Migrations 000..008 + Live RLS & Privilege Exploit Tests)
+    name: PostgreSQL 19.0 + pgvector (Migrations 000..010 + Live RLS & Privilege Exploit Tests)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -171,11 +217,11 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Execute migrations 000..009 and run live RLS & Privilege Exploit Tests
+      - name: Execute migrations 000..010 and run live RLS & Privilege Exploit Tests
         env:
           PGPASSWORD: ci_postgres_password
         run: |
-          for f in database/migrations/00*.sql; do
+          for f in database/migrations/0*.sql; do
             echo "Applying $f..."
             psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -f "$f"
           done
@@ -339,14 +385,14 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..009
+      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..010
         env:
           PGPASSWORD: ci_postgres_password
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
           curl -fsSL -o /usr/local/bin/opa https://github.com/open-policy-agent/opa/releases/download/v1.23.3/opa_linux_amd64_static
           chmod +x /usr/local/bin/opa
-          for f in database/migrations/00*.sql; do
+          for f in database/migrations/0*.sql; do
             psql -h 127.0.0.1 -U postgres -d nero -v ON_ERROR_STOP=1 -f "$f"
           done
 

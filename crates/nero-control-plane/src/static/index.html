@@ -191,7 +191,10 @@
     .form-inline { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
     .form-inline input { flex: 1; min-width: 140px; }
     #targetPanel {margin-bottom:12px}
-    @media (min-width:961px) {#fleetList .top-actions {flex-wrap:nowrap;flex-shrink:0}}
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; margin: 10px 0 14px; }
+    .form-grid label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 0.80rem; }
+    .form-grid input, .form-grid select { width: 100%; min-width: 0; }
+    @media (min-width:961px) {#fleetList .top-actions, #monitorList .top-actions {flex-wrap:nowrap;flex-shrink:0}}
     #targetPanel summary {cursor:pointer}
     #targetForm {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end;margin-top:12px}
     #targetForm label {display:grid;gap:4px;font-size:0.8rem;color:var(--muted)}
@@ -922,6 +925,21 @@
               <div id="fleetMessage" class="muted" role="status"></div>
               <div class="alpha-bar" id="alphaBar"></div>
               <div id="fleetList" class="muted">…</div>
+              <details id="monitorPanel">
+                <summary><span data-i18n="mo_title">Other monitoring systems</span> <span class="pill" id="monitorCount">0</span> <span class="info" tabindex="0" role="img" data-label="mo_hint">ⓘ</span></summary>
+                <form class="form-grid" id="monitorForm" onsubmit="registerMonitor(event)">
+                  <label><span data-i18n="db_name"></span><input name="name" required maxlength="63" pattern="[A-Za-z0-9._\-]+" autocomplete="off" /></label>
+                  <label><span data-i18n="mo_kind"></span><select name="kind" onchange="this.form.address.placeholder = monitorExamples[this.value]">
+                    <option value="checkmk">Checkmk</option><option value="enterprise_manager">Oracle Enterprise Manager</option>
+                  </select></label>
+                  <label><span><span data-i18n="mo_address"></span> <span class="info" tabindex="0" role="img" data-label="mo_address_hint">ⓘ</span></span><input name="address" required maxlength="300" placeholder="https://monitoring.example.com/site" autocomplete="off" /></label>
+                  <label><span data-i18n="db_user"></span><input name="username" maxlength="200" autocomplete="off" /></label>
+                  <label><span><span data-i18n="db_secret"></span> <span class="info" tabindex="0" role="img" data-label="db_secret_hint">ⓘ</span></span><input name="credential_ref" maxlength="64" pattern="[A-Z0-9_]+" placeholder="CHECKMK" autocomplete="off" /></label>
+                  <button class="primary" type="submit" data-i18n="db_save">Add</button>
+                </form>
+                <div id="monitorMessage" class="muted" role="status"></div>
+                <div id="monitorList"></div>
+              </details>
             </div>
 
             <div style="display:flex;flex-direction:column;gap:18px;">
@@ -1155,6 +1173,9 @@
       db_env:'Environment',db_database:'Database',db_user:'User',db_secret:'Secret name',db_owner:'Owner',
       db_secret_hint:'Name of NERO_SENTINEL_SECRET_<name> on the server. Never type the password here.',
       db_tls:'Encryption',db_tls_on:'TLS, verified',db_tls_off:'None',db_all:'All',
+      mo_title:'Other monitoring systems',mo_hint:'Problems found by Checkmk or Oracle Enterprise Manager also become alerts here. Nothing is changed over there.',
+      mo_kind:'System',mo_address:'Address',mo_address_hint:'Checkmk: https://host/site, livestatus://host/site or agent://host. Enterprise Manager: https://host:port.',
+      mo_objects:'{} watched, {} down',mo_problems:'{} problems',mo_more:'more than {} problems',mo_handled:'Handled',mo_plain:'Connection not encrypted',mo_ok:'No problems',mo_down:'down',mo_removeAsk:'Remove this system and its alerts?',
       db_online:'Online',db_offline:'Offline',db_unknown:'Not checked',db_check:'Check',db_remove:'Remove',
       db_detail:'Details',db_role:'Role',db_instances:'Instances',db_containers:'Containers',db_waits:'Waiting now',db_memory:'Memory',
       db_none:'No databases registered',db_checking:'Checking…',db_removeAsk:'Remove this database and its history?',
@@ -1212,6 +1233,9 @@
       db_env:'Ambiente',db_database:'Database',db_user:'Utente',db_secret:'Nome del segreto',db_owner:'Responsabile',
       db_secret_hint:'Nome di NERO_SENTINEL_SECRET_<nome> sul server. Non scrivere qui la password.',
       db_tls:'Cifratura',db_tls_on:'TLS verificato',db_tls_off:'Nessuna',db_all:'Tutti',
+      mo_title:'Altri sistemi di monitoraggio',mo_hint:'I problemi trovati da Checkmk o Oracle Enterprise Manager diventano avvisi anche qui. Là non viene modificato nulla.',
+      mo_kind:'Sistema',mo_address:'Indirizzo',mo_address_hint:'Checkmk: https://host/sito, livestatus://host/sito o agent://host. Enterprise Manager: https://host:porta.',
+      mo_objects:'{} controllati, {} non attivi',mo_problems:'{} problemi',mo_more:'più di {} problemi',mo_handled:'Gestito',mo_plain:'Connessione non cifrata',mo_ok:'Nessun problema',mo_down:'non attivo',mo_removeAsk:'Rimuovere questo sistema e i suoi avvisi?',
       db_online:'Online',db_offline:'Offline',db_unknown:'Non verificato',db_check:'Verifica',db_remove:'Rimuovi',
       db_detail:'Dettagli',db_role:'Ruolo',db_instances:'Istanze',db_containers:'Container',db_waits:'Attese in corso',db_memory:'Memoria',
       db_none:'Nessun database registrato',db_checking:'Verifica in corso…',db_removeAsk:'Rimuovere questo database e il suo storico?',
@@ -1432,6 +1456,7 @@
       if (name==='sentinel') {
         loadFleet().catch(()=>el('fleetList').textContent=t('failed'));
         loadAlerts().catch(()=>el('alertList').textContent=t('failed'));
+        loadMonitors().catch(()=>el('monitorMessage').textContent=t('failed'));
       }
       if (name==='observability') refreshObservability();
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -2445,6 +2470,61 @@
       }).join('') || `<div class="muted">${t(f.total_fleet ? 'noMatches' : 'db_none')}</div>`;
     }
 
+    const monitorExamples = {checkmk:'https://monitoring.example.com/site', enterprise_manager:'https://em.example.com:7803'};
+
+    async function loadMonitors() {
+      const res = await fetch('/api/v1/sentinel/monitors');
+      if (!res.ok) throw new Error(res.status);
+      const monitors = await res.json();
+      const names = {checkmk:'Checkmk', enterprise_manager:'Enterprise Manager'};
+      const tone = {online:'ok', offline:'danger', unknown:''};
+      const problem = p => `<div class="row"><div><strong>${esc(p.object)}</strong> · ${p.check ? esc(p.check) : t('mo_down')}<div class="muted" style="overflow-wrap:anywhere;">${esc(p.message)}</div></div>
+        <div class="top-actions">${p.handled ? `<span class="pill">${t('mo_handled')}</span>` : ''}<span class="pill ${p.severity === 'critical' ? 'danger' : 'warn'}">${t(p.severity)}</span></div></div>`;
+      const open = new Set([...el('monitorList').querySelectorAll('details[open]')].map(d => d.dataset.monitor));
+      el('monitorCount').textContent = monitors.length;
+      el('monitorList').innerHTML = monitors.map(m => {
+        const notes = [m.error, m.plain_text && t('mo_plain')].filter(Boolean).map(n => `<div class="muted">${esc(n)}</div>`).join('');
+        const counts = m.objects == null ? '' : `<div class="muted">${t('mo_objects').replace('{}', Number(m.objects)).replace('{}', Number(m.objects_down))}</div>`;
+        const label = t(m.truncated ? 'mo_more' : 'mo_problems').replace('{}', m.problems.length);
+        const list = m.state !== 'online' ? '' : m.problems.length
+          ? `<details data-monitor="${esc(m.name)}" ${open.has(m.name) ? 'open' : ''}><summary>${label}</summary>${m.problems.map(problem).join('')}</details>`
+          : `<div class="muted">${t('mo_ok')}</div>`;
+        return `<div class="row"><div style="min-width:0;"><strong>${esc(m.name)}</strong><div class="muted mono" style="overflow-wrap:anywhere;">${names[m.kind]}${m.version ? ' ' + esc(m.version) : ''} · ${esc(m.address)}</div>${counts}${notes}</div>
+          <div class="top-actions"><span class="pill ${tone[m.state]}">${t('db_' + m.state)}</span>
+          <button data-monitor-action="check" data-monitor="${esc(m.name)}">${t('db_check')}</button>
+          <button data-monitor-action="remove" data-monitor="${esc(m.name)}">${t('db_remove')}</button></div></div>${list}`;
+      }).join('');
+    }
+
+    async function registerMonitor(event) {
+      event.preventDefault();
+      const form = event.target;
+      const monitor = Object.fromEntries([...new FormData(form)].filter(([, value]) => value));
+      try {
+        await sentinelRequest('', 'POST', monitor, '/api/v1/sentinel/monitors');
+        form.reset();
+        form.address.placeholder = monitorExamples.checkmk;
+        el('monitorMessage').textContent = '';
+        await loadMonitors();
+      } catch (error) { el('monitorMessage').textContent = error.message; }
+    }
+
+    el('monitorList').addEventListener('click', async event => {
+      const button = event.target.closest('[data-monitor-action]');
+      if (!button) return;
+      const path = '/' + encodeURIComponent(button.dataset.monitor);
+      const remove = button.dataset.monitorAction === 'remove';
+      if (remove && !confirm(t('mo_removeAsk'))) return;
+      button.disabled = true;
+      el('monitorMessage').textContent = remove ? '' : t('db_checking');
+      try {
+        await sentinelRequest(remove ? path : path + '/check', remove ? 'DELETE' : 'POST', undefined, '/api/v1/sentinel/monitors');
+        el('monitorMessage').textContent = '';
+        await loadMonitors();
+        await loadAlerts();
+      } catch (error) { el('monitorMessage').textContent = error.message; button.disabled = false; }
+    });
+
     function showDiscovery(search) {
       const names = {postgresql:'PostgreSQL', oracle:'Oracle', valkey:'Valkey / Redis'};
       const pill = (key, tone) => `<span class="pill ${tone}">${t(key)}</span>`;
@@ -2497,13 +2577,14 @@
       const {active, resolved, notifications} = await res.json();
       const time = value => new Date(value).toLocaleString(currentLang, {dateStyle:'short', timeStyle:'short'});
       const row = (a, open) => {
-        const title = a.source === 'log' ? t('al_log').replace('{}', a.code) : finding(a);
+        const title = a.source === 'log' ? t('al_log').replace('{}', a.code) : a.source === 'monitor' ? a.code : finding(a);
+        const said = a.source === 'monitor' ? `<div class="muted" style="overflow-wrap:anywhere;">${esc(a.message)}</div>` : '';
         const when = time(a.opened_at) + (a.resolved_at ? ' → ' + time(a.resolved_at) : '');
         const lines = a.context.length ? `<details><summary>${t('al_lines')}</summary><pre class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(a.context.join('\n'))}</pre></details>` : '';
         const button = (action, label) => `<button data-alert-action="${action}" data-alert="${esc(a.id)}">${t(label)}</button>`;
         const actions = !open ? '' : (a.status === 'acknowledged' ? `<span class="pill">${t('al_acked')}</span>` : button('acknowledge', 'al_ack'))
           + (a.source === 'log' ? button('resolve', 'al_resolve') : '');
-        return `<div class="row"><div><strong>${esc(a.target)}</strong> · ${esc(title)}<div class="muted">${esc(when)}${a.occurrences > 1 ? ' · ×' + Number(a.occurrences) : ''}</div>${lines}</div>
+        return `<div class="row"><div><strong>${esc(a.target)}</strong> · ${esc(title)}<div class="muted">${esc(when)}${a.occurrences > 1 && a.source === 'log' ? ' · ×' + Number(a.occurrences) : ''}</div>${said}${lines}</div>
           <div class="top-actions"><span class="pill ${a.severity === 'critical' ? 'danger' : 'warn'}">${t(a.severity)}</span>${actions}</div></div>`;
       };
       el('alertCount').textContent = active.length;

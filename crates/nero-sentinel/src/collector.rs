@@ -210,8 +210,8 @@ async fn collect_postgres(config: &TargetConfig) -> TargetReading {
     };
     let tls = match config.tls {
         TlsMode::Disable => None,
-        TlsMode::Require => match tls_connector() {
-            Ok(connector) => Some(connector),
+        TlsMode::Require => match tls_client_config() {
+            Ok(config) => Some(MakeRustlsConnect::new(config)),
             Err(e) => return TargetReading::not_checked(e),
         },
     };
@@ -390,7 +390,7 @@ fn describe(error: &tokio_postgres::Error) -> String {
 }
 
 /// Public certificate authorities, plus the PEM file in `NERO_SENTINEL_CA_FILE` for private ones.
-fn tls_connector() -> Result<MakeRustlsConnect, String> {
+pub(crate) fn tls_client_config() -> Result<rustls::ClientConfig, String> {
     let mut roots = rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
     };
@@ -406,12 +406,11 @@ fn tls_connector() -> Result<MakeRustlsConnect, String> {
     }
     // aws-lc-rs offers the hybrid post-quantum key exchange that *ring* lacks.
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
+    Ok(rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| format!("TLS is not available: {e}"))?
         .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(MakeRustlsConnect::new(config))
+        .with_no_client_auth())
 }
 
 #[cfg(test)]

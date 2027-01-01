@@ -1,14 +1,16 @@
 //! Alert lifecycle: one alert per target and finding, from the first sighting to its end.
 //!
 //! Alerts come from the audit of a reading, and close on their own once the same check passes,
-//! or from a log signature, and close when the operator says so. Census and best-practice
+//! from a log signature, and close when the operator says so, or from another monitoring
+//! system, and follow what it says. Census and best-practice
 //! findings are advice, not events, and stay in the audit.
 
 use crate::fleet::{ComplianceStatus, DatabaseComplianceReport, Finding, TargetState};
+use crate::monitors::{MonitorProblem, MonitorReading};
 use crate::watcher::{ForensicIncident, ForensicSeverity};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{RwLock, RwLockWriteGuard};
 use thiserror::Error;
 use uuid::Uuid;
@@ -39,6 +41,8 @@ pub enum AlertStatus {
 pub enum AlertSource {
     Check,
     Log,
+    /// A problem that another monitoring system reports.
+    Monitor,
 }
 
 /// A message the operator has not received yet.
@@ -146,7 +150,75 @@ impl AlertBook {
             book.close(&key, now, true);
         }
         for finding in pillars.iter().flat_map(|p| &p.issues) {
-            see_finding(&mut book, &report.database, finding, now);
+            see_finding(
+                &mut book,
+                &report.database,
+                AlertSource::Check,
+                finding,
+                now,
+            );
+        }
+    }
+
+    /// Applies what another monitoring system reports. A problem that is handled over there
+    /// opens nothing here, and acknowledges the alert it already has.
+    pub fn reconcile_monitor(&self, monitor: &str, reading: &MonitorReading) {
+        if reading.state == TargetState::Unknown {
+            return;
+        }
+        let mut book = self.write();
+        let now = Timestamp::now();
+        let unreachable = (monitor.to_string(), "unreachable".to_string());
+        if reading.state == TargetState::Offline {
+            let finding = Finding {
+                code: unreachable.1,
+                status: ComplianceStatus::Critical,
+                value: None,
+                message: "Monitoring system is unreachable".to_string(),
+            };
+            see_finding(&mut book, monitor, AlertSource::Check, &finding, now);
+            return;
+        }
+        book.close(&unreachable, now, true);
+        let codes: HashSet<String> = reading.problems.iter().map(problem_code).collect();
+        let ended: Vec<(String, String)> = book
+            .active
+            .iter()
+            .filter(|((target, code), alert)| {
+                target == monitor && alert.source == AlertSource::Monitor && !codes.contains(code)
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        // What is missing from a shortened list may still be there.
+        if !reading.truncated {
+            for key in ended {
+                book.close(&key, now, true);
+            }
+        }
+        for problem in &reading.problems {
+            let code = problem_code(problem);
+            let key = (monitor.to_string(), code.clone());
+            if problem.handled {
+                if let Some(alert) = book.active.get_mut(&key) {
+                    if alert.status == AlertStatus::Open {
+                        acknowledge(alert, now);
+                        let alert = alert.clone();
+                        book.changed(&alert);
+                    }
+                }
+                continue;
+            }
+            let status = match problem.severity {
+                AlertSeverity::Critical => ComplianceStatus::Critical,
+                AlertSeverity::Warning => ComplianceStatus::Warning,
+            };
+            let finding = Finding {
+                code,
+                status,
+                value: None,
+                message: redact_line(&problem.message),
+            };
+            see_finding(&mut book, monitor, AlertSource::Monitor, &finding, now);
         }
     }
 
@@ -199,9 +271,7 @@ impl AlertBook {
             .find(|a| a.id == id)
             .ok_or_else(|| AlertError::NotOpen(id.to_string()))?;
         if alert.status == AlertStatus::Open {
-            alert.status = AlertStatus::Acknowledged;
-            alert.acknowledged_at = Some(Timestamp::now());
-            alert.pending_notice = None;
+            acknowledge(alert, Timestamp::now());
         }
         let alert = alert.clone();
         book.changed(&alert);
@@ -217,7 +287,7 @@ impl AlertBook {
             .find(|(_, a)| a.id == id)
             .map(|(k, a)| (k.clone(), a.source))
             .ok_or_else(|| AlertError::NotOpen(id.to_string()))?;
-        if source == AlertSource::Check {
+        if source != AlertSource::Log {
             return Err(AlertError::ClosesItself);
         }
         book.close(&key, Timestamp::now(), false);
@@ -320,7 +390,28 @@ impl AlertBook {
     }
 }
 
-fn see_finding(book: &mut Book, target: &str, finding: &Finding, now: Timestamp) {
+/// The object and its check, which is how the operator finds the problem in the other system.
+fn problem_code(problem: &MonitorProblem) -> String {
+    if problem.check.is_empty() {
+        problem.object.clone()
+    } else {
+        format!("{} · {}", problem.object, problem.check)
+    }
+}
+
+fn acknowledge(alert: &mut Alert, now: Timestamp) {
+    alert.status = AlertStatus::Acknowledged;
+    alert.acknowledged_at = Some(now);
+    alert.pending_notice = None;
+}
+
+fn see_finding(
+    book: &mut Book,
+    target: &str,
+    source: AlertSource,
+    finding: &Finding,
+    now: Timestamp,
+) {
     let severity = match finding.status {
         ComplianceStatus::Critical => AlertSeverity::Critical,
         _ => AlertSeverity::Warning,
@@ -328,7 +419,7 @@ fn see_finding(book: &mut Book, target: &str, finding: &Finding, now: Timestamp)
     let key = (target.to_string(), finding.code.clone());
     let mut alert = book.active.remove(&key).unwrap_or_else(|| Alert {
         occurrences: 0,
-        ..new_alert(target, AlertSource::Check, &finding.code, severity, now)
+        ..new_alert(target, source, &finding.code, severity, now)
     });
     if severity > alert.severity {
         // Worse than what the operator was told or acknowledged: start over.
@@ -593,5 +684,57 @@ mod tests {
             assert!(kept.ends_with("[redacted]"));
         }
         assert_eq!(redact_line("PANIC: disk full"), "PANIC: disk full");
+    }
+
+    #[test]
+    fn another_monitoring_system_opens_acknowledges_and_closes_its_alerts() {
+        let book = AlertBook::default();
+        let problem = |check: &str, severity, handled| MonitorProblem {
+            object: "db-01".into(),
+            check: check.into(),
+            severity,
+            message: "login with password=abc failed".into(),
+            since: None,
+            handled,
+        };
+        let online = |problems: Vec<MonitorProblem>| MonitorReading {
+            state: TargetState::Online,
+            problems,
+            ..MonitorReading::default()
+        };
+        let disk = |handled| problem("Filesystem /", AlertSeverity::Critical, handled);
+        let known = problem("Backup", AlertSeverity::Critical, true);
+
+        book.reconcile_monitor("office", &online(vec![disk(false), known.clone()]));
+        let active = book.active();
+        assert_eq!(
+            active.len(),
+            1,
+            "a problem handled over there opens nothing"
+        );
+        assert_eq!(active[0].code, "db-01 · Filesystem /");
+        assert_eq!(active[0].pending_notice, Some(Notice::Opened));
+        assert!(!active[0].message.contains("abc"));
+        assert_eq!(book.resolve(&active[0].id), Err(AlertError::ClosesItself));
+
+        book.reconcile_monitor("office", &online(vec![disk(true), known]));
+        assert_eq!(book.active()[0].status, AlertStatus::Acknowledged);
+        assert!(book.pending_notices().is_empty());
+
+        let offline = MonitorReading {
+            state: TargetState::Offline,
+            ..MonitorReading::default()
+        };
+        book.reconcile_monitor("office", &offline);
+        assert_eq!(book.active().len(), 2, "silence does not close an alert");
+
+        let shortened = MonitorReading {
+            truncated: true,
+            ..online(Vec::new())
+        };
+        book.reconcile_monitor("office", &shortened);
+        assert_eq!(book.active().len(), 1, "only the missing answer is over");
+        book.reconcile_monitor("office", &online(Vec::new()));
+        assert!(book.active().is_empty());
     }
 }

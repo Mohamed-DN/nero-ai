@@ -574,5 +574,62 @@ class ConsoleTests(unittest.TestCase):
             browser.close()
 
 
+    def test_monitors(self):
+        monitors = []
+        errors = []
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/sentinel/monitors") and req.method == "POST":
+                body = req.post_data_json
+                monitors.append({**body, "state": "unknown", "error": None, "problems": [], "plain_text": False})
+                route.fulfill(status=201, json=monitors[0])
+            elif path.endswith("/sentinel/monitors"):
+                route.fulfill(json=monitors)
+            elif path.endswith("/office/check"):
+                problem = {"object": "db-01", "severity": "critical", "since": None, "handled": False}
+                disk = {**problem, "check": "Filesystem /", "message": "<b>93% used</b>"}
+                down = {**problem, "object": "web-01", "check": "", "message": "no answer", "handled": True}
+                monitors[0].update(state="online", objects=4, objects_down=1, truncated=False)
+                monitors[0].update(problems=[disk, down], version="2.4.0p44", plain_text=True)
+                route.fulfill(json=monitors[0])
+            elif "/sentinel/monitors/office" in path and req.method == "DELETE":
+                monitors.clear()
+                route.fulfill(status=204)
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 390, "height": 840})
+            page.set_default_timeout(4500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.evaluate("setLang('it'); switchView('sentinel')")
+            page.evaluate("document.getElementById('adminTokenInput').value = 'secret'")
+            page.click("#monitorPanel > summary")
+            page.fill("#monitorForm [name=name]", "office")
+            page.fill("#monitorForm [name=address]", "https://monitoring.example.com/prod")
+            page.click("#monitorForm button")
+            page.wait_for_selector("#monitorList >> text=Non verificato")
+            self.assertNotIn("username", monitors[0])
+            page.click("[data-monitor-action=check]")
+            page.wait_for_selector("#monitorList >> text=4 controllati, 1 non attivi")
+            page.wait_for_selector("#monitorList >> text=Connessione non cifrata")
+            page.click("#monitorList summary")
+            page.wait_for_selector("#monitorList >> text=<b>93% used</b>")
+            page.wait_for_selector("#monitorList >> text=Gestito")
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.once("dialog", lambda dialog: dialog.accept())
+            page.click("[data-monitor-action=remove]")
+            page.wait_for_function("!document.querySelector('[data-monitor]')")
+            self.assertEqual(errors, [])
+            browser.close()
+
+
 if __name__ == "__main__":
     unittest.main()

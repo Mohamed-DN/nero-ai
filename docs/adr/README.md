@@ -38,3 +38,4 @@ Every major architectural decision in **NERO AI** is documented below with conte
 | [ADR-0030](0030-sentinel-alerts-telegram-and-daily-report.md) | Sentinel Alerts, Telegram Messages & Daily Report | Accepted |
 | [ADR-0031](0031-sentinel-discovery-on-allowed-addresses.md) | Sentinel Discovery on Allowed Addresses | Accepted |
 | [ADR-0032](0032-sentinel-oracle-collector-in-its-own-process.md) | Sentinel Oracle Collector in Its Own Process | Accepted |
+| [ADR-0033](0033-sentinel-reads-checkmk-and-enterprise-manager.md) | Sentinel Reads Checkmk and Enterprise Manager | Accepted |
