@@ -447,7 +447,7 @@
         <div class="panel">
           <div class="score-head"><h3 data-i18n="ax4_t">Product</h3><span class="score-num">8.9 / 10</span></div>
           <div class="score-bar"><div class="score-fill" style="width:89%"></div></div>
-          <p data-i18n="ax4_p">Attested v1.0.3 release (SBOM + OIDC provenance), full PG19 durability, live SSE streaming EN/IT Mission Control + site, one-click Windows launcher (RAM check), automated nero soak-verify CLI, *.darknero.com portals. Gaps: Windows Podman uses SSH bridges for host Basalt/Ollama; 24h multi-day soak log still pending.</p>
+          <p data-i18n="ax4_p">Attested v1.0.3 release (SBOM + OIDC provenance), full PG19 durability, live SSE streaming EN/IT Mission Control + site, one-click Windows launcher (RAM check), automated nero soak-verify CLI, local portals. Gaps: Windows Podman uses SSH bridges for host Basalt/Ollama; 24h multi-day soak log still pending.</p>
         </div>
       </div>
     </section>
@@ -467,8 +467,8 @@
           <pre><code>podman build --network=host -t localhost/nero-os:1.0.3 -f Containerfile .
 podman compose -f infrastructure/podman/podman-compose.yml \
   -f infrastructure/podman/podman-compose.observability.yml up -d
-# Optional local *.darknero.com hosts (127.0.0.1 only):
-powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></pre>
+# Only for a name of your own in NERO_LOCAL_DOMAIN:
+powershell -File infrastructure/local-domains/setup-local-hosts.ps1</code></pre>
         </div>
         <div class="panel">
           <h3 data-i18n="inst_basalt">2. Basalt v0.12.0 (RTX 5070 Ti 16 GB Blackwell)</h3>
@@ -484,12 +484,12 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
     <div class="container footer-inner">
       <div><strong>NERO AI v1.0.3</strong> · Apache-2.0 · <span data-i18n="foot_note">Built in Rust for self-hosted personal autonomy.</span></div>
       <div class="mono" style="font-size:0.78rem;">
-        <a id="footConsole" href="/">app.darknero.com:8080</a> ·
-        <a href="http://grafana.darknero.com:8080" target="_blank">grafana</a> ·
-        <a href="http://metrics.darknero.com:8080/vmui" target="_blank">metrics</a> ·
-        <a href="http://traces.darknero.com:8080" target="_blank">traces</a> ·
-        <a href="http://vector.darknero.com:8080/dashboard" target="_blank">vector</a> ·
-        <a href="http://search.darknero.com:8080" target="_blank">search</a>
+        <a id="footConsole" href="/">app.nero.localhost:8080</a> ·
+        <a href="http://grafana.nero.localhost:8080" target="_blank">grafana</a> ·
+        <a href="http://metrics.nero.localhost:8080/vmui" target="_blank">metrics</a> ·
+        <a href="http://traces.nero.localhost:8080" target="_blank">traces</a> ·
+        <a href="http://vector.nero.localhost:8080/dashboard" target="_blank">vector</a> ·
+        <a href="http://search.nero.localhost:8080" target="_blank">search</a>
       </div>
     </div>
   </footer>
@@ -529,7 +529,7 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         ax1_t: 'Idea', ax1_p: 'Empirically validated thesis: pure-Rust OS pairing uncensored dual Blackwell models (Muse 0.965 Rust + Qwen4 406 tok/s Core) under deterministic external Zero-Trust governance + fuel-metered Wasm.',
         ax2_t: 'Specification', ax2_p: '28 ADRs (including ADR-0028 and inline superseded notices inside 0001/0002/0009), 7 PG19 migrations, JSON schemas, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, Karpathy wiki, 16 OPA tests.',
         ax3_t: 'Implementation', ax3_p: '12 Rust crates, 57 tests, live wasmi 2.0 fuel-metered Wasm sandbox, SSE streaming chat, MCP 2026-07-28 Origin 403/stateless hardening, full PG19 restart durability, live 30s Cron soak proof, live 5-task multi-file RTX 5070 Ti Arena (Muse 5/5 0.965), Playwright MCP profile, 6/6 CI. Remaining gap: Proxmox API v2 verified on fixtures, not yet connected to a live PVE token.',
-        ax4_t: 'Product', ax4_p: 'Attested v1.0.3 release (SBOM + OIDC provenance), full PG19 durability, live SSE streaming EN/IT Mission Control + site, one-click Windows launcher (RAM check), automated nero soak-verify CLI, *.darknero.com portals. Gaps: Windows Podman uses SSH bridges for host Basalt/Ollama; 24h multi-day soak log still pending.',
+        ax4_t: 'Product', ax4_p: 'Attested v1.0.3 release (SBOM + OIDC provenance), full PG19 durability, live SSE streaming EN/IT Mission Control + site, one-click Windows launcher (RAM check), automated nero soak-verify CLI, local portals. Gaps: Windows Podman uses SSH bridges for host Basalt/Ollama; 24h multi-day soak log still pending.',
         inst_title: 'Download Release & Run Locally',
         inst_desc: 'Precompiled Linux x86_64 binaries + SHA-256 checksums are attached to GitHub Releases, or build the 135 MB rootless OCI image from source.',
         inst_podman: '1. Core + Observability Stack (Podman 6+)',
@@ -569,7 +569,7 @@ powershell -File infrastructure/local-domains/setup-darknero-hosts.ps1</code></p
         ax1_t: 'Idea', ax1_p: 'Tesi dimostrata dai numeri: OS puro Rust che unisce dual-model Blackwell uncensored (Muse 0.965 Rust + Qwen4 406 tok/s Core) sotto governance Zero-Trust deterministica e sandbox Wasm fuel-metered.',
         ax2_t: 'Specifica', ax2_p: '28 ADR (incluso ADR-0028 e note superseded nei file 0001/0002/0009), 7 migrazioni PG19, JSON schema, DESIGN.md, CONTEXT.md, SOUL.md, llms.txt, wiki Karpathy, 16 test OPA.',
         ax3_t: 'Implementazione', ax3_p: '12 crate Rust, 57 test, sandbox wasmi 2.0 fuel-metered live, chat SSE streaming, hardening MCP 2026-07-28 Origin 403/stateless, durabilità PG19 completa, prova cron live 30s, Arena multi-file 5 task live su RTX 5070 Ti (Muse 5/5 0.965), profilo Playwright MCP, CI 6/6. Buco residuo: Proxmox API v2 verificata su fixture, non su token PVE vivo.',
-        ax4_t: 'Prodotto', ax4_p: 'Release v1.0.3 attestata (SBOM + OIDC provenance), durabilità PG19 completa, console EN/IT SSE streaming + sito, launcher Windows one-click (check RAM), CLI nero soak-verify, portali *.darknero.com. Buchi: bridge SSH Podman su Windows; soak 24 ore non ancora loggato.',
+        ax4_t: 'Prodotto', ax4_p: 'Release v1.0.3 attestata (SBOM + OIDC provenance), durabilità PG19 completa, console EN/IT SSE streaming + sito, launcher Windows one-click (check RAM), CLI nero soak-verify, portali *.nero.localhost. Buchi: bridge SSH Podman su Windows; soak 24 ore non ancora loggato.',
         inst_title: 'Scarica la Release e Avvia in Locale',
         inst_desc: 'Binari Linux x86_64 precompilati + checksum SHA-256 allegati su GitHub Releases, oppure build da sorgente dell\'immagine OCI rootless da 135 MB.',
         inst_podman: '1. Stack Core + Observability (Podman 6+)',

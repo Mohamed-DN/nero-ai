@@ -26,6 +26,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $LogDir = Join-Path $env:USERPROFILE ".nero\logs"
 $PidFile = Join-Path $env:USERPROFILE ".nero\launcher-pids.json"
+$LocalDomain = if ($env:NERO_LOCAL_DOMAIN) { $env:NERO_LOCAL_DOMAIN } else { "nero.localhost" }
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 
 function Test-LocalPort([int]$Port) {
@@ -288,12 +289,12 @@ Bridge bind     : $bindOpts
 Graceful stop   : powershell -ExecutionPolicy Bypass -File scripts/stop-nero.ps1
 
 Local Portals (127.0.0.1 loopback only):
-  Mission Control : http://app.darknero.com:8080/       (or http://127.0.0.1:8000/)
-  Public Site     : http://darknero.com:8080/           (or http://127.0.0.1:8000/site)
-  Agent Index     : http://api.darknero.com:8080/llms.txt
-  Grafana 13 OSS  : http://grafana.darknero.com:8080/   (or http://127.0.0.1:3000/)
-  VictoriaMetrics : http://metrics.darknero.com:8080/vmui
-  Arize Phoenix   : http://traces.darknero.com:8080/    (or http://127.0.0.1:6006/)
-  Qdrant Rust     : http://vector.darknero.com:8080/dashboard
-  SearXNG Search  : http://search.darknero.com:8080/    (or http://127.0.0.1:8888/)
+  Mission Control : http://app.${LocalDomain}:8080/       (or http://127.0.0.1:8000/)
+  Public Site     : http://${LocalDomain}:8080/           (or http://127.0.0.1:8000/site)
+  Agent Index     : http://api.${LocalDomain}:8080/llms.txt
+  Grafana 13 OSS  : http://grafana.${LocalDomain}:8080/   (or http://127.0.0.1:3000/)
+  VictoriaMetrics : http://metrics.${LocalDomain}:8080/vmui
+  Arize Phoenix   : http://traces.${LocalDomain}:8080/    (or http://127.0.0.1:6006/)
+  Qdrant Rust     : http://vector.${LocalDomain}:8080/dashboard
+  SearXNG Search  : http://search.${LocalDomain}:8080/    (or http://127.0.0.1:8888/)
 "@

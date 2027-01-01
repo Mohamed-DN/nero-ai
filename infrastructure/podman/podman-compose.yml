@@ -1,5 +1,5 @@
 # =============================================================================
-# NERO AI v1.0.3 — Rootless Podman Compose Stack (Full PG19 Durability + Valkey 9 + SearXNG + wasmi 2.0 + 14-Tool Harness + *.darknero.com)
+# NERO AI v1.0.3 — Rootless Podman Compose Stack (Full PG19 Durability + Valkey 9 + SearXNG + wasmi 2.0 + 14-Tool Harness + Local Addresses)
 # Usage:
 #   podman build --network=host -t localhost/nero-os:1.0.3 -f Containerfile .
 #   podman compose -f infrastructure/podman/podman-compose.yml -f infrastructure/podman/podman-compose.observability.yml up -d
@@ -110,6 +110,7 @@ services:
       - nero-model-routerd
     entrypoint: ["/usr/local/bin/nero-apid"]
     environment:
+      NERO_LOCAL_DOMAIN: ${NERO_LOCAL_DOMAIN:-nero.localhost}
       NERO_API_BIND: "0.0.0.0:8000"
       NERO_ALLOW_NON_LOOPBACK: "1"
       NERO_TRUSTED_LOOPBACK_PROXY: "1"
@@ -163,7 +164,7 @@ services:
     container_name: nero-searxng
     restart: unless-stopped
     environment:
-      SEARXNG_BASE_URL: "http://search.darknero.com/"
+      SEARXNG_BASE_URL: "http://search.${NERO_LOCAL_DOMAIN:-nero.localhost}/"
     ports:
       - "127.0.0.1:8888:8080"
     volumes:
@@ -178,6 +179,8 @@ services:
       - nero-searxng
     ports:
       - "127.0.0.1:${NERO_PROXY_PORT:-8080}:80"
+    environment:
+      NERO_LOCAL_DOMAIN: ${NERO_LOCAL_DOMAIN:-nero.localhost}
     volumes:
       - ../local-domains/Caddyfile:/etc/caddy/Caddyfile:ro,Z
 

@@ -961,7 +961,7 @@
           </div>
         </section>
 
-        <!-- VIEW 4: OBSERVABILITY, VECTOR & LOCAL DARKNERO.COM DOMAINS -->
+        <!-- VIEW 4: OBSERVABILITY, VECTOR & LOCAL ADDRESSES -->
         <section id="view-observability" class="view">
           <div class="portal-grid" id="portalGrid"></div>
 
@@ -993,11 +993,11 @@
 
           <div class="panel">
             <div class="panel-head">
-              <h2 data-i18n="dom_title">Local-Only *.darknero.com Routing Table (127.0.0.1 Loopback Caddy Proxy)</h2>
+              <h2 data-i18n="dom_title">Local addresses</h2>
               <span class="pill ok">127.0.0.1:80 ONLY · ZERO PUBLIC EXPOSURE</span>
             </div>
             <div class="muted" style="margin-bottom:10px;" data-i18n="dom_desc">
-              All *.darknero.com domains stay strictly local on 127.0.0.1 (auto_https off). Run infrastructure/local-domains/setup-darknero-hosts.ps1 once in Administrator PowerShell to map them in Windows hosts.
+              They work only on this computer.
             </div>
             <div id="domainsList" class="muted">Loading local domains...</div>
           </div>
@@ -1197,7 +1197,8 @@
   </div>
 
   <script>
-    const IS_DARKNERO = window.location.hostname.endsWith('darknero.com');
+    let localDomain = '';
+    const onLocalDomain = () => localDomain && ('.' + location.hostname).endsWith('.' + localDomain);
 
     const I18N = {
       en: {
@@ -1230,8 +1231,8 @@
         btn_test_redact: 'Secret Redact', btn_test_stop: 'Stop Gate', btn_test_ghost: 'Ghost Block',
         obs_title: 'AI Telemetry, Time-Series & OTLP Spans', vec_title: 'Qdrant 1024-dim Vector Mirror (bge-m3)',
         btn_sync_vec: 'Sync Brain → Qdrant', btn_search: 'Search',
-        dom_title: 'Local-Only *.darknero.com Routing Table (127.0.0.1 Loopback Caddy Proxy)',
-        dom_desc: 'All *.darknero.com domains stay strictly local on 127.0.0.1 (auto_https off). Run infrastructure/local-domains/setup-darknero-hosts.ps1 once in Administrator PowerShell to map them in Windows hosts.',
+        dom_title: 'Local addresses',
+        dom_desc: 'They work only on this computer.',
         fleet_title: 'Databases', btn_audit: '5-Pillar Audit',
         sqlguard_title: 'Lexical / AST Read-Only SQL Guard', btn_verify_sql: 'Verify SQL',
         pve_title: 'Proxmox', pve_off: 'Not connected', grants_title: 'Persistent Grants (Valkey 9 HEXPIRE)',
@@ -1273,8 +1274,8 @@
         btn_test_redact: 'Redact Segreti', btn_test_stop: 'Stop Gate', btn_test_ghost: 'Blocco Ghost',
         obs_title: 'Telemetria AI, Time-Series e Span OTLP', vec_title: 'Mirror Vettoriale Qdrant 1024-dim (bge-m3)',
         btn_sync_vec: 'Sincronizza → Qdrant', btn_search: 'Cerca',
-        dom_title: 'Tabella Domini Locali *.darknero.com (Proxy Caddy 127.0.0.1)',
-        dom_desc: 'Tutti i domini *.darknero.com restano strettamente locali su 127.0.0.1 (auto_https off). Esegui una volta infrastructure/local-domains/setup-darknero-hosts.ps1 in PowerShell Amministratore per mapparli nel file hosts.',
+        dom_title: 'Indirizzi locali',
+        dom_desc: 'Funzionano solo su questo computer.',
         fleet_title: 'Database', btn_audit: 'Audit 5 Pilastri',
         sqlguard_title: 'SQL Guard Lessicale / AST Solo Lettura', btn_verify_sql: 'Verifica SQL',
         pve_title: 'Proxmox', pve_off: 'Non collegato', grants_title: 'Grant Persistenti (Valkey 9 HEXPIRE)',
@@ -1875,7 +1876,7 @@
       { label: 'View: Standard Console & Chat', run: () => switchView('console') },
       { label: 'View: Private Vault (Ghost Read-Only & Blackbox Detached)', run: () => switchView('vault') },
       { label: 'View: Harness, Real Tools, Skills, MCP & /goal', run: () => switchView('harness') },
-      { label: 'View: Observability, Qdrant & *.darknero.com Domains', run: () => switchView('observability') },
+      { label: 'View: Observability, Qdrant & Local Addresses', run: () => switchView('observability') },
       { label: 'View: Sentinel DBA Fleet & SQL Guard', run: () => switchView('sentinel') },
       { label: 'View: Governance, Valkey Grants & Audit', run: () => switchView('governance') },
       { label: 'Action: Burn Ghost RAM Session', run: () => { switchView('vault'); burnVault('ghost'); } },
@@ -1884,7 +1885,7 @@
       { label: 'Language: English (EN)', run: () => setLang('en') },
       { label: 'Lingua: Italiano (IT)', run: () => setLang('it') },
       { label: 'Theme: Toggle Dark / Mineral Paper', run: () => toggleTheme() },
-      { label: 'Open: Public Site & Wiki (/site)', run: () => window.open(IS_DARKNERO ? `http://darknero.com${window.location.port ? ':' + window.location.port : ''}` : '/site', '_blank') }
+      { label: 'Open: Public Site & Wiki (/site)', run: () => window.open(onLocalDomain() ? `http://${localDomain}${window.location.port ? ':' + window.location.port : ''}` : '/site', '_blank') }
     ];
 
     function openPalette() {
@@ -2026,10 +2027,11 @@
         if (![capRes,domRes,pgRes].every(r=>r.ok)) throw Error();
         const cap = await capRes.json();
         const dom = await domRes.json();
+        localDomain = dom.base_domain || '';
         const pg = await pgRes.json();
 
         document.getElementById('verTag').textContent = 'v' + data.version;
-        if (IS_DARKNERO) document.getElementById('siteLink').href = `http://darknero.com${window.location.port ? ':' + window.location.port : ''}`;
+        if (onLocalDomain()) document.getElementById('siteLink').href = `http://${localDomain}${window.location.port ? ':' + window.location.port : ''}`;
 
         killSwitchEnabled = data.governance.kill_switch;
         document.getElementById('autonomySelect').value = data.governance.autonomy_ceiling;
@@ -2074,9 +2076,9 @@
           `<button class="chip ${selectedSkills.has(s.name)?'selected':''}" data-name="${esc(s.name)}" onclick="toggleSkillChip(this.dataset.name, this)">+ ${esc(s.name)}</button>`
         ).join('');
 
-        // Local *.darknero.com Domains table
+        // Local addresses
         document.getElementById('domainsList').innerHTML = (dom.routes || []).map(r => {
-          const href = IS_DARKNERO ? r.url : r.fallback;
+          const href = onLocalDomain() ? r.url : r.fallback;
           return `<div class="row"><div><a href="${esc(href)}" target="_blank" style="text-decoration:none;color:var(--ink);"><strong class="mono">${esc(r.host)}</strong></a><div class="muted">${esc(r.service)}</div></div><span class="mono muted" style="font-size:0.74rem;">${esc(r.fallback)}</span></div>`;
         }).join('');
 
@@ -2116,7 +2118,7 @@
     let grafanaUrl = '';
     const grafanaPage = (uid, query = '') => `/d/${uid}${currentLang === 'it' ? '-it' : ''}${query}`;
     function portalUrl(p) {
-      const url = IS_DARKNERO && p.domain_url ? p.domain_url : p.public_url;
+      const url = onLocalDomain() && p.domain_url ? p.domain_url : p.public_url;
       return p.id === 'grafana' ? new URL(grafanaPage('nero-ai-v6-obs'), url).href : url;
     }
 

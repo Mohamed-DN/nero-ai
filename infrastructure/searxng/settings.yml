@@ -2,7 +2,7 @@
 use_default_settings: true
 
 general:
-  instance_name: "NERO Search (search.darknero.com)"
+  instance_name: "NERO Search"
   enable_metrics: false
 
 search:

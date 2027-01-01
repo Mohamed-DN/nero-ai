@@ -624,7 +624,7 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/observability/vector/sync | grep -q '"collection":"nero_memory_v6"'
 
           # 7b. Verify v0.9.0 Real Harness Tools (12), Built-In MCP /mcp, Disk Skills, Ghost/Blackbox Zero-SQL Proof, PG 19.0 Persistence, Sessions (Fork/Compact/ShareGPT) & Cron Scheduler
-          grep -q "app.darknero.com" <<< "$(curl -fsS http://127.0.0.1:8000/api/v1/domains)"
+          grep -q "app.nero.localhost" <<< "$(curl -fsS http://127.0.0.1:8000/api/v1/domains)"
           grep -q "skill_create" <<< "$(curl -fsS http://127.0.0.1:8000/api/v1/harness/capabilities)"
           grep -q "rust-debugger" <<< "$(curl -fsS http://127.0.0.1:8000/api/v1/harness/skills)"
           grep -q '"name":"web_search"' <<< "$(curl -fsS -X POST http://127.0.0.1:8000/mcp -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"

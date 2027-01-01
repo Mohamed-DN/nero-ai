@@ -900,7 +900,7 @@ impl NeroControlPlane {
         let mut milestone = MemoryItem::new(
             MemoryKind::Autobiographical,
             "nero:v0.8-rust-os",
-            "NERO AI v0.8.0 runs on a 12-crate pure-Rust OS with PostgreSQL 19.0 (FORCE RLS + pgvector 1.0), Valkey 9, OPA v1, real ReAct tool harness (SearXNG web_search, Anti-SSRF web_fetch, MCP JSON-RPC 2.0, disk skills, 9 hooks), Ghost/Blackbox memory isolation, and local *.darknero.com routing.",
+            "NERO AI v0.8.0 runs on a 12-crate pure-Rust OS with PostgreSQL 19.0 (FORCE RLS + pgvector 1.0), Valkey 9, OPA v1, real ReAct tool harness (SearXNG web_search, Anti-SSRF web_fetch, MCP JSON-RPC 2.0, disk skills, 9 hooks), Ghost/Blackbox memory isolation, and local address routing.",
             MemoryTrust::User,
         );
         milestone.source_type = "manual".to_string();
@@ -2674,22 +2674,41 @@ async fn harness_wasm_run(Json(req): Json<WasmExecRequest>) -> Json<WasmExecResu
     Json(execute_wasm_sandbox(&req))
 }
 
+/// The domain of the addresses on this computer. Browsers find `*.localhost` by themselves.
+pub(crate) fn local_domain() -> String {
+    std::env::var("NERO_LOCAL_DOMAIN")
+        .ok()
+        .and_then(|name| valid_domain(&name))
+        .unwrap_or_else(|| "nero.localhost".to_string())
+}
+
+/// The name in small letters when it has two parts or more. A single word such as `com` would let
+/// every site of that ending call the MCP endpoint.
+fn valid_domain(name: &str) -> Option<String> {
+    let name = name.trim().to_ascii_lowercase();
+    let part = |part: &str| {
+        !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+    };
+    (name.contains('.') && name.split('.').all(part)).then_some(name)
+}
+
 async fn local_domains_handler() -> Json<serde_json::Value> {
+    let domain = local_domain();
     Json(serde_json::json!({
-        "base_domain": "darknero.com",
+        "base_domain": &domain,
         "proxy_bind": "127.0.0.1:8080",
         "scope": "local_loopback_only_127_0_0_1",
         "routes": [
-            { "host": "darknero.com:8080", "url": "http://darknero.com:8080", "fallback": "http://127.0.0.1:8000/site", "service": "Public Product, Benchmarks & Wiki Site (EN/IT)" },
-            { "host": "app.darknero.com:8080", "url": "http://app.darknero.com:8080", "fallback": "http://127.0.0.1:8000/", "service": "NERO Mission Control (Standard, Ghost & Blackbox)" },
-            { "host": "api.darknero.com:8080", "url": "http://api.darknero.com:8080", "fallback": "http://127.0.0.1:8000/api/v1/health", "service": "Control Plane REST, OpenAI /v1 & MCP /mcp" },
-            { "host": "grafana.darknero.com:8080", "url": "http://grafana.darknero.com:8080", "fallback": "http://127.0.0.1:3000", "service": "Grafana OSS Dashboards (PG19 + VictoriaMetrics)" },
-            { "host": "metrics.darknero.com:8080", "url": "http://metrics.darknero.com:8080/vmui", "fallback": "http://127.0.0.1:8428/vmui", "service": "VictoriaMetrics TSDB (MetricsQL)" },
-            { "host": "traces.darknero.com:8080", "url": "http://traces.darknero.com:8080", "fallback": "http://127.0.0.1:6006", "service": "Arize Phoenix OpenInference Traces" },
-            { "host": "vector.darknero.com:8080", "url": "http://vector.darknero.com:8080/dashboard", "fallback": "http://127.0.0.1:6333/dashboard", "service": "Qdrant 100% Rust Vector DB" },
-            { "host": "search.darknero.com:8080", "url": "http://search.darknero.com:8080", "fallback": "http://127.0.0.1:8888", "service": "SearXNG Private Web Search" },
-            { "host": "llm.darknero.com:8080", "url": "http://llm.darknero.com:8080", "fallback": "http://127.0.0.1:8088", "service": "Basalt v0.12.0 RTX 5070 Ti Engine" },
-            { "host": "voice.darknero.com:8080", "url": "http://voice.darknero.com:8080", "fallback": "http://127.0.0.1:8093", "service": "NERO Voice (Qwen3-TTS + Faster Whisper)" }
+            { "host": format!("{domain}:8080"), "url": format!("http://{domain}:8080"), "fallback": "http://127.0.0.1:8000/site", "service": "Public Product, Benchmarks & Wiki Site (EN/IT)" },
+            { "host": format!("app.{domain}:8080"), "url": format!("http://app.{domain}:8080"), "fallback": "http://127.0.0.1:8000/", "service": "NERO Mission Control (Standard, Ghost & Blackbox)" },
+            { "host": format!("api.{domain}:8080"), "url": format!("http://api.{domain}:8080"), "fallback": "http://127.0.0.1:8000/api/v1/health", "service": "Control Plane REST, OpenAI /v1 & MCP /mcp" },
+            { "host": format!("grafana.{domain}:8080"), "url": format!("http://grafana.{domain}:8080"), "fallback": "http://127.0.0.1:3000", "service": "Grafana OSS Dashboards (PG19 + VictoriaMetrics)" },
+            { "host": format!("metrics.{domain}:8080"), "url": format!("http://metrics.{domain}:8080/vmui"), "fallback": "http://127.0.0.1:8428/vmui", "service": "VictoriaMetrics TSDB (MetricsQL)" },
+            { "host": format!("traces.{domain}:8080"), "url": format!("http://traces.{domain}:8080"), "fallback": "http://127.0.0.1:6006", "service": "Arize Phoenix OpenInference Traces" },
+            { "host": format!("vector.{domain}:8080"), "url": format!("http://vector.{domain}:8080/dashboard"), "fallback": "http://127.0.0.1:6333/dashboard", "service": "Qdrant 100% Rust Vector DB" },
+            { "host": format!("search.{domain}:8080"), "url": format!("http://search.{domain}:8080"), "fallback": "http://127.0.0.1:8888", "service": "SearXNG Private Web Search" },
+            { "host": format!("llm.{domain}:8080"), "url": format!("http://llm.{domain}:8080"), "fallback": "http://127.0.0.1:8088", "service": "Basalt v0.12.0 RTX 5070 Ti Engine" },
+            { "host": format!("voice.{domain}:8080"), "url": format!("http://voice.{domain}:8080"), "fallback": "http://127.0.0.1:8093", "service": "NERO Voice (Qwen3-TTS + Faster Whisper)" }
         ]
     }))
 }
@@ -3062,6 +3081,11 @@ async fn mcp_jsonrpc_handler(
     Json(payload).into_response()
 }
 
+fn in_domain(host: &str, domain: &str) -> bool {
+    host.strip_suffix(domain)
+        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+}
+
 fn is_allowed_local_mcp_origin(origin: &str) -> bool {
     let trimmed = origin.trim().to_ascii_lowercase();
     let without_scheme = trimmed
@@ -3074,8 +3098,7 @@ fn is_allowed_local_mcp_origin(origin: &str) -> bool {
     } else {
         host_port.split(':').next().unwrap_or("")
     };
-    matches!(host, "localhost" | "127.0.0.1" | "::1" | "darknero.com")
-        || host.ends_with(".darknero.com")
+    matches!(host, "localhost" | "127.0.0.1" | "::1") || in_domain(host, &local_domain())
 }
 
 fn builtin_mcp_tool_descriptors(
@@ -4393,10 +4416,23 @@ mod tests {
         .await;
         assert_eq!(legacy_resp.status(), StatusCode::BAD_REQUEST);
 
+        for (host, allowed) in [
+            ("nero.example", true),
+            ("app.nero.example", true),
+            ("evilnero.example", false),
+            ("nero.example.evil.test", false),
+        ] {
+            assert_eq!(in_domain(host, "nero.example"), allowed, "{host}");
+        }
+        assert_eq!(valid_domain(" Nero.Example "), Some("nero.example".into()));
+        for wrong in ["", "com", ".com", "nero..example", "nero.example/x"] {
+            assert_eq!(valid_domain(wrong), None, "{wrong}");
+        }
+
         let mut ok_hdrs = HeaderMap::new();
         ok_hdrs.insert(
             header::ORIGIN,
-            HeaderValue::from_static("http://app.darknero.com:8080"),
+            HeaderValue::from_static("http://app.nero.localhost:8080"),
         );
         let mcp_init_resp = mcp_jsonrpc_handler(
             State(Arc::clone(&cp)),

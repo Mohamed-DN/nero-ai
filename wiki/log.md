@@ -17,14 +17,14 @@ Append-only chronological record. Filter recent entries with `grep "^## \[" wiki
 ## [2026-12-29] audit | Separated 4-Axis Evaluation (v0.7.0)
 - Recorded honest scores and unproven gaps in `wiki/audits/honest-4-axis-evaluation.md` (Idea 8.5/10, Spec 8.0/10, Implementation 7.5/10, Product 6.5/10).
 
-## [2026-12-29] ship | v0.8.0 Real ReAct Harness, Ghost/Blackbox Vault & Local *.darknero.com
+## [2026-12-29] ship | v0.8.0 Real ReAct Harness, Ghost/Blackbox Vault & Local *.nero.localhost
 - Replaced placeholder `mcp_bridge` stub with real Rust `ToolExecutor` (`web_search` via self-hosted SearXNG + HTTPS fallback, `rustls-tls` Anti-SSRF `web_fetch`, built-in MCP JSON-RPC 2.0 `/mcp` server + client, disk-backed `SkillCatalog` with 4 validated skills, `sql_inspect`, jailed workspace inspection) and `run_agent_turn` multi-turn OpenAI tool-calling loop.
 - Added end-to-end `MemoryMode` enforcement: **Ghost** (`secret_readonly`: reads 10D memory, zero writes/traces/cache/localStorage, blocks `memory_write`) and **Blackbox** (`detached`: zero reads, zero writes/traces/cache, blocks all `memory_*`).
-- Deployed `nero-searxng` (:8888) and rootless loopback-only `nero-proxy` (`caddy:2-alpine` on `127.0.0.1:8080`, `auto_https off`) routing all 10 `*.darknero.com` local domains + `setup-darknero-hosts.ps1`.
+- Deployed `nero-searxng` (:8888) and rootless loopback-only `nero-proxy` (`caddy:2-alpine` on `127.0.0.1:8080`, `auto_https off`) routing all 10 `*.nero.localhost` local domains + `setup-local-hosts.ps1`.
 - Fixed all 5 browser QA defects from v0.7.0 (`GpuTelemetry` field names, Sentinel `f.items` fleet list, `setAutonomy` payload, `/site` `#install` overflow, pill wrapping & full Italian i18n).
 
 ## [2026-12-29] handover | Added Universal AI & Operator Handover (`HANDOVER.md`)
-- Created `HANDOVER.md` with copy-paste AI bootstrap prompt, live `v0.8.0` topology (`*.darknero.com:8080`), 11 solved pitfalls, verified vs unproven split, and P0–P3 backlog.
+- Created `HANDOVER.md` with copy-paste AI bootstrap prompt, live `v0.8.0` topology (`*.nero.localhost:8080`), 11 solved pitfalls, verified vs unproven split, and P0–P3 backlog.
 - Cross-linked from `README.md`, `AGENTS.md`, and `wiki/index.md`.
 
 ## [2026-12-29] verification | Private memory tools
@@ -167,3 +167,6 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 ## [2027-01-01] repair | Read Proxmox
 - One read-only request lists nodes, virtual machines and containers. It now accepts the certificate Proxmox signs itself, never sends the key in clear, and shows nothing where nothing was measured. How: [runbook](../docs/runbooks/read-proxmox.md).
 - The Compose file can now give secrets and certificates to Sentinel. The system map no longer calls parts healthy that nobody checked.
+
+## [2027-01-01] repair | Example names for the local addresses
+- The local addresses end in `nero.localhost`, which browsers open without a hosts file. `NERO_LOCAL_DOMAIN` sets another name for the program, the proxy and the hosts script, now `setup-local-hosts.ps1`. Only that name is accepted as the origin of MCP requests.

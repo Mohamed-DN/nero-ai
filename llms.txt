@@ -1,6 +1,6 @@
 # NERO AI v1.0.0 — Machine-Readable Agent Index (`llms.txt`)
 
-> Self-hosted 13-crate pure-Rust personal autonomous AI operating system for RTX 5070 Ti 16 GB Blackwell, PostgreSQL 19.0 (`FORCE RLS`), Valkey 9 (zero Redis), OPA v1, self-hosted SearXNG, and local `*.darknero.com` routing.
+> Self-hosted 13-crate pure-Rust personal autonomous AI operating system for RTX 5070 Ti 16 GB Blackwell, PostgreSQL 19.0 (`FORCE RLS`), Valkey 9 (zero Redis), OPA v1, self-hosted SearXNG, and local `*.nero.localhost` routing.
 
 ## Primary Documentation
 - [HANDOVER.md](HANDOVER.md): Universal bootstrap prompt for AI agents, live workstation topology, solved pitfalls, P0–P3 backlog
@@ -12,7 +12,7 @@
 - [wiki/audits/honest-4-axis-evaluation.md](wiki/audits/honest-4-axis-evaluation.md): Uninflated Idea / Spec / Implementation / Product audit
 - [wiki/concepts/hermes-deepseek-harness-synthesis.md](wiki/concepts/hermes-deepseek-harness-synthesis.md): Architecture synthesis from Nous Hermes Agent, DeepSeek Harness (`dsh`), and `best-of-agent-harnesses`
 
-## Local Control Plane & MCP Endpoints (`127.0.0.1:8000` / `api.darknero.com:8080`)
+## Local Control Plane & MCP Endpoints (`127.0.0.1:8000` / `api.nero.localhost:8080`)
 - `GET /llms.txt` — This machine-readable index
 - `GET /api/v1/health` — Live runtime, PG19, Valkey 9, OPA v1, and pinned MCP count
 - `GET /api/v1/persistence/status` — Live PostgreSQL 19.0 SQL row counts (`memory.items`, `tasks.missions`, `goals.items`, `tasks.harness_sessions`, `tasks.goal_runs`, `tasks.scheduled_jobs`, `security.audit_events`) + audit chain verification
@@ -28,4 +28,4 @@
 - `GET /api/v1/sentinel/targets/{name}/trend?hours=24` — What was measured on a database over time, up to 30 days
 - `GET /api/v1/library`, `GET /api/v1/library/search?q=` — The operator's own scripts and procedures ([runbook](docs/runbooks/add-scripts-and-procedures.md))
 - `GET /api/v1/approvals` + `/{id}/approve` + `/{id}/reject` — Changes that a chat asked for, run once after the operator's yes
-- `GET /api/v1/domains` — Local-only `*.darknero.com:8080` routing map
+- `GET /api/v1/domains` — Local-only `*.nero.localhost:8080` routing map

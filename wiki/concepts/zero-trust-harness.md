@@ -34,9 +34,9 @@ Every tool call passes through `PreToolUse Hooks → Zero-Trust ToolGateway (OPA
 | `secret_readonly` (**Ghost**) | **Yes** | **ZERO** (`no-store`, 0 PG19/Qdrant/Phoenix/cache/localStorage) | Hard-blocks `memory_write`, `dreaming.*`, `qdrant.upsert` |
 | `detached` (**Blackbox**) | **NO** | **ZERO** (`no-store`, 0 profile/history/traces/cache) | Hard-blocks ALL `memory.*`, `qdrant.*`, `world.*`, `dreaming.*` |
 
-## 3. Local-Only `*.darknero.com` Routing
+## 3. Local-Only `*.nero.localhost` Routing
 
-`nero-proxy` (`caddy:2-alpine`, `auto_https off`) binds exclusively to `127.0.0.1:8080` (zero public exposure) and routes `darknero.com`, `app.darknero.com`, `api.darknero.com`, `grafana.darknero.com`, `metrics.darknero.com`, `traces.darknero.com`, `vector.darknero.com`, `search.darknero.com`, `llm.darknero.com`, and `voice.darknero.com` to the local Podman stack.
+`nero-proxy` (`caddy:2-alpine`, `auto_https off`) binds exclusively to `127.0.0.1:8080` (zero public exposure) and routes `nero.localhost`, `app.nero.localhost`, `api.nero.localhost`, `grafana.nero.localhost`, `metrics.nero.localhost`, `traces.nero.localhost`, `vector.nero.localhost`, `search.nero.localhost`, `llm.nero.localhost`, and `voice.nero.localhost` to the local Podman stack.
 
 ## Known Remaining Gaps
 
