@@ -501,7 +501,7 @@ jobs:
           [ "$(curl -fsS $SENTINEL/fleet | jq .total_fleet)" = "0" ]
           PG_TARGET='{"name":"nero-pg19-core","engine":"postgresql","host":"127.0.0.1","port":5432,"environment":"lab","database":"nero","username":"postgres","credential_ref":"CI_PG","tls":"disable","owner_contact":"ci"}'
           [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST $SENTINEL/targets -H "Content-Type: application/json" -d "$PG_TARGET")" = "401" ]
-          for TARGET in "$PG_TARGET" '{"name":"ora-rac-sandbox-01","engine":"oracle","host":"oracle.invalid","port":1521,"environment":"sandbox"}'; do
+          for TARGET in "$PG_TARGET" '{"name":"ora-rac-sandbox-01","engine":"oracle","host":"oracle.invalid","port":1521,"environment":"sandbox","database":"ORCL","username":"nero_monitor"}'; do
             curl -fsS -X POST $SENTINEL/targets -H "Content-Type: application/json" -H "X-Nero-Admin-Token: ci-e2e-admin-secret" -d "$TARGET" | grep -q '"persisted":true'
           done
           CHECKED=$(curl -fsS -X POST $SENTINEL/targets/nero-pg19-core/check -H "X-Nero-Admin-Token: ci-e2e-admin-secret")
