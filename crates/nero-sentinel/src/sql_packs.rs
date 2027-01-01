@@ -12,6 +12,9 @@ pub struct DiagnosticSqlPack {
     pub id: &'static str,
     pub engine: &'static str,
     pub description: &'static str,
+    /// Paid Oracle option that the views behind this query belong to. Oracle counts a query on
+    /// them as use of the option, so run it only where the option is licensed.
+    pub requires_license: Option<&'static str>,
     pub sql: &'static str,
 }
 
@@ -23,6 +26,7 @@ pub fn builtin_diagnostic_packs() -> Vec<DiagnosticSqlPack> {
             id: "pg18-lock-tree",
             engine: "postgresql",
             description: "Zero-roundtrip PostgreSQL 18 blocking & waiting session lock tree.",
+            requires_license: None,
             sql: "SELECT json_build_object(\
                     'pid', a.pid,\
                     'user', a.usename,\
@@ -39,6 +43,7 @@ pub fn builtin_diagnostic_packs() -> Vec<DiagnosticSqlPack> {
             id: "pg18-top-queries",
             engine: "postgresql",
             description: "Top resource-consuming SQL statements via pg_stat_statements.",
+            requires_license: None,
             sql: "SELECT queryid, calls, round(total_exec_time::numeric, 2) AS total_ms, \
                          round(mean_exec_time::numeric, 2) AS mean_ms, rows, \
                          left(query, 240) AS query_excerpt \
@@ -50,6 +55,7 @@ pub fn builtin_diagnostic_packs() -> Vec<DiagnosticSqlPack> {
             id: "pg18-bloat-autovacuum",
             engine: "postgresql",
             description: "Dead-tuple pressure & autovacuum health across user tables.",
+            requires_license: None,
             sql: "SELECT schemaname, relname, n_live_tup, n_dead_tup, \
                          round(100.0 * n_dead_tup / greatest(n_live_tup + n_dead_tup, 1), 2) AS dead_pct, \
                          last_autovacuum \
@@ -61,6 +67,7 @@ pub fn builtin_diagnostic_packs() -> Vec<DiagnosticSqlPack> {
             id: "oracle-rac-lock-tree-json",
             engine: "oracle",
             description: "Zero-roundtrip Oracle RAC/CDB/PDB JSON lock-tree collector (gv$session + gv$containers).",
+            requires_license: None,
             sql: "WITH waiters AS (\
                     SELECT s.inst_id, s.sid, s.username, s.blocking_instance, s.blocking_session, \
                            s.seconds_in_wait, s.event, s.con_id \
@@ -81,22 +88,38 @@ pub fn builtin_diagnostic_packs() -> Vec<DiagnosticSqlPack> {
         DiagnosticSqlPack {
             id: "oracle-awr-delta-summary",
             engine: "oracle",
-            description: "AWR last-interval LAG() delta summary (DB time, physical reads, commits).",
-            sql: "WITH last_snaps AS (\
-                    SELECT snap_id, begin_interval_time, end_interval_time \
-                    FROM dba_hist_snapshot \
-                    ORDER BY snap_id DESC \
-                    FETCH FIRST 2 ROWS ONLY\
-                  ), raw_sysstat AS (\
-                    SELECT s.snap_id, sn.name AS stat_name, s.value \
-                    FROM dba_hist_sysstat s \
-                    JOIN last_snaps ls ON ls.snap_id = s.snap_id \
-                    JOIN v$statname sn ON sn.statistic# = s.stat_id \
-                    WHERE sn.name IN ('physical reads', 'execute count', 'user commits')\
+            description: "AWR change over the last interval, per instance (DB time, reads, executions, commits).",
+            requires_license: Some("Oracle Diagnostics Pack"),
+            sql: "WITH snaps AS (\
+                    SELECT sn.snap_id, sn.dbid, sn.instance_number, sn.startup_time, \
+                           sn.end_interval_time, \
+                           ROW_NUMBER() OVER (PARTITION BY sn.instance_number \
+                                              ORDER BY sn.snap_id DESC) AS rn \
+                    FROM dba_hist_snapshot sn \
+                    JOIN v$database d ON d.dbid = sn.dbid\
+                  ), readings AS (\
+                    SELECT st.dbid, st.instance_number, st.snap_id, st.stat_name, st.value \
+                    FROM dba_hist_sysstat st \
+                    WHERE st.stat_name IN ('physical reads', 'execute count', 'user commits') \
+                    UNION ALL \
+                    SELECT tm.dbid, tm.instance_number, tm.snap_id, tm.stat_name, tm.value \
+                    FROM dba_hist_sys_time_model tm \
+                    WHERE tm.stat_name = 'DB time'\
                   ) \
-                  SELECT snap_id, stat_name, \
-                         value - LAG(value) OVER (PARTITION BY stat_name ORDER BY snap_id) AS delta_value \
-                  FROM raw_sysstat",
+                  SELECT cur.instance_number, cur.snap_id, cur.end_interval_time, r1.stat_name, \
+                         r1.value - r0.value AS delta_value \
+                  FROM snaps cur \
+                  JOIN snaps prev ON prev.instance_number = cur.instance_number \
+                                 AND prev.rn = 2 \
+                                 AND prev.startup_time = cur.startup_time \
+                  JOIN readings r1 ON r1.dbid = cur.dbid \
+                                  AND r1.instance_number = cur.instance_number \
+                                  AND r1.snap_id = cur.snap_id \
+                  JOIN readings r0 ON r0.dbid = prev.dbid \
+                                  AND r0.instance_number = prev.instance_number \
+                                  AND r0.snap_id = prev.snap_id \
+                                  AND r0.stat_name = r1.stat_name \
+                  WHERE cur.rn = 1",
         },
     ]
 }
@@ -117,6 +140,14 @@ mod tests {
                 "Pack '{}' failed read-only SQL guard: {:?}",
                 p.id, v.violations
             );
+        }
+    }
+
+    #[test]
+    fn packs_on_licensed_oracle_views_say_so() {
+        for p in builtin_diagnostic_packs() {
+            let licensed_view = p.sql.contains("dba_hist_");
+            assert_eq!(p.requires_license.is_some(), licensed_view, "pack {}", p.id);
         }
     }
 }

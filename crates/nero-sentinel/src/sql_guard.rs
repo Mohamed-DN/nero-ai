@@ -33,6 +33,8 @@ pub struct SqlGuardVerdict {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Token {
     Word(String),
+    /// Identifier written in double quotes: never a keyword, but it can still name a function.
+    QuotedIdent(String),
     Semicolon,
     Other,
 }
@@ -137,46 +139,27 @@ pub fn inspect_sql(sql: &str, mode: SqlGuardMode) -> SqlGuardVerdict {
             push_unique(&mut violations, "row_locking_clause_blocked".to_string());
         }
     }
-    if first == "SELECT" && words.iter().any(|w| w == "INTO") {
+    if words.iter().any(|w| w == "INTO") {
         push_unique(
             &mut violations,
             "select_into_table_creation_blocked".to_string(),
         );
     }
 
-    // 5. Block dangerous server-side file/RCE/admin functions across PostgreSQL & Oracle
-    const DANGEROUS_FUNCTIONS: &[&str] = &[
-        "PG_READ_FILE",
-        "PG_READ_BINARY_FILE",
-        "PG_LS_DIR",
-        "PG_STAT_FILE",
-        "PG_EXECUTE_SERVER_PROGRAM",
-        "PG_TERMINATE_BACKEND",
-        "PG_CANCEL_BACKEND",
-        "PG_RELOAD_CONF",
-        "PG_ROTATE_LOGFILE",
-        "LO_IMPORT",
-        "LO_EXPORT",
-        "LO_FROM_BYTEA",
-        "DBLINK",
-        "DBLINK_EXEC",
-        "DBMS_SCHEDULER",
-        "DBMS_PIPE",
-        "DBMS_LOB",
-        "UTL_FILE",
-        "UTL_HTTP",
-        "UTL_TCP",
-        "UTL_INADDR",
-        "XP_CMDSHELL",
-    ];
-    for w in &words {
-        if DANGEROUS_FUNCTIONS.contains(&w.as_str()) {
-            push_unique(&mut violations, format!("dangerous_server_function:{w}"));
+    // 5. Block server-side file, process, replication and dynamic-SQL functions (PostgreSQL and
+    // Oracle). Quoted names are checked too: `"pg_read_file"(...)` is the same call.
+    for t in &trimmed {
+        let name = match t {
+            Token::Word(w) | Token::QuotedIdent(w) => w.to_ascii_uppercase(),
+            Token::Semicolon | Token::Other => continue,
+        };
+        if is_dangerous_function(&name) {
+            push_unique(&mut violations, format!("dangerous_server_function:{name}"));
         }
-        if mode == SqlGuardMode::StrictReadOnly && w.starts_with("HYPOPG_") {
+        if mode == SqlGuardMode::StrictReadOnly && name.starts_with("HYPOPG_") {
             push_unique(
                 &mut violations,
-                format!("hypopg_requires_simulation_mode:{w}"),
+                format!("hypopg_requires_simulation_mode:{name}"),
             );
         }
     }
@@ -198,6 +181,55 @@ pub fn inspect_sql(sql: &str, mode: SqlGuardMode) -> SqlGuardVerdict {
             violations,
         }
     }
+}
+
+/// Functions and packages that reach outside a plain read: files, other servers, other sessions,
+/// WAL and replication control, or SQL passed as text.
+fn is_dangerous_function(name: &str) -> bool {
+    const EXACT: &[&str] = &[
+        "PG_STAT_FILE",
+        "PG_EXECUTE_SERVER_PROGRAM",
+        "PG_TERMINATE_BACKEND",
+        "PG_CANCEL_BACKEND",
+        "PG_RELOAD_CONF",
+        "PG_ROTATE_LOGFILE",
+        "PG_PROMOTE",
+        "PG_SWITCH_WAL",
+        "PG_NOTIFY",
+        "QUERY_TO_XML",
+        "QUERY_TO_XMLSCHEMA",
+        "QUERY_TO_XML_AND_XMLSCHEMA",
+        "SET_CONFIG",
+        "SETVAL",
+        "NEXTVAL",
+        "XP_CMDSHELL",
+        "HTTPURITYPE",
+    ];
+    const PREFIXES: &[&str] = &[
+        "PG_READ_",
+        "PG_LS_",
+        "PG_SLEEP",
+        "PG_CREATE_",
+        "PG_DROP_",
+        "PG_COPY_",
+        "PG_LOGICAL_",
+        "PG_REPLICATION_ORIGIN_",
+        "PG_REPLICATION_SLOT_",
+        "PG_WAL_REPLAY_",
+        "PG_BACKUP_",
+        "PG_ADVISORY_",
+        "PG_TRY_ADVISORY_",
+        "PG_STAT_RESET",
+        "LO_",
+        "LOWRITE",
+        "DBLINK",
+        "UTL_",
+    ];
+    if name.starts_with("DBMS_") {
+        // DBMS_XPLAN only formats plans; every other package can change state.
+        return name != "DBMS_XPLAN";
+    }
+    EXACT.contains(&name) || PREFIXES.iter().any(|p| name.starts_with(p))
 }
 
 fn deny(mode: SqlGuardMode, kind: &str, reason: &str) -> SqlGuardVerdict {
@@ -222,6 +254,7 @@ fn tokenize_sql(sql: &str) -> Result<Vec<Token>, String> {
     let n = bytes.len();
     let mut i = 0usize;
     let mut tokens = Vec::new();
+    let mut last_word_end = usize::MAX;
 
     while i < n {
         let c = bytes[i];
@@ -247,8 +280,9 @@ fn tokenize_sql(sql: &str) -> Result<Vec<Token>, String> {
             let mut depth = 1usize;
             while i + 1 < n && depth > 0 {
                 if bytes[i] == b'/' && bytes[i + 1] == b'*' {
-                    depth += 1;
-                    i += 2;
+                    // PostgreSQL nests block comments and Oracle does not, so the same text can
+                    // hide code from one reader and show it to the other.
+                    return Err("nested_block_comment_blocked".to_string());
                 } else if bytes[i] == b'*' && bytes[i + 1] == b'/' {
                     depth -= 1;
                     i += 2;
@@ -263,11 +297,19 @@ fn tokenize_sql(sql: &str) -> Result<Vec<Token>, String> {
         }
 
         // Single-quoted string literal `'...'` with `''` escape
+        // (and backslash escapes when PostgreSQL's `E` prefix touches the quote)
         if c == b'\'' {
+            let prefix = touching_word(&tokens, last_word_end, i);
+            if matches!(prefix.as_deref(), Some("Q" | "NQ")) {
+                return Err("oracle_q_quote_blocked".to_string());
+            }
+            let backslash_escapes = prefix.as_deref() == Some("E");
             i += 1;
             let mut closed = false;
             while i < n {
-                if bytes[i] == b'\'' {
+                if backslash_escapes && bytes[i] == b'\\' {
+                    i += 2;
+                } else if bytes[i] == b'\'' {
                     if i + 1 < n && bytes[i + 1] == b'\'' {
                         i += 2;
                     } else {
@@ -288,7 +330,11 @@ fn tokenize_sql(sql: &str) -> Result<Vec<Token>, String> {
 
         // Double-quoted identifier `"..."`
         if c == b'"' {
+            if i > 0 && bytes[i - 1] == b'&' {
+                return Err("unicode_escaped_identifier_blocked".to_string());
+            }
             i += 1;
+            let start = i;
             let mut closed = false;
             while i < n {
                 if bytes[i] == b'"' {
@@ -306,7 +352,7 @@ fn tokenize_sql(sql: &str) -> Result<Vec<Token>, String> {
             if !closed {
                 return Err("unterminated_quoted_identifier".to_string());
             }
-            tokens.push(Token::Other);
+            tokens.push(Token::QuotedIdent(sql[start..i - 1].to_string()));
             continue;
         }
 
@@ -338,6 +384,7 @@ fn tokenize_sql(sql: &str) -> Result<Vec<Token>, String> {
                 i += 1;
             }
             tokens.push(Token::Word(sql[start..i].to_string()));
+            last_word_end = i;
             continue;
         }
 
@@ -346,6 +393,14 @@ fn tokenize_sql(sql: &str) -> Result<Vec<Token>, String> {
     }
 
     Ok(tokens)
+}
+
+/// Returns the upper-case word that ends exactly where a quote starts (`E'..'`, `q'[..]'`).
+fn touching_word(tokens: &[Token], last_word_end: usize, quote_at: usize) -> Option<String> {
+    match tokens.last() {
+        Some(Token::Word(w)) if last_word_end == quote_at => Some(w.to_ascii_uppercase()),
+        _ => None,
+    }
 }
 
 fn parse_dollar_tag(sql: &str, start: usize) -> Option<(usize, &str)> {
@@ -404,5 +459,32 @@ mod tests {
         let q = "SELECT * FROM hypopg_create_index('CREATE INDEX ON orders (customer_id)')";
         assert!(!inspect_sql(q, SqlGuardMode::StrictReadOnly).allowed);
         assert!(inspect_sql(q, SqlGuardMode::HypoPgSimulation).allowed);
+    }
+
+    #[test]
+    fn reads_quotes_and_comments_the_way_the_servers_do() {
+        for sql in [
+            r#"SELECT "pg_read_file"('/etc/passwd')"#,
+            r"SELECT E'\'' ; DROP TABLE users; --'",
+            r#"SELECT U&"pg\005fread_file"('/etc/passwd')"#,
+            "SELECT q'[']' , utl_http.request('x') , q'[']' FROM dual",
+            "SELECT /* /* */ 1 -- */",
+            "WITH a AS (SELECT 1 AS x) SELECT x INTO copied FROM a",
+            "SELECT query_to_xml('DELETE FROM t', true, false, '')",
+            "SELECT dbms_xmlgen.getxml('x') FROM dual",
+            "SELECT pg_drop_replication_slot('s')",
+        ] {
+            let v = inspect_sql(sql, SqlGuardMode::StrictReadOnly);
+            assert!(!v.allowed, "expected deny for {sql}");
+        }
+        for sql in [
+            r"SELECT E'it\'s; DROP TABLE fine' AS note",
+            r#"SELECT "Order"."update" FROM "Order""#,
+            "SELECT * FROM TABLE(dbms_xplan.display_cursor)",
+            "SELECT /* one comment */ 1",
+        ] {
+            let v = inspect_sql(sql, SqlGuardMode::StrictReadOnly);
+            assert!(v.allowed, "expected allow for {sql}: {:?}", v.violations);
+        }
     }
 }
