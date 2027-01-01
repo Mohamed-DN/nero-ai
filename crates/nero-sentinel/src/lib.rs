@@ -10,9 +10,11 @@
 //! - `hypopg`: HypoPG hypothetical index `EXPLAIN` cost-reduction & redundancy advisor
 //! - `ralph`: Hardened RALPH decision engine + SHA-256 pinned Code-as-Data + Skill Crystallization
 //! - `fleet`: Registered targets with an A–Z index, 5-pillar audit & sandbox-only chaos
+//! - `alerts`: One alert per target and finding, opened, acknowledged and closed
 //! - `collector`: Read-only checks of registered PostgreSQL targets
 //! - `sql_packs`: Sanitized zero-roundtrip JSON SQL packs for PostgreSQL 18 & Oracle 19c/23ai
 
+pub mod alerts;
 pub mod collector;
 pub mod fleet;
 pub mod forecaster;
@@ -23,6 +25,7 @@ pub mod sql_guard;
 pub mod sql_packs;
 pub mod watcher;
 
+use alerts::AlertBook;
 use fleet::{
     ChaosError, ChaosPlan, ChaosScenario, DatabaseComplianceReport, FleetIndexBy, FleetQueryResult,
     FleetRegistry,
@@ -40,6 +43,7 @@ pub struct NeroSentinelEngine {
     pub watcher: LogForensicsWatcher,
     pub ralph: RalphEngine,
     pub fleet: FleetRegistry,
+    pub alerts: AlertBook,
     pub proxmox: Option<ProxmoxClient>,
 }
 
@@ -50,6 +54,7 @@ impl NeroSentinelEngine {
             watcher: LogForensicsWatcher::default(),
             ralph: RalphEngine::default(),
             fleet: FleetRegistry::new(),
+            alerts: AlertBook::default(),
             proxmox: ProxmoxClient::from_env(),
         }
     }
@@ -75,7 +80,11 @@ impl NeroSentinelEngine {
     }
 
     pub fn watch_logs(&self, target: &str, lines: &[String]) -> Vec<ForensicIncident> {
-        self.watcher.ingest_lines(target, lines)
+        let incidents = self.watcher.ingest_lines(target, lines);
+        for incident in &incidents {
+            self.alerts.record_incident(incident);
+        }
+        incidents
     }
 
     #[must_use]
@@ -133,7 +142,7 @@ impl NeroSentinelEngine {
         serde_json::json!({
             "fleet_targets": self.fleet.query(None, None, FleetIndexBy::Name, None).total_fleet,
             "signed_runbooks": self.ralph.list_runbooks().len(),
-            "forensic_incidents": self.watcher.list_incidents().len(),
+            "forensic_incidents": self.watcher.incidents_total(),
             "diagnostic_sql_packs": builtin_diagnostic_packs().len(),
         })
     }

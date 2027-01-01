@@ -9,6 +9,7 @@
 
 pub mod observability;
 pub mod pg_store;
+mod sentinel_alerts;
 mod sentinel_inventory;
 
 use crate::observability::{
@@ -63,7 +64,6 @@ use nero_sentinel::{
     ralph::{RalphDecisionRequest, RalphVerdict},
     sql_guard::{SqlGuardMode, SqlGuardVerdict},
     sql_packs::DiagnosticSqlPack,
-    watcher::ForensicIncident,
     NeroSentinelEngine,
 };
 use nero_tool_gateway::{egress::EgressDecision, AuditVerification, ToolGateway};
@@ -326,6 +326,7 @@ pub struct NeroControlPlane {
     memory_write_lock: tokio::sync::Mutex<()>,
     /// Keeps the in-memory inventory and its PostgreSQL copy in step.
     inventory_lock: tokio::sync::Mutex<()>,
+    notices: sentinel_alerts::Notices,
     idempotency: IdempotencyCache,
     require_operator_auth: bool,
     http_requests_total: AtomicU64,
@@ -380,6 +381,7 @@ impl NeroControlPlane {
             direct_exec_dataflow: RwLock::new(HashMap::new()),
             memory_write_lock: tokio::sync::Mutex::new(()),
             inventory_lock: tokio::sync::Mutex::new(()),
+            notices: sentinel_alerts::Notices::from_env(),
             idempotency: IdempotencyCache::new(),
             require_operator_auth,
             http_requests_total: AtomicU64::new(0),
@@ -542,6 +544,13 @@ impl NeroControlPlane {
             Err(e) => {
                 rep.errors += 1;
                 eprintln!("[hydrate_from_pg] sentinel.targets load failed: {e}");
+            }
+        }
+        match self.pg.load_sentinel_alerts().await {
+            Ok(alerts) => self.sentinel.alerts.restore(alerts),
+            Err(e) => {
+                rep.errors += 1;
+                eprintln!("[hydrate_from_pg] sentinel.alerts load failed: {e}");
             }
         }
         rep
@@ -975,12 +984,6 @@ fn default_gains() -> Vec<f64> {
 }
 
 #[derive(Debug, Deserialize)]
-struct WatchLogReq {
-    target: String,
-    lines: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
 struct SqlGuardReq {
     sql: String,
     #[serde(default = "default_sql_mode")]
@@ -1201,8 +1204,24 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
             "/api/v1/sentinel/targets/{name}/history",
             get(sentinel_inventory::target_history),
         )
+        .route("/api/v1/sentinel/alerts", get(sentinel_alerts::list_alerts))
+        .route(
+            "/api/v1/sentinel/alerts/{id}/acknowledge",
+            post(sentinel_alerts::acknowledge_alert),
+        )
+        .route(
+            "/api/v1/sentinel/alerts/{id}/resolve",
+            post(sentinel_alerts::resolve_alert),
+        )
+        .route(
+            "/api/v1/sentinel/notifications/test",
+            post(sentinel_alerts::test_notification),
+        )
         .route("/api/v1/sentinel/forecast", post(sentinel_forecast))
-        .route("/api/v1/sentinel/watch-log", post(sentinel_watch_log))
+        .route(
+            "/api/v1/sentinel/watch-log",
+            post(sentinel_alerts::watch_log),
+        )
         .route("/api/v1/sentinel/sql-guard", post(sentinel_sql_guard))
         .route("/api/v1/sentinel/hypopg-evaluate", post(sentinel_hypopg))
         .route("/api/v1/sentinel/ralph/decide", post(sentinel_ralph))
@@ -1350,7 +1369,7 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
     let gw_metrics = st.gateway.prometheus_metrics().await;
     let gpu_metrics = st.gpu.prometheus_metrics().await;
     let rtr_metrics = st.router.prometheus_metrics();
-    let target_metrics = st.sentinel_target_metrics();
+    let target_metrics = st.sentinel_target_metrics() + &st.sentinel_alert_metrics();
     let tps_last = st.observability.chat_tps_x100_last.load(Ordering::Relaxed) as f64 / 100.0;
     format!(
         "# HELP nero_api_requests_total Total HTTP requests handled by Rust nero-apid.\n\
@@ -1396,7 +1415,7 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
         st.http_requests_total.load(Ordering::Relaxed),
         st.list_missions().len(),
         st.artifacts.count(),
-        st.sentinel.watcher.list_incidents().len(),
+        st.sentinel.watcher.incidents_total(),
         st.observability.chat_requests_total.load(Ordering::Relaxed),
         st.observability.chat_tokens_total.load(Ordering::Relaxed),
         st.observability.chat_latency_ms_last.load(Ordering::Relaxed),
@@ -3025,13 +3044,6 @@ async fn sentinel_forecast(
     Json(req): Json<ForecastRequest>,
 ) -> Json<ForecastResult> {
     Json(st.sentinel.forecast(&req))
-}
-
-async fn sentinel_watch_log(
-    State(st): State<Arc<NeroControlPlane>>,
-    Json(req): Json<WatchLogReq>,
-) -> Json<Vec<ForensicIncident>> {
-    Json(st.sentinel.watch_logs(&req.target, &req.lines))
 }
 
 async fn sentinel_sql_guard(

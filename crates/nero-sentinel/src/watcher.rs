@@ -8,8 +8,13 @@
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::sync::RwLock;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    RwLock,
+};
 use uuid::Uuid;
+
+const MAX_INCIDENTS: usize = 1000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -41,7 +46,9 @@ pub struct LogForensicsWatcher {
     window_size: usize,
     dedup_window_secs: i64,
     rings: RwLock<HashMap<String, TargetRing>>,
-    incidents: RwLock<Vec<ForensicIncident>>,
+    /// The newest `MAX_INCIDENTS`; the alert book keeps what the operator has to see.
+    incidents: RwLock<VecDeque<ForensicIncident>>,
+    incidents_total: AtomicU64,
 }
 
 impl LogForensicsWatcher {
@@ -51,7 +58,8 @@ impl LogForensicsWatcher {
             window_size: window_size.clamp(10, 500),
             dedup_window_secs: dedup_window_secs.max(0),
             rings: RwLock::new(HashMap::new()),
-            incidents: RwLock::new(Vec::new()),
+            incidents: RwLock::new(VecDeque::new()),
+            incidents_total: AtomicU64::new(0),
         }
     }
 
@@ -107,6 +115,10 @@ impl LogForensicsWatcher {
         if !emitted.is_empty() {
             let mut store = self.incidents.write().unwrap_or_else(|e| e.into_inner());
             store.extend(emitted.iter().cloned());
+            let excess = store.len().saturating_sub(MAX_INCIDENTS);
+            store.drain(..excess);
+            self.incidents_total
+                .fetch_add(emitted.len() as u64, Ordering::Relaxed);
         }
         emitted
     }
@@ -115,7 +127,14 @@ impl LogForensicsWatcher {
         self.incidents
             .read()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// Incidents detected since the start.
+    pub fn incidents_total(&self) -> u64 {
+        self.incidents_total.load(Ordering::Relaxed)
     }
 }
 

@@ -32,4 +32,4 @@
 | `POST /api/v1/sentinel/targets` | Add or replace a target (admin) |
 | `POST /api/v1/sentinel/targets/{name}/check` | Check now (admin) |
 | `GET /api/v1/sentinel/targets/{name}/history` | Last readings |
-| `DELETE /api/v1/sentinel/targets/{name}` | Remove a target and its history (admin) |
+| `DELETE /api/v1/sentinel/targets/{name}` | Remove a target, its history and its alerts (admin) |

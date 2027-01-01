@@ -29,9 +29,11 @@ const IDENTITY_SQL: &str = "SELECT current_setting('server_version') AS version,
     (SELECT r.rolsuper FROM pg_roles r WHERE r.rolname = current_user) AS superuser, \
     pg_has_role(current_user, 'pg_monitor', 'USAGE') AS monitor";
 
+/// A short wait for a lock is normal, so only waits over 30 seconds count as blocked.
 const ACTIVITY_SQL: &str = "SELECT \
     count(*) FILTER (WHERE a.backend_type = 'client backend') AS clients, \
-    count(*) FILTER (WHERE a.wait_event_type = 'Lock') AS blocked, \
+    (SELECT count(DISTINCT l.pid) FROM pg_locks l \
+      WHERE NOT l.granted AND l.waitstart < now() - interval '30 seconds') AS blocked, \
     max(extract(epoch FROM now() - a.state_change)) \
       FILTER (WHERE a.state LIKE 'idle in transaction%')::float8 AS idle_secs \
     FROM pg_stat_activity a";

@@ -88,6 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     NeroControlPlane::spawn_cron_worker(Arc::clone(&control_plane));
     NeroControlPlane::spawn_gpu_sensor_poller(Arc::clone(&control_plane));
     NeroControlPlane::spawn_sentinel_collector(Arc::clone(&control_plane));
+    NeroControlPlane::spawn_sentinel_notifier(Arc::clone(&control_plane));
 
     let app = build_router(control_plane);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
