@@ -15,6 +15,77 @@ HTML = Path(__file__).resolve().parents[1] / "crates/nero-control-plane/src/stat
 
 @unittest.skipIf(sync_playwright is None, "optional Playwright browser checks")
 class ConsoleTests(unittest.TestCase):
+    def test_file_entry(self):
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 360, "height": 720})
+            page.route("https://**/*", lambda route: route.abort())
+            page.goto(HTML.as_uri())
+            self.assertFalse(page.locator(".shell").is_visible())
+            self.assertTrue(page.get_by_role("link", name="Apri Nero AI").is_visible())
+            self.assertEqual(page.locator("#localConsole").get_attribute("href"), "http://127.0.0.1:8000/")
+            browser.close()
+
+    def test_retry_after_lost_create_and_incomplete_stream(self):
+        keys = []
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/sessions") and req.method == "POST":
+                keys.append(req.headers.get("idempotency-key"))
+                if len(keys) == 1:
+                    route.abort()
+                else:
+                    route.fulfill(json={"id": "test", "title": "Retry"})
+            elif path.endswith("/chat/stream"):
+                route.fulfill(
+                    content_type="text/event-stream", body='event: delta\ndata: {"text":"Partial"}\n\n'
+                )
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page()
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.fill("#chatInput", "Hello")
+            for _ in range(2):
+                page.click("#send")
+                page.wait_for_function("!document.querySelector('#chatInput').readOnly")
+                self.assertEqual(page.input_value("#chatInput"), "Hello")
+            self.assertTrue(keys[0])
+            self.assertEqual(keys, [keys[0], keys[0]])
+            self.assertIn("Partial", page.inner_text("#chatLog"))
+            browser.close()
+
+    def test_create_timeout_unlocks_draft(self):
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page()
+            page.route("**/*", lambda route: route.fulfill(status=503, json={}))
+            page.route("http://localhost/", lambda route: route.fulfill(path=HTML, content_type="text/html"))
+            page.goto("http://localhost/")
+            page.evaluate("""() => {
+                const timeout = AbortSignal.timeout.bind(AbortSignal);
+                AbortSignal.timeout = ms => timeout(ms === 15000 ? 20 : ms);
+                window.keys = [];
+                window.fetch = (_, opts) => new Promise((resolve, reject) => {
+                    keys.push(opts.headers['Idempotency-Key']);
+                    opts.signal?.addEventListener('abort', () => reject(opts.signal.reason));
+                });
+            }""")
+            for draft in ["Hello", "Changed"]:
+                page.fill("#chatInput", draft)
+                page.click("#send")
+                page.wait_for_function("!document.querySelector('#chatInput').readOnly", timeout=2000)
+                self.assertEqual(page.input_value("#chatInput"), draft)
+            self.assertEqual(len(set(page.evaluate("window.keys"))), 2)
+            browser.close()
+
     def test_library(self):
         sessions = [
             {"id": str(i), "title": f"Chat {i}", "profile": "general", "event_count": 6} for i in range(25)
@@ -151,9 +222,9 @@ class ConsoleTests(unittest.TestCase):
                 };
             }""")
             page.fill("#ghostInput", "top secret prompt")
-            page.click("#view-vault .panel:first-child button.primary")
+            page.click("#ghostSend")
             page.wait_for_selector("#ghostLog:has-text('top secret prompt')")
-            page.click("#view-vault .panel:first-child button.danger")
+            page.click("#ghostPane button.danger")
             self.assertTrue(page.evaluate("window.__vaultAborted"))
             page.evaluate("window.__resolveLate && window.__resolveLate()")
             page.wait_for_timeout(150)
@@ -162,6 +233,73 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(page.evaluate("ghostHistory.length"), 0)
             self.assertEqual(page.input_value("#ghostInput"), "")
             self.assertEqual(errors, [])
+            browser.close()
+
+    def test_private_modes_use_separate_history_and_drafts(self):
+        requests = []
+
+        def respond(route):
+            path = urlsplit(route.request.url).path
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path == "/api/v1/chat":
+                data = route.request.post_data_json
+                requests.append(data)
+                route.fulfill(
+                    json={
+                        "reply": "reply-" + data["memory_mode"],
+                        "routed_agent": "local",
+                        "tool_traces": [],
+                    },
+                    headers={"x-nero-memory-persisted": "false", "x-nero-memory-mode": data["memory_mode"]},
+                )
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 360, "height": 740})
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.fill("#chatInput", "ordinary")
+            self.assertFalse(page.inner_text("#openNormal"))
+            self.assertTrue(page.get_attribute("#openNormal", "aria-label"))
+            self.assertTrue(page.is_visible("#openNormal svg"))
+            for mode in ("Ghost", "Blackbox"):
+                page.hover("#open" + mode)
+                self.assertTrue(page.is_visible("#" + mode.lower() + "Tip"))
+                page.keyboard.press("Escape")
+                self.assertFalse(page.is_visible("#" + mode.lower() + "Tip"))
+            self.assertTrue(page.is_visible("#openGhost"))
+            self.assertTrue(page.is_visible("#openBlackbox"))
+            page.click("#openBlackbox")
+            self.assertTrue(page.is_visible("#blackboxInput"))
+            self.assertFalse(page.is_visible("#ghostInput"))
+            page.click("#openNormal")
+            self.assertEqual(page.get_attribute("#openNormal", "aria-pressed"), "true")
+            self.assertEqual(page.input_value("#chatInput"), "ordinary")
+            page.click("#openGhost")
+            self.assertEqual(page.get_attribute("#openGhost", "aria-pressed"), "true")
+            page.fill("#ghostInput", "private")
+            page.press("#ghostInput", "Shift+Enter")
+            self.assertEqual(page.input_value("#ghostInput"), "private\n")
+            page.press("#ghostInput", "Enter")
+            page.wait_for_selector("#ghostLog .assistant")
+            page.fill("#ghostInput", "private draft")
+            page.get_by_role("button", name="Scollegata").click()
+            self.assertFalse(page.is_visible("#ghostLog"))
+            self.assertFalse(page.is_visible("#hubLaunch"))
+            page.fill("#blackboxInput", "isolated")
+            page.click("#blackboxSend")
+            page.wait_for_selector("#blackboxLog .assistant")
+            self.assertNotIn("private", page.inner_text("#blackboxLog"))
+            self.assertEqual([x["memory_mode"] for x in requests], ["secret_readonly", "detached"])
+            self.assertTrue(all(x["history"] == [] and not x["enable_tools"] for x in requests))
+            page.click("#blackboxPane button.danger")
+            page.get_by_role("button", name="Nascosta").click()
+            self.assertEqual(page.input_value("#ghostInput"), "private draft")
+            self.assertEqual(page.input_value("#chatInput"), "ordinary")
+            self.assertNotIn("private", page.evaluate("JSON.stringify(localStorage)"))
             browser.close()
 
     def test_goal_workflow(self):
@@ -212,7 +350,7 @@ class ConsoleTests(unittest.TestCase):
             page.goto("http://localhost/")
             page.fill("#chatInput", "Review change")
             page.select_option("#chatProfile", "coder")
-            page.click(".suggest button:nth-child(2)")
+            page.click('.suggest button:has([data-i18n="goal"])')
             self.assertEqual(page.input_value("#goalObjInput"), "Review change")
             page.fill("#goalLimit", "3")
             page.fill("#goalChecks", "check <b>a</b>\n\n")
@@ -296,7 +434,7 @@ class ConsoleTests(unittest.TestCase):
             page.goto("http://localhost/")
             page.fill("#chatInput", "pending draft")
             page.click("#recents button")
-            page.wait_for_selector("#chatLog strong")
+            page.wait_for_selector("#chatLog h3:has-text('answer')")
             self.assertNotIn("private", page.inner_text("#chatLog"))
             self.assertEqual(page.locator("#activeSessionBar em").count(), 0)
             page.fill("#chatInput", "continue")
@@ -317,7 +455,7 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(page.inner_text("#chatLog"), "")
             self.assertEqual(page.input_value("#chatInput"), "pending draft")
             page.fill("#chatInput", "")
-            page.click(".suggest button:first-child")
+            page.click('.suggest button:has([data-i18n="code"])')
             page.click("#options")
             page.uncheck("#chatToolsToggle")
             page.click("#send")
@@ -339,7 +477,7 @@ class ConsoleTests(unittest.TestCase):
             self.assertIn("interrotta", page.inner_text("#chatMeta"))
             self.assertEqual(page.input_value("#chatInput"), "hold")
             page.click(".new-chat")
-            page.click(".suggest button:nth-child(2)")
+            page.click('.suggest button:has([data-i18n="goal"])')
             self.assertTrue(page.locator("#goalObjInput").is_visible())
             self.assertFalse(page.locator("#toolExecArgs").is_visible())
             page.click("#langEn")

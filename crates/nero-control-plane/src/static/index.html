@@ -408,7 +408,7 @@
     h1 {font:600 clamp(28px,3vw,40px)/1.15 var(--font-display);letter-spacing:-.04em;margin:0}
     .compose {background:var(--surface-raised);border:1px solid var(--hairline-strong);padding:18px 16px 13px;border-radius:22px;position:relative;transition:border-color 150ms var(--ease-out)}
     .compose:focus-within {border-color:color-mix(in srgb,var(--ink) 33%,transparent)}
-    #chatInput {width:100%;resize:none;background:none;border:none;color:var(--ink);font:16px/1.6 var(--font-body);padding:0 5px;outline:none;min-height:64px;max-height:24dvh;box-shadow:none}
+    .compose textarea {width:100%;resize:none;background:none;border:none;color:var(--ink);font:16px/1.6 var(--font-body);padding:0 5px;outline:none;min-height:64px;max-height:24dvh;box-shadow:none}
     #chatInput::placeholder {color:var(--muted)}
     .command-row,.empty .suggest {display:flex;align-items:center;gap:8px}
     .command-row select {background:transparent;color:var(--ink);width:auto;max-width:35%;border:0;font:500 13px var(--font-body);text-overflow:ellipsis;padding:7px 3px;cursor:pointer}
@@ -419,7 +419,7 @@
     #skills {position:absolute;bottom:55px;left:12px;padding:16px;background:var(--surface);border:1px solid var(--hairline-strong);border-radius:12px;max-width:94%;max-height:32dvh;overflow:auto;z-index:5}
     #skills input {width:auto;accent-color:var(--vermilion)}
     #activeSkillChips {margin:10px 0 0}
-    #send {margin-left:auto;height:38px;width:38px;border:0;border-radius:50%;display:grid;place-items:center;padding:0;flex:none}
+    .compose button.primary {margin-left:auto;height:38px;width:38px;border:0;border-radius:50%;display:grid;place-items:center;padding:0;flex:none}
     #send .ico {stroke-width:2.2;width:21px;height:21px}
     #send:disabled {opacity:.5;cursor:wait}
     #disconnect {margin-left:auto;border-radius:50%;width:38px;height:38px;display:grid;place-items:center}
@@ -557,9 +557,160 @@
     .know-list {display:grid;gap:6px;justify-items:start;margin:6px 0 0;font-size:13.5px}
     @media(max-width:900px) {.know,.know.cloud {grid-template-columns:minmax(0,1fr)} .know-tree {max-height:44vh} .know-cloud {height:56vh;min-height:300px}}
 
+    #localEntry {margin:auto;max-width:32rem;padding:28px;line-height:1.55}
+    #localEntry p {color:var(--muted)}
+    #localConsole {display:inline-block;text-decoration:none;padding:10px 18px;border-radius:10px;background:var(--vermilion);color:white}
+    #localConsole:hover {background:var(--vermilion-hover)}
+    body.local-file {display:grid;min-height:100dvh;overflow:auto}
+    body.local-file > :not(#localEntry) {display:none!important}
+    .workspace:has(#view-vault.active) {--tone:#7db9ff;background:radial-gradient(ellipse at 50% 46%,color-mix(in srgb,var(--tone) 14%,transparent),transparent 72%),var(--canvas)}
+    .workspace:has(#view-vault.active[data-mode="blackbox"]) {--tone:#fe7949;background:radial-gradient(ellipse at 50% 100%,#eb4a1a12,transparent 65%),var(--canvas)}
+    .workspace:has(#view-vault.active) .topbar {background:transparent}
+    .content:has(#view-vault.active) {max-width:856px;padding:0 min(4vw,36px)}
+    #view-vault.active {height:calc(100dvh - 62px);display:flex;flex-direction:column;padding:8px 0 16px}
+    .vault-switch {display:flex;flex:none;gap:3px;align-self:center;border:1px solid var(--hairline-strong);padding:3px;border-radius:24px;background:var(--surface);margin-left:auto}
+    .vault-switch button:hover {background:var(--surface-raised);color:var(--ink)}
+    .vault-switch #openGhost .ico {color:#74aeef}
+    .vault-switch #openBlackbox .ico {color:#fa8054}
+    .vault-switch {position:relative;--normal-tone:color-mix(in srgb,var(--ink) 12%,var(--surface))}
+    .vault-switch #openNormal[aria-pressed=true] {background:var(--normal-tone);color:var(--ink)}
+    .vault-switch #openNormal[aria-pressed=true] .ico {color:var(--ink)}
+    .mode-tip {position:absolute;top:calc(100% + 10px);right:0;width:min(290px,calc(100vw - 24px));padding:12px 15px;border:1px solid #f76060;border-radius:12px;background:#781e29;color:#fff4f4;box-shadow:0 10px 24px #0004;line-height:1.55;font-size:13px;font-weight:500;pointer-events:auto}
+    .mode-tip::before {content:"";position:absolute;bottom:100%;left:0;right:0;height:12px}
+    .mode-tip::after {content:"";position:absolute;top:-6px;right:53px;width:10px;height:10px;background:#781e29;border:solid #f76060;border-width:1px 0 0 1px;transform:rotate(45deg)}
+    #ghostTip::after {right:161px}
+    .topbar #topViewTitle {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    @media(max-width:600px){
+      .vault-switch button {gap:4px;padding:6px 7px;font-size:12px}
+      .workspace .topbar:has(.vault-switch:not([hidden])) {padding:8px 6px;gap:2px}
+      .topbar:has(.vault-switch:not([hidden])) #activeSessionBar {display:none}
+      .topbar:has(.vault-switch:not([hidden])) > button:last-child {display:none}
+    }
+    @media(max-width:395px){
+      .topbar:has(.vault-switch:not([hidden])) #topViewTitle {display:none}
+      .topbar .vault-switch button {padding:6px;font-size:11px;gap:3px}
+      .topbar .vault-switch .ico {width:18px}
+    }
+    .vault-switch button {display:flex;align-items:center;gap:6px;border:0;border-radius:22px;background:transparent;color:var(--muted);font-size:13px;padding:8px 12px}
+    .vault-switch [aria-pressed=true] {color:var(--ink);background:color-mix(in srgb,var(--tone) 18%,var(--surface))}
+    .vault-switch .ico {width:22px;height:20px;stroke-width:2}
+    .vault-switch [aria-pressed=true] .ico,.private-chat .welcome .ico {color:var(--tone)}
+    .private-chat:not([hidden]) {display:flex;flex-direction:column;justify-content:center;flex:1;min-height:0}
+    .private-chat .welcome .ico {width:56px;height:50px;stroke-width:1.75}
+    .private-chat .compose {border-color:color-mix(in srgb,var(--tone) 36%,var(--hairline))}
+    .private-chat .compose:focus-within {border-color:var(--tone)}
+    .private-chat .danger {font-size:12px}
+    .private-chat .chat-log {flex:1;min-height:0;max-height:none;background:none;border:0;padding:16px 6px;gap:24px}
+    .private-chat.empty .chat-log {display:none}
+    .private-chat .msg {flex-shrink:0}
+    .private-chat .msg.user {border-radius:18px;padding:12px 18px;max-width:85%}
+    .private-chat .msg.assistant {max-width:100%;padding:0;border:0;background:none}
+    .private-chat .msg-body {font-size:16px;line-height:1.65}
+    .vault-proof {text-align:center;line-height:1.5}
+    .vault-proof:empty {display:none}
+    .vault-proof {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;font-size:12px;margin-top:6px}
+    @media(max-width:480px){.vault-switch button{padding:7px 8px;font-size:12px}.private-chat .welcome{gap:8px}.private-chat h1{font-size:25px}}
+    #hubDialog {max-width:min(660px,96vw);width:100%;max-height:92dvh;background:var(--surface);color:var(--ink);border:1px solid var(--hairline-strong);padding:22px;border-radius:22px;box-shadow:0 20px 70px #0005}
+    #hubDialog::backdrop {background:#08090bc2;backdrop-filter:blur(5px)}
+    #hubDialog header,#hubDialog footer {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    #hubDialog strong {font:600 22px var(--font-display);margin-right:auto}
+    #hubDialog small,#hubDialog p,#hubDialog label {font-size:13px;color:var(--muted);line-height:1.55}
+    #hubDialog select,#hubDialog textarea {display:block;width:100%;margin:7px 0 12px}
+    #hubDialog textarea {resize:vertical;min-height:84px;font:15px/1.5 var(--font-body)}
+    #hubDialog footer small {margin-right:auto}
+    #hubDialog a {color:var(--ink)}
+    #hubLog {max-height:28dvh;overflow:auto;scrollbar-width:thin;margin-top:12px}
+    #hubLog article {padding:12px 0;border-top:1px solid var(--hairline);overflow-wrap:anywhere;line-height:1.55}
+    #hubLog small {display:block;margin-bottom:3px}
+    #hubDialog button:disabled {opacity:.55;cursor:not-allowed}
+    #hubLaunch {border-radius:20px;gap:6px;border-color:var(--hairline-strong);padding:7px 10px}
+    @media(max-width:500px){#hubLaunch span{display:none}#hubDialog{padding:14px}}
+    @media(max-width:500px){
+      .topbar:has(.vault-switch:not([hidden])) #topViewTitle {display:none}
+      .topbar .vault-switch button {gap:3px;padding:7px 5px;font-size:12px}
+      .topbar .vault-switch .ico {width:18px}
+      #ghostTip::after {right:128px}
+      #blackboxTip::after {right:40px}
+    }
+    @media(max-width:370px){
+      .topbar .vault-switch button {font-size:11px;padding-inline:4px}
+
+      #ghostTip::after {right:111px}
+    }
+    #view-agents{max-width:760px;margin:3vh auto;overflow-wrap:anywhere}
+    #view-agents [hidden]{display:none!important}
+    #view-agents .panel{border:0;background:none;box-shadow:none;padding:0;margin:0}
+    #view-agents .panel-head{flex-wrap:wrap;gap:8px;margin-bottom:0;border:0}
+    #view-agents h1{font-size:23px}
+    #view-agents :is(small,p){color:var(--muted);font-size:13px;line-height:1.55}
+    #view-agents p:empty{display:none}
+    #view-agents details{border-top:1px solid var(--hairline)}
+    #view-agents summary,.vault-proof summary{cursor:pointer;color:var(--muted);padding:14px 0;font-size:14px}
+    .vault-proof summary{padding:3px;font-size:12px}
+    .privacy-tabs{display:flex;gap:clamp(12px,4vw,32px);border-bottom:1px solid var(--hairline);margin:18px 0 24px}
+    .privacy-tabs button{font-size:14px;white-space:normal;border:0;border-bottom:2px solid transparent;padding:12px 0;border-radius:0;color:var(--muted);background:none}
+    .privacy-tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--vermilion)}
+    #advisor{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    #advisor label{min-width:0;font-size:14px}
+    #advisor select{display:block;width:100%;margin-top:7px}
+    #advisor details{grid-column:1/-1;border:0}
+    #advisor summary{padding:0}
+    #askPlan{justify-self:start}
+    #localCheck{border:none;width:100%;height:258px}
+    .agent-layout{margin-bottom:28px}
+    #directWarn,.sharing-warning{padding-left:12px;border-left:2px solid var(--vermilion);font-size:13px}
+    @media(max-width:540px){#advisor{grid-template-columns:1fr}.privacy-tabs button{font-size:13px}}
+    .agent-actions,#agentModes,#agentMembers {display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+    #agentModes button,#agentMembers label {border-radius:18px;padding:8px 11px;font-size:13px}
+    #agentModes button[aria-pressed=true],#agentMembers label:has(:checked) {background:var(--surface-raised);border-color:#e65330}
+    #agentMembers label {display:flex;gap:6px;align-items:center;cursor:pointer;border:1px solid var(--hairline-strong)}
+    #agentMembers input {width:auto;margin:0;accent-color:#e65330}
+    #agentTask,#agentLead {width:100%;margin:12px 0;resize:vertical;font:inherit}
+    #agentEdges,#agentHistory {max-height:420px;overflow:auto}
+    #view-agents article {padding:11px 0;border-top:1px solid var(--hairline);font-size:14px;line-height:1.55}
+    #view-agents article small {display:block}
+    #agentEdges b {color:#e65330;padding:0 8px}
+    #agentEdges i {display:block;height:3px;background:#e65330;border-radius:4px;margin-top:7px}
+
+    #startServices{display:flex;align-items:center;gap:7px;flex-shrink:0;padding:8px 11px;border:1px solid var(--hairline);border-radius:24px;color:var(--ink);background:var(--surface);font-size:13px}
+    #startServices svg{color:#d94e28;width:17px;height:17px}
+    #startServices:hover{background:var(--surface-raised)}
+    #startServices[aria-busy] svg{color:#c27d16}
+    #serviceDialog{box-sizing:border-box;width:min(430px,93vw);max-height:85dvh;padding:22px;border-radius:20px;border:1px solid var(--hairline);background:var(--surface);color:var(--ink);overflow:auto}
+    #serviceDialog::backdrop{background:#0009}
+    #serviceDialog header,#serviceList li{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    #serviceDialog p,#serviceList span{color:var(--muted);font-size:13px}
+    #serviceList{padding:0;list-style:none;font-size:14px}
+    #serviceList li{border-top:1px solid var(--hairline);padding:7px 0}
+    #serviceList [data-state=running]{color:#52b993}
+    #serviceList [data-state=failed]{color:#fa8054}
+    #serviceKey{max-width:100%}
+    @media(max-width:900px){#startServices span{display:none}#startServices{padding:7px}}
+    @media(max-width:400px){.topbar .vault-switch button{padding-inline:3px}.workspace .topbar #startServices{padding:4px;border:0}}
+    .chat-log{scrollbar-color:var(--hairline-strong) transparent;scrollbar-width:thin}
+    .msg-body.formatted{white-space:normal;overflow-wrap:anywhere}
+    .private-chat .msg-meta{display:none}
+    .chat-log .msg.assistant{min-width:0}
+    .chat-log .table-scroll{overflow:auto;max-width:100%;margin:1em 0;scrollbar-width:thin}
+    .formatted table{border-collapse:collapse;min-width:100%;font-size:.94em;font-family:inherit}
+    .formatted :is(td,th){border:0;border-bottom:1px solid var(--hairline);text-align:left;vertical-align:top;padding:9px 16px 9px 0;color:var(--ink);font:inherit;white-space:normal;min-width:7em}
+    .formatted th{font-weight:650;border-color:var(--hairline-strong);text-transform:none;letter-spacing:normal}
+    .formatted h3{margin:1.3em 0 .4em;font-size:1.16em;line-height:1.4;letter-spacing:-.015em}
+    .formatted p,.formatted ul,.formatted ol{margin:.5em 0}
+    .formatted ul,.formatted ol{padding-left:1.5em}
+    .formatted li+li{margin-top:.28em}
+    .formatted ul>li::marker{color:#eb6943}
+    .formatted>:first-child{margin-top:0}
+    .formatted code{background:var(--surface-raised);border-radius:5px;padding:2px 5px;font-size:.9em}
+    .formatted pre{padding:16px;background:var(--surface);overflow:auto;border-radius:10px;font-size:14px;white-space:pre}
   </style>
 </head>
 <body>
+  <main id="localEntry" hidden>
+    <h1>NERO AI</h1>
+    <p id="localHint">This HTML file cannot connect to your chats. Start the local service, then open the console.</p>
+    <a class="primary" id="localConsole" href="http://127.0.0.1:8000/" rel="noreferrer">Open Nero AI ↗</a>
+  </main>
   <div class="shell">
     <aside class="rail">
       <div>
@@ -569,6 +720,7 @@
         <button class="nav-btn search" onclick="openPalette()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 0-14 0 7 7 0 1 0 14 0m-2 5 6 6"/></svg><span data-i18n="commands"></span><kbd>Ctrl K</kbd></button>
         <div class="rail-section-label" data-i18n="workspace"></div>
         <nav class="nav-group" aria-label="Workspace">
+          <button class="nav-btn" data-view="agents" onclick="switchView('agents',this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M12 8v4m-7 3v-3h14v3"/></svg><span data-i18n="page_agents">Agents</span></button>
           <button class="nav-btn" data-view="console" onclick="switchView('console', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a5 5 0 0 1-5 5H8l-5 3V8a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5z"/></svg><span data-i18n="page_console">Chat</span><span class="nav-count" id="navChatCount"></span></button>
           <button class="nav-btn" data-view="memory" onclick="switchView('memory', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z M3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span data-i18n="page_memory">Memory</span></button>
           <button class="nav-btn" data-view="knowledge" onclick="switchView('knowledge', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 6.5m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M18.5 8m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M11 18m-2.5 0a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M8 6.8l8 .9 M6.5 8.8l3.5 7 M17.2 10.2l-4.7 5.8"/></svg><span data-i18n="page_knowledge">Knowledge</span></button>
@@ -604,7 +756,14 @@
         <strong id="topViewTitle"></strong>
         <span id="activeSessionBar"></span>
         <button id="safety" onclick="switchView('governance')" hidden></button>
-        <button class="bare" onclick="switchView('vault')" data-label="page_vault"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg></button>
+        <button id="startServices" data-label="boot" onclick="serviceBusy?el('serviceDialog').showModal():startServices()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v10M6.5 5.5a9 9 0 1 0 11 0"/></svg><span data-i18n="boot"></span></button>
+        <div class="vault-switch">
+          <button id="openNormal" onclick="switchView('console');el('chatInput').focus()" aria-pressed="true" aria-label="Normal"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 17v-6l6 6v-6"/></svg></button>
+          <div class="mode-tip" role="tooltip" id="ghostTip" data-i18n="ghostHint" hidden></div>
+          <div class="mode-tip" role="tooltip" id="blackboxTip" data-i18n="blackboxHint" hidden></div>
+          <button id="openGhost" onclick="openPrivate('ghost')" aria-pressed="false"><svg viewBox="0 0 32 32" class="ico" aria-hidden="true"><rect x="6" y="13" width="20" height="16" rx="4"/><path d="M10 13V9a6 6 0 0 1 12 0v4M16 20v3"/><circle cx="16" cy="19" r="1"/></svg><span data-i18n="hiddenChat"></span></button>
+          <button id="openBlackbox" onclick="openPrivate('blackbox')" aria-pressed="false"><svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><path d="M6 22a10 10 0 1 1 13 0v5H6zM10 27v-3m5 3v-3m-3-7 1 2M19 25c7 0 5-6 10-6M29 15v8h2a4 4 0 0 0 0-8zM35 17h3m-3 4h3M29 10l1-4m5 6 3-3m-13 3-2-3"/><g fill="currentColor" stroke="none"><circle cx="8.5" cy="14" r="2.4"/><circle cx="16.5" cy="14" r="2.4"/></g></svg><span data-i18n="detachedChat"></span></button>
+        </div>
         <button class="bare" onclick="switchView('dashboard')" data-label="page_dashboard"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z"/></svg></button>
       </header>
       <div class="content">
@@ -616,6 +775,7 @@
           <div class="compose">
             <textarea rows="2" id="chatInput" data-i18n-ph="ask" data-label="ask"></textarea>
             <div class="command-row">
+              <button id="hubLaunch" class="bare" onclick="openHub()" aria-label="Nero Hub" title="Nero Hub"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M12 8v4m-7 3v-3h14v3"/></svg><span>Hub</span></button>
               <button class="bare" id="options" aria-expanded="false" aria-controls="skills" data-label="options"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 0-4 0 2 2 0 1 0 4 0m8 10a2 2 0 1 0-4 0 2 2 0 1 0 4 0"/></svg><span id="skillCount"></span></button>
               <select id="chatProfile" aria-label="Model">
                   <option value="auto">Auto</option>
@@ -639,6 +799,7 @@
             </div>
           </div>
           <div class="suggest">
+            <button onclick="switchView('agents')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="M12 8v4m-7 3v-3h14v3"/></svg><span data-i18n="page_agents"></span></button>
             <button onclick="codePrompt()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span data-i18n="code"></span></button>
             <button onclick="jump('goalObjInput')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4 9-9m0 0v4m0-4h-4"/></svg><span data-i18n="goal"></span></button>
             <button onclick="jump('toolExecName')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M7 9l3 3-3 3m6 0h4"/></svg><span data-i18n="tools"></span></button>
@@ -685,6 +846,49 @@
           </div>
         </section>
 
+        <section id="view-agents" class="view">
+          <div class="panel-head"><h1>Nero Hub</h1><div class="agent-actions"><button onclick="switchView('console');openHub()" data-i18n="direct"></button><button onclick="loadAgents()" data-i18n="hubRefresh"></button></div></div>
+          <p id="agentStatus" role="status"></p>
+          <label id="agentConnect" hidden><span data-i18n="connectHub"></span> <input type="file" accept=".html" onchange="connectHub(this)"></label>
+          <div class="privacy-tabs" role="group" data-label="sharing">
+            <button id="policyAdvice" onclick="setPolicy('advice')" aria-pressed="true"><b data-i18n="protected"></b></button>
+            <button id="policyLocal" onclick="setPolicy('local')" aria-pressed="false"><b data-i18n="onlyLocal"></b></button>
+            <button id="policyDirect" onclick="setPolicy('direct')" aria-pressed="false"><b data-i18n="directTeam"></b></button>
+          </div>
+          <div class="agent-layout" id="privateLab">
+            <div class="panel" id="advisor">
+
+              <label><span data-i18n="advisor"></span><select id="adviceTarget" onchange="previewPlan()"></select></label>
+              <label><span data-i18n="intent"></span><select id="intent" onchange="previewPlan()"><option value="quality" data-i18n="quality"></option><option value="import" data-i18n="importTest"></option><option value="stats" data-i18n="stats"></option></select></label>
+              <details><summary data-i18n="outbound"></summary><p id="planPreview"></p></details>
+              <button class="primary" id="askPlan" onclick="askPlan()" disabled data-i18n="askPlan"></button>
+              <p id="planStatus" role="status"></p>
+            </div>
+            <div class="panel" id="filePane" hidden>
+              <p data-i18n="fileScope"></p>
+              <iframe id="localCheck" sandbox="allow-scripts" referrerpolicy="no-referrer" title="NERO · JSON"></iframe>
+            </div>
+          </div>
+          <p id="directWarn" hidden data-i18n="freeText"></p>
+          <div class="agent-layout" id="teamPanel" hidden>
+            <div class="panel">
+              <div id="agentModes">
+                <button onclick="chooseTeam('team')" aria-pressed="true">Multi-agent</button>
+                <button onclick="chooseTeam('orchestra')" data-i18n="orchestra"></button>
+                <button onclick="chooseTeam('master')">Multi-master</button>
+              </div>
+              <p id="agentGuide"></p>
+              <div id="agentMembers"></div>
+              <label id="agentLeadBox" hidden><span data-i18n="lead"></span><select id="agentLead" onchange="teamControls()"></select></label>
+              <textarea rows="3" id="agentTask" maxlength="140" data-i18n-ph="hubOrder" oninput="teamControls()"></textarea>
+              <div class="agent-actions"><button class="primary" id="agentSend" onclick="dispatchTeam()" disabled data-i18n="dispatch"></button><small id="agentCount"></small></div>
+              <p id="agentOutcome" role="status"></p>
+
+            </div>
+            </div>
+          <details id="agentEdgesBox"><summary data-i18n="exchanges"></summary><div id="agentEdges"></div></details>
+          <details id="agentHistoryBox"><summary data-i18n="hubHistory"></summary><div id="agentHistory"></div></details>
+        </section>
         <section id="view-dashboard" class="view">
           <div class="panel-head"><h1 data-i18n="overview"></h1><button onclick="refreshAll()" data-i18n="btn_refresh"></button></div>
           <p id="syncState" role="status"></p>
@@ -749,66 +953,32 @@
           </div>
         </section>
 
-        <!-- VIEW 2: PRIVATE VAULT — GHOST (SECRET READ-ONLY) & BLACKBOX (COMPLETELY DETACHED) -->
-        <section id="view-vault" class="view">
-          <div class="grid-even">
-            <!-- GHOST: SECRET READ-ONLY -->
-            <div class="panel">
-              <div class="panel-head">
-                <h2 data-i18n="ghost_title">Ghost Mode — Secret Read-Only</h2>
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <span class="pill warn" data-i18n="ghost_badge">READ: YES · WRITE: 0</span>
-                  <button class="danger" onclick="burnVault('ghost')" data-i18n="btn_burn">Burn RAM</button>
-                </div>
+        <section id="view-vault" class="view" data-mode="ghost">
+          <div id="ghostPane" class="private-chat empty" >
+            <div class="welcome"><svg viewBox="0 0 32 32" class="ico" aria-hidden="true"><rect x="6" y="13" width="20" height="16" rx="4"/><path d="M10 13V9a6 6 0 0 1 12 0v4M16 20v3"/><circle cx="16" cy="19" r="1"/></svg><h1 data-i18n="hiddenChat"></h1></div>
+            <div id="ghostLog" class="chat-log" role="log"></div>
+            <div class="compose">
+              <textarea rows="2" autocomplete="off" spellcheck="false" id="ghostInput" data-i18n-ph="ask" data-label="ask" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();sendVaultChat('ghost')}"></textarea>
+              <div class="command-row">
+                <select id="ghostProfile" aria-label="Model"><option value="general">Core</option><option value="coder">Engineer</option><option value="reflex">Reflex</option></select>
+                <button class="bare danger" onclick="burnVault('ghost')" data-i18n="clearLocal"></button>
+                <button id="ghostSend" class="primary" data-label="btn_send" onclick="sendVaultChat('ghost')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
               </div>
-              <div class="vault-banner ghost">
-                <div class="muted" data-i18n="ghost_desc">
-                  Reads NERO's 10D memory so it still knows your projects &amp; preferences, but saves NOTHING (0 memory writes, 0 Phoenix traces, 0 cache, 0 localStorage). memory_write is hard-blocked by PreToolUse hook.
-                </div>
-              </div>
-              <div id="ghostLog" class="chat-log">
-                <div class="muted" data-i18n="ghost_empty">Ghost session ready in volatile RAM only. Nothing you type here is persisted on disk, PG19, Qdrant, or Phoenix.</div>
-              </div>
-              <div class="form-inline" style="margin-bottom:0;">
-                <input id="ghostInput" style="flex:1 1 100%;min-width:0;" placeholder="Ask privately (reads memory, saves nothing)..." data-i18n-ph="ph_ghost" onkeydown="if(event.key==='Enter') sendVaultChat('ghost')" />
-                <select id="ghostProfile" style="flex:1 1 150px;max-width:220px;">
-                  <option value="general">Core</option>
-                  <option value="coder">Engineer</option>
-                  <option value="reflex">Reflex</option>
-                </select>
-                <button class="primary" onclick="sendVaultChat('ghost')" data-i18n="btn_send">Send</button>
-              </div>
-              <div id="ghostProof" class="proof-bar" data-i18n="proof_wait">Backend proof headers will appear here after your first turn.</div>
             </div>
-
-            <!-- BLACKBOX: COMPLETELY DETACHED -->
-            <div class="panel">
-              <div class="panel-head">
-                <h2 data-i18n="bb_title">Blackbox Mode — Completely Detached</h2>
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <span class="pill vermilion" data-i18n="bb_badge">READ: 0 · WRITE: 0 · ISOLATED</span>
-                  <button class="danger" onclick="burnVault('blackbox')" data-i18n="btn_burn">Burn RAM</button>
-                </div>
+            <div class="vault-proof" role="status" id="ghostProof"></div>
+          </div>
+          <div id="blackboxPane" class="private-chat empty" hidden>
+            <div class="welcome"><svg class="ico" viewBox="0 0 40 32" aria-hidden="true"><path d="M6 22a10 10 0 1 1 13 0v5H6zM10 27v-3m5 3v-3m-3-7 1 2M19 25c7 0 5-6 10-6M29 15v8h2a4 4 0 0 0 0-8zM35 17h3m-3 4h3M29 10l1-4m5 6 3-3m-13 3-2-3"/><g fill="currentColor" stroke="none"><circle cx="8.5" cy="14" r="2.4"/><circle cx="16.5" cy="14" r="2.4"/></g></svg><h1 data-i18n="detachedChat"></h1></div>
+            <div id="blackboxLog" class="chat-log" role="log"></div>
+            <div class="compose">
+              <textarea rows="2" autocomplete="off" spellcheck="false" id="blackboxInput" data-i18n-ph="ask" data-label="ask" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();sendVaultChat('blackbox')}"></textarea>
+              <div class="command-row">
+                <select id="blackboxProfile" aria-label="Model"><option value="general">Core</option><option value="coder">Engineer</option><option value="reflex">Reflex</option></select>
+                <button class="bare danger" onclick="burnVault('blackbox')" data-i18n="clearLocal"></button>
+                <button id="blackboxSend" class="primary" data-label="btn_send" onclick="sendVaultChat('blackbox')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
               </div>
-              <div class="vault-banner blackbox">
-                <div class="muted" data-i18n="bb_desc">
-                  100% air-gapped from NERO's memory, profile, and history. Reads ZERO memory, writes ZERO episodes/traces/cache, and hard-blocks ALL memory_* tools at hook priority 1.
-                </div>
-              </div>
-              <div id="blackboxLog" class="chat-log">
-                <div class="muted" data-i18n="bb_empty">Detached Blackbox ready in volatile RAM only. Zero memory context in, zero memory or traces out.</div>
-              </div>
-              <div class="form-inline" style="margin-bottom:0;">
-                <input id="blackboxInput" style="flex:1 1 100%;min-width:0;" placeholder="Stateless prompt (zero memory read or write)..." data-i18n-ph="ph_bb" onkeydown="if(event.key==='Enter') sendVaultChat('blackbox')" />
-                <select id="blackboxProfile" style="flex:1 1 150px;max-width:220px;">
-                  <option value="general">Core</option>
-                  <option value="coder">Engineer</option>
-                  <option value="reflex">Reflex</option>
-                </select>
-                <button class="primary" onclick="sendVaultChat('blackbox')" data-i18n="btn_send">Send</button>
-              </div>
-              <div id="blackboxProof" class="proof-bar" data-i18n="proof_wait">Backend proof headers will appear here after your first turn.</div>
             </div>
+            <div class="vault-proof" role="status" id="blackboxProof"></div>
           </div>
         </section>
 
@@ -1189,6 +1359,28 @@
   </div>
 
   <!-- Cmd+K Command Palette -->
+  <dialog id="serviceDialog" aria-labelledby="serviceTitle">
+    <header><strong id="serviceTitle" data-i18n="boot"></strong><button class="bare" onclick="el('serviceDialog').close()" data-label="hubClose">✕</button></header>
+    <p data-i18n="bootInfo"></p><strong id="serviceState" role="status"></strong>
+    <ul id="serviceList"></ul>
+    <input id="serviceKey" type="file" accept=".html" onchange="authorizeServices(this)" hidden>
+    <button id="serviceRetry" class="primary" data-i18n="bootRetry" onclick="startServices()" hidden></button>
+  </dialog>
+  <dialog id="hubDialog" aria-labelledby="hubName">
+    <header><strong id="hubName">Nero Hub</strong><button onclick="readHub()" data-i18n="hubRefresh"></button><button onclick="el('hubDialog').close()" data-label="hubClose">✕</button></header>
+    <p id="hubNotice" role="status"></p>
+    <a id="hubLocal" href="http://127.0.0.1:8786/" rel="noreferrer" hidden data-i18n="hubLocal"></a>
+    <div id="hubBody" hidden>
+      <label for="hubTarget" data-i18n="hubTarget"></label>
+      <select id="hubTarget" onchange="selectRoute()"></select>
+      <p id="hubDetail"></p>
+      <p class="sharing-warning" data-i18n="freeText"></p>
+      <textarea id="hubOrder" maxlength="240" rows="3" autocomplete="off" data-label="hubOrder" data-i18n-ph="hubOrder" oninput="hubControls()"></textarea>
+      <footer><small id="hubCount"></small><button onclick="copyDraft()" id="hubCopy" data-i18n="hubCopy"></button><button class="primary" id="hubSubmit" onclick="sendHub()"></button></footer>
+      <p data-i18n="hubHistory"></p>
+      <div id="hubLog"></div>
+    </div>
+  </dialog>
   <div id="paletteBackdrop" class="palette-backdrop" onclick="if(event.target===this) closePalette()">
     <div class="palette">
       <input id="paletteQuery" placeholder="Type a command (e.g. vault, ghost, blackbox, tools, sync, EN, IT)..." oninput="renderPalette()" />
@@ -1197,6 +1389,34 @@
   </div>
 
   <script>
+    if (location.protocol==='file:') {
+      document.body.classList.add('local-file');
+      document.getElementById('localEntry').hidden=false;
+      if (navigator.language.startsWith('it')) {
+        document.documentElement.lang='it';
+        document.getElementById('localHint').textContent='Questo file HTML non può accedere alle chat. Avvia il servizio locale e apri la console.';
+        document.getElementById('localConsole').textContent='Apri Nero AI ↗';
+      }
+    }
+    if (location.hostname==='127.0.0.1' && (location.port==='8000' ||
+        location.hash.startsWith('#hub=') || sessionStorage.getItem('nero-console-access'))) {
+      if (location.hash.startsWith('#hub=')) {
+        const key=location.hash.slice(5);
+        history.replaceState(null,'','/');
+        if (/^[A-Za-z0-9_-]{43}$/.test(key)) sessionStorage.setItem('nero-console-access',key);
+      }
+      const request=window.fetch.bind(window);
+      window.fetch=(url,options={})=>{
+        if (typeof url!=='string' || (url!=='/hub' && !url.startsWith('/api/v1/'))) return request(url,options);
+        if(location.port==='8000'){
+          if(url!=='/hub')return request(url,options);
+          url='http://127.0.0.1:8786/hub';
+        }
+        const headers=new Headers(options.headers);
+        headers.set('X-Console-Key',sessionStorage.getItem('nero-console-access')||'');
+        return request(url,{...options,headers,redirect:'error'});
+      };
+    }
     let localDomain = '';
     const onLocalDomain = () => localDomain && ('.' + location.hostname).endsWith('.' + localDomain);
 
@@ -1289,7 +1509,7 @@
       }
     };
 
-    let currentLang = localStorage.getItem('nero_lang') || (navigator.language.startsWith('it') ? 'it' : 'en');
+    let currentLang = (location.protocol!=='file:' && localStorage.getItem('nero_lang')) || (navigator.language.startsWith('it') ? 'it' : 'en');
     let killSwitchEnabled = false;
     let activeLetter = '';
     let chatTurns = 0;
@@ -1470,8 +1690,77 @@
       f_not_encrypted:'Connessione non cifrata',
       offline:'Offline · Verifica la connessione',noData:'Nessun campione',locked:'Azioni sospese'
     });
+    Object.assign(I18N.it,{hiddenChat:'Nascosta',detachedChat:'Scollegata',clearLocal:'Cancella chat',cleared:'Chat rimossa da questa pagina.',ghostHint:'Può leggere la memoria di NERO senza aggiornarla. Strumenti disattivati.',blackboxHint:'Senza memoria di NERO né strumenti. Il modello riceve i messaggi di questa chat.'});
+    Object.assign(I18N.en,{hiddenChat:'Hidden',detachedChat:'Detached',clearLocal:'Clear chat',cleared:'Chat removed from this page.',ghostHint:'Reads NERO memory without updating it. Tools are off.',blackboxHint:'No NERO memory or tools. The model receives messages from this chat.'});
+    Object.assign(I18N.it, {
+      hubRefresh:"Aggiorna",
+      hubClose:"Chiudi",
+      hubLocal:"Apri la console con Hub ↗",
+      hubTarget:"Agente e sessione",
+      hubOrder:"Scrivi un ordine su una sola riga, senza segreti…",
+      hubCopy:"Usa bozza",
+      hubHistory:"Messaggi",
+      hubWake:"Riprendi e invia",
+      hubSend:"Invia",
+      hubChoose:"Scegli un destinatario",
+      hubHelp:"Solo il testo qui sotto verrà inviato. La cronologia della chat resta separata.",
+      hub_mail:"Recapito nella posta dell’agente. Non apre l’app.",
+      hub_knock:"Richiesta alla sessione registrata. Serve un agente in ascolto.",
+      hub_desktop:"Il bridge chiederà ad Antigravity di riprendere la conversazione associata al progetto.",
+      hub_history:"Sessione non disponibile per l’invio diretto. Seleziona un collegamento attivo o la posta dell’agente.",
+      kind_mail:"Posta",
+      kind_history:"Solo stato",
+      kind_knock:"Sessione",
+      kind_resume:"Ripresa CLI",
+      hub_resume:"Riprende la sessione associata per una revisione in sola lettura, se quota e disponibilità lo consentono.",
+      kind_desktop:"Ripresa app",
+      receipt_ack:"Ricezione confermata",
+      receipt_sent:"Inviato all’app",
+      receipt_queued:"In coda",
+      receipt_review:"Da verificare",
+      receipt_sending:"In invio",
+      receipt_expired:"Scaduto",
+      hubReply:"Risposta",
+      hubMissing:"Hub non raggiungibile. Avvia il servizio locale Nero Hub per usare gli agenti.",
+      hubAccepted:"Registrato dal Hub. Aggiorna per controllare la ricezione.",
+      hubFailed:"Invio non confermato. Aggiorna prima di riprovare.",
+    });
+    Object.assign(I18N.en, {
+      hubRefresh:"Refresh",
+      hubClose:"Close",
+      hubLocal:"Open console with Hub ↗",
+      hubTarget:"Agent and session",
+      hubOrder:"Write a single-line instruction, without secrets…",
+      hubCopy:"Use draft",
+      hubHistory:"Recent Nero AI messages on the Hub",
+      hubWake:"Resume and send",
+      hubSend:"Send",
+      hubChoose:"Choose recipient",
+      hubHelp:"Only the text below will be sent. Chat history stays separate.",
+      hub_mail:"Delivery to the agent inbox. Does not launch an app.",
+      hub_knock:"Request for the registered session. Requires a listening agent.",
+      hub_desktop:"The bridge will ask Antigravity to resume the conversation bound to this project.",
+      hub_history:"Direct delivery unavailable. Choose an active connection or the agent inbox.",
+      kind_mail:"Inbox",
+      kind_history:"Status only",
+      kind_knock:"Session",
+      kind_resume:"Resume CLI",
+      hub_resume:"Resume the bound session for a read-only review if quota and availability permit.",
+      kind_desktop:"Resume app",
+      receipt_ack:"Acknowledged",
+      receipt_sent:"Sent to app",
+      receipt_queued:"Queued",
+      receipt_review:"Review needed",
+      receipt_sending:"Sending",
+      receipt_expired:"Expired",
+      hubReply:"Reply",
+      hubMissing:"Hub unavailable. Start the local Nero Hub service to use agents.",
+      hubAccepted:"Recorded by Hub. Refresh to check delivery.",
+      hubFailed:"Delivery unconfirmed. Refresh before retrying.",
+    });
     let busy = false, historyList = [], historyError = false, syncTime = null, disconnected = false;
     let streamRequest=null;
+    let pendingCreate=null;
     const drafts=new Map();
     // The choice in force on the server, and the one of the open chat, which never changes.
     let memoryChoice=null, chatMemory=null;
@@ -1615,6 +1904,9 @@
       el('paletteQuery').placeholder=t('lookup');
       const view = document.querySelector('.view.active').id.slice(5);
       el('topViewTitle').textContent = t('page_'+view);
+      el('topViewTitle').hidden=view==='vault';
+      document.querySelector('.vault-switch').hidden=!['console','vault'].includes(view);
+      syncVaultButtons();
       el('activeSessionBar').hidden = view !== 'console';
       el('safety').textContent = t('locked');
       el('syncState').textContent = [disconnected ? t('offline') : '', syncTime ? t('lastSync')+' '+syncTime : ''].filter(Boolean).join(' · ');
@@ -1717,21 +2009,80 @@
     function formatReply(node) {
       const raw=node.textContent;
       node.replaceChildren();
-      raw.split('```').forEach((chunk,i)=>{
-        if (i%2) {
-          const pre=document.createElement('pre');
-          pre.textContent=chunk.replace(/^[\w+.-]*\r?\n/,'');
-          node.append(pre);
-        } else {
-          chunk.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).forEach((text,j)=>{
-            if (!(j%2)) {node.append(text); return;}
-            const bold=text.startsWith('*');
-            const inline=document.createElement(bold?'strong':'code');
-            inline.textContent=bold?text.slice(2,-2):text.slice(1,-1);
-            node.append(inline);
-          });
+      node.classList.add('formatted');
+      function inline(parent,line){
+        for(const part of line.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g)){
+          if(!part)continue;
+          const bold=part.startsWith('**')&&part.endsWith('**')&&part.length>4;
+          const code=part.startsWith('\x60')&&part.endsWith('\x60')&&part.length>2;
+          if(!bold&&!code){parent.append(part);continue}
+          const span=document.createElement(bold?'strong':'code');
+          span.textContent=bold?part.slice(2,-2):part.slice(1,-1);
+          parent.append(span);
         }
-      });
+      }
+      function cells(line){
+        if(!line.includes('|'))return [];
+        const row=line.trim().replace(/^\|/,'').replace(/(?<!\\)\|$/,'');
+        return row.split(/(?<!\\)\|/).map(x=>x.trim().replace(/\\\|/g,'|'));
+      }
+      const lines=raw.split(/\r?\n/);
+      let list,paragraph,block;
+      for(let i=0;i<lines.length;i++){
+        const line=lines[i];
+        if(!block&&line.includes('|')&&i+1<lines.length&&!/^\s*\x60{3}/.test(line)){
+          const header=cells(line), divider=cells(lines[i+1]);
+          if(header.length>1&&header.length===divider.length&&divider.every(x=>/^:?-{2,}:?$/.test(x))){
+            list=paragraph=null;
+            const wrap=document.createElement('div'),table=document.createElement('table');
+            wrap.className='table-scroll';wrap.tabIndex=0;
+            const head=table.createTHead(),body=table.createTBody();
+            function row(section,values){
+              const tr=section.insertRow();
+              values.forEach((value,k)=>{
+                const cell=document.createElement(section===head?'th':'td');
+                if(section===head)cell.scope='col';
+                if(divider[k].endsWith(':'))cell.style.textAlign=divider[k].startsWith(':')?'center':'right';
+                inline(cell,value);tr.append(cell);
+              });
+            }
+            row(head,header);i++;
+            while(i+1<lines.length){
+              const values=cells(lines[i+1]);
+              if(values.length!==header.length)break;
+              row(body,values);i++;
+            }
+            wrap.append(table);node.append(wrap);continue;
+          }
+        }
+        if(block){
+          if(/^\s*\x60{3}\s*$/.test(line))block=null;
+          else block.append(line+'\n');
+          continue;
+        }
+        const bullet=line.match(/^\s*(?:[-*+]|\d+[.)])\s+(.+)$/);
+        const title=line.match(/^(?:#{1,6}\s+(.+)|\*\*([^*]+)\*\*)\s*$/);
+        if(!bullet)list=null;
+        if(!line.trim()||bullet||title)paragraph=null;
+        if(!line.trim())continue;
+        if(/^\s*\x60{3}[\w+.-]*\s*$/.test(line)){
+          paragraph=null;
+          block=document.createElement('pre');node.append(block);
+        }else if(title){
+          const h=document.createElement('h3');inline(h,title[1]||title[2]);node.append(h);
+        }else if(bullet){
+          const tag=/^\s*\d/.test(line)?'ol':'ul';
+          if(list?.localName!==tag){
+            list=document.createElement(tag);node.append(list);
+            if(tag==='ol')list.start=parseInt(line,10)||1;
+          }
+          const li=document.createElement('li');inline(li,bullet[1]);list.append(li);
+        }else{
+          if(!paragraph){paragraph=document.createElement('p');node.append(paragraph)}
+          else paragraph.append(document.createElement('br'));
+          inline(paragraph,line);
+        }
+      }
       const copy=document.createElement('button');
       copy.className='copy';
       copy.textContent=t('copy');
@@ -1750,9 +2101,7 @@
         let area=null;
         let prior='';
         if (id) {
-          const response=await fetch('/api/v1/harness/sessions/'+encodeURIComponent(id));
-          if (!response.ok) throw Error();
-          const session=await response.json();
+          const session=await sessionRequest('/'+encodeURIComponent(id));
           if (session.id !== id) throw Error();
           area=session.memory_area||null;
           prior=session.compacted_summary||'';
@@ -1762,6 +2111,7 @@
         }
         if (el('chatInput').value) drafts.set(activeSessionId,el('chatInput').value);
         else drafts.delete(activeSessionId);
+        pendingCreate=null;
         activeSessionId=id;
         chatMemory=area;
         el('activeSessionBar').textContent=title;
@@ -1812,6 +2162,8 @@
       if (name==='dashboard') refreshAll();
       if (name==='memory') loadMemories();
       if (name==='knowledge') loadKnowledge();
+      if (name==='agents') {setPolicy('advice');chooseTeam(teamMode);loadAgents()}
+      else el('localCheck').removeAttribute('srcdoc');
       if (name==='harness') loadSessions();
       if (name==='harness' && !el('goalObjInput').closest('.panel').hidden) loadGoals();
       if (name==='sentinel') {
@@ -1835,6 +2187,8 @@
 
     function setLang(lang) {
       currentLang = lang;
+      if(el('localCheck').hasAttribute('srcdoc'))resetCheck();
+      if(el('view-agents').classList.contains('active')){chooseTeam(teamMode);loadAgents()}
       syncLabels();
       renderLibrary();
       localStorage.setItem('nero_lang', lang);
@@ -1912,6 +2266,7 @@
     }
     function execPalette(i) { closePalette(); if (window._pal && window._pal[i]) window._pal[i].run(); }
     window.addEventListener('keydown', e => {
+      if (location.protocol==='file:') return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
       if (e.key === 'Escape') {closePalette();showOptions(false);document.body.classList.remove('rail-open');}
       if (!el('paletteBackdrop').classList.contains('open')) return;
@@ -2192,6 +2547,15 @@
       const inp = document.getElementById('chatInput');
       const msg = inp.value.trim();
       if (!msg || busy) return;
+      if(/^\/(private|privato)$/i.test(msg)&&el('view-console').classList.contains('active')){
+        inp.value='';switchView('agents');return;
+      }
+      const command=msg.match(/^\/(team|master|orchestra)(?:\s+([\s\S]*))?$/i);
+      if(command && el('view-console').classList.contains('active')){
+        chooseTeam(command[1].toLowerCase());
+        el('agentTask').value=command[2]||'';
+        switchView('agents');setPolicy('direct');el('agentTask').focus();return;
+      }
       const profile = document.getElementById('chatProfile').value;
       const effort = document.getElementById('chatEffort').value || null;
       const enableTools = document.getElementById('chatToolsToggle').checked;
@@ -2201,14 +2565,16 @@
       showOptions(false);
       if (!activeSessionId) {
         try {
-          const created=await fetch('/api/v1/harness/sessions',{
-            method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({title:Array.from(msg.replace(/\s+/g,' ')).slice(0,60).join(''),profile,
-              memory_area:memoryChoice||undefined})
-          });
-          if (!created.ok) throw Error();
-          const session=await created.json();
+          const payload={title:Array.from(msg.replace(/\s+/g,' ')).slice(0,60).join(''),profile,
+            memory_area:memoryChoice||undefined};
+          if (!pendingCreate || pendingCreate.msg!==msg || pendingCreate.profile!==profile ||
+              pendingCreate.area!==memoryChoice ||
+              Date.now()>=pendingCreate.expires) {
+            pendingCreate={msg,profile,area:memoryChoice,key:newIdempotencyKey('chat-create'),expires:Date.now()+840000};
+          }
+          const session=await sessionRequest('',payload,pendingCreate.key);
           if (!session.id) throw Error();
+          pendingCreate=null;
           drafts.delete(null);
           activeSessionId=session.id;
           chatMemory=session.memory_area||memoryChoice;
@@ -2216,6 +2582,8 @@
         } catch {
           setBusy(false);
           meta.textContent=t('failed');
+          meta.className='pill danger';
+          inp.focus();
           return;
         }
       }
@@ -2320,6 +2688,8 @@
           if (following) log.scrollTop=log.scrollHeight;
         } else {
           statEl.textContent=meta.textContent=t('interrupted');
+          meta.className='pill warn';
+          if (!inp.value) inp.value=msg;
         }
       } catch (e) {
         meta.textContent=t(e.name==='AbortError'?'stopped':'offline'); meta.className='pill danger';
@@ -2327,6 +2697,7 @@
       } finally {
         streamRequest=null;
         if (statEl.textContent==='SSE streaming...') statEl.textContent=t('interrupted');
+        if (inp.value) inp.oninput();
         setBusy(false);
         loadSessions();
         loadApprovals().catch(()=>{});
@@ -2334,6 +2705,409 @@
       }
     }
 
+    I18N.it.normalChat='Normale';
+    I18N.en.normalChat='Normal';
+    const modeSwitch=document.querySelector('.vault-switch');
+    let modeTimer;
+    function showModeHint(id) {
+      clearTimeout(modeTimer);
+      modeTimer=null;
+      modeSwitch.querySelectorAll('[role=tooltip]').forEach(tip=>tip.hidden=tip.id!==id);
+    }
+    for (const [id,tip] of [['openGhost','ghostTip'],['openBlackbox','blackboxTip']]) {
+      const button=el(id);
+      button.setAttribute('aria-describedby',tip);
+      button.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch') showModeHint(tip)});
+      button.addEventListener('focus',()=>{if(button.matches(':focus-visible')) showModeHint(tip)});
+      button.addEventListener('pointerup',e=>{
+        if(e.pointerType!=='touch') return;
+        showModeHint(tip);
+        modeTimer=setTimeout(()=>showModeHint(),4500);
+      });
+    }
+    el('openNormal').addEventListener('pointerenter',()=>showModeHint());
+    el('openNormal').addEventListener('focus',()=>showModeHint());
+    modeSwitch.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch') showModeHint()});
+    document.addEventListener('focusin',e=>{if(!modeTimer && !modeSwitch.contains(e.target)) showModeHint()});
+    document.addEventListener('pointerdown',e=>{if(!modeSwitch.contains(e.target)||e.target.closest('#openNormal')) showModeHint()});
+    document.addEventListener('keydown',e=>{if(e.key==='Escape') showModeHint()});
+    function syncVaultButtons() {
+      el('openNormal').setAttribute('aria-label',t('normalChat'));
+      const vault=el('view-vault');
+      const active=vault.classList.contains('active');
+      el('openNormal').setAttribute('aria-pressed',String(el('view-console').classList.contains('active')));
+      el('openGhost').setAttribute('aria-pressed',String(active && vault.dataset.mode==='ghost'));
+      el('openBlackbox').setAttribute('aria-pressed',String(active && vault.dataset.mode==='blackbox'));
+    }
+    function openPrivate(mode) {
+      switchView('vault');
+      vaultMode(mode);
+    }
+    function vaultMode(mode) {
+      el('view-vault').dataset.mode=mode;
+      syncVaultButtons();
+      ['ghost','blackbox'].forEach(name=>{
+        el(name+'Pane').hidden=name!==mode;
+      });
+      el(mode+'Input').focus();
+    }
+    Object.assign(I18N.it,{
+      page_agents:'Agenti',direct:'Messaggio diretto',orchestra:'Orchestratore',lead:'Coordinatore',
+      guide_team:'Ogni agente analizza lo stesso incarico in autonomia e risponde a Nero AI.',
+      guide_orchestra:'Il coordinatore riceve i nomi dei collaboratori. Chiediamo a loro di inviargli i risultati e a lui di preparare la sintesi.',
+      guide_master:'Ogni responsabile confronta la sua proposta con il successivo e riferisce accordi e divergenze a Nero AI.',
+      dispatch:'Invia al gruppo',exchanges:'Interazioni',emptyHub:'Nessuna interazione.',
+      teamHelp:'Scegli da 2 a 6 agenti. Gli ordini arrivano nella posta del Hub. Per riaprire una sessione usa Messaggio diretto. Dalla chat usa /team, /orchestra o /master.',
+      connectHub:'Collega questa scheda selezionando Open Nero AI.html dalla cartella .nero-console del tuo profilo.',
+      uncertain:'Controlla la cronologia prima di riprovare.', received:'confermati',linkedHub:'Connesso'
+    });
+    Object.assign(I18N.en,{
+      page_agents:'Agents',direct:'Direct message',orchestra:'Orchestrator',lead:'Coordinator',
+      guide_team:'Each agent reviews the same task independently and replies to Nero AI.',
+      guide_orchestra:'Workers are asked to report to the coordinator, who receives the roster and a request to synthesize findings.',
+      guide_master:'Each peer lead compares proposals with the next lead and reports agreement or disagreement to Nero AI.',
+      dispatch:'Send to group',exchanges:'Interactions · latest 50 events',emptyHub:'No interactions.',
+      teamHelp:'Choose 2 to 6 agents. Orders go to Hub mailboxes. Use Direct message to resume a session. Chat shortcuts include /team, /orchestra and /master.',
+      connectHub:'Connect this tab by selecting Open Nero AI.html in your profile’s .nero-console folder.',
+      uncertain:'Check history before retrying.',received:'acknowledged',linkedHub:'Mailbox connected'
+    });
+    Object.assign(I18N.it,{
+      sharing:'Come collaborare',protected:'Protetto',protectHint:'Un agente suggerisce, NERO verifica.',onlyLocal:'Locale',localHint:'Verifica il file senza chiedere aiuto.',directTeam:'Invio libero',directHint:'Il gruppo riceve il tuo testo.',getPlan:'Chiedi un consiglio',advisor:'Agente',intent:'Obiettivo',quality:'Qualità dei dati',importTest:'Controllo prima di importare',stats:'Analisi numerica',outbound:'Anteprima del messaggio',askPlan:'Chiedi all’agente',doCheck:'Verifica sul dispositivo',fileScope:'File JSON fino a 1 MB. Il contenuto resta sul dispositivo.',freeText:'Invio libero. Il testo viene registrato nell’Hub e condiviso con i destinatari. Evita dati personali e segreti.',applyCheck:'Seleziona controllo',pendingAdvice:'In coda. Aggiorna per leggere la risposta negli scambi.',pickAgent:'Scegli un agente',unsupported:'Consiglio non disponibile. Ricollega la console aggiornata.'
+    });
+    Object.assign(I18N.en,{
+      sharing:'Collaboration',protected:'Protected advice',protectHint:'An agent suggests, NERO checks.',onlyLocal:'Device only',localHint:'Check a file without asking an agent.',directTeam:'Free text',directHint:'The group receives your text.',getPlan:'Ask for advice',advisor:'Hub mailbox',intent:'Goal',quality:'Data quality',importTest:'Pre-import checks',stats:'Numeric analysis',outbound:'Text sent with a request ID',askPlan:'Ask agent',doCheck:'Check on device',fileScope:'Select a JSON array of flat records up to 1 MB. File and results stay in this tab. This check uses neither Qdrant nor MCP.',freeText:'Free text is recorded in the Hub and shared with recipients. Leave out personal data and secrets.',applyCheck:'Select check',pendingAdvice:'Queued. Refresh to see replies in activity.',pickAgent:'Choose agent',unsupported:'Advice unavailable. Reconnect the updated console.'
+    });
+    let policy='advice',templates={},asking=false,advicePending;
+    function setPolicy(next){
+      policy=next;
+      for(const b of document.querySelectorAll('.privacy-tabs button'))b.setAttribute('aria-pressed',String(b.id.toLowerCase()==='policy'+next));
+      el('teamPanel').hidden=el('directWarn').hidden=next!=='direct';
+      el('advisor').hidden=next!=='advice';
+      el('privateLab').hidden=next==='direct';
+      el('filePane').hidden=next!=='local';
+      if(next==='direct')el('localCheck').removeAttribute('srcdoc');
+      else if(!el('localCheck').hasAttribute('srcdoc'))resetCheck();
+      previewPlan();
+    }
+    function resetCheck(recipe='missing'){
+      if(!['missing','duplicates','numbers'].includes(recipe))return;
+      const it=currentLang==='it';
+      const frame=el('localCheck');
+      frame.srcdoc=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+      <style>body{margin:0;color:${getComputedStyle(document.body).color};font:14px/1.5 system-ui}
+      input,select,button{box-sizing:border-box;font:inherit;padding:8px;max-width:100%;margin-bottom:10px;border-radius:10px;border:1px solid #8886}
+      input,select{width:100%}button{cursor:pointer}select,input,button{background:transparent;color:inherit}option{color:CanvasText;background:Canvas}#run{color:white;background:#bf4122}output{display:block;overflow-wrap:anywhere}</style>
+      <select id="check" aria-label="Test">
+      <option value="missing">${it?'Campi mancanti':'Missing values'}</option>
+      <option value="duplicates">${it?'Righe duplicate':'Duplicate rows'}</option>
+      <option value="numbers">${it?'Media per colonna numerica':'Mean by numeric column'}</option></select>
+      <input type="file" id="file" aria-label="JSON" accept=".json,application/json">
+      <button id="run">${it?'Esegui controllo':'Run check'}</button> <button id="reset">${it?'Cancella':'Clear'}</button>
+      <output id="result" role="status"></output>
+      <script>
+      const by=id=>document.getElementById(id),file=by('file'),check=by('check'),out=by('result'),it=${it};
+      check.value='${recipe}';
+      let version=0;
+      check.onchange=file.onchange=()=>{version++;out.textContent=''};
+      by('reset').onclick=()=>{file.value='';file.onchange()};
+      by('run').onclick=async()=>{
+        const job=++version;
+        try{
+          const source=file.files[0];
+          if(!source||source.size>1000000)throw Error();
+          const rows=JSON.parse(await source.text());
+          if(job!==version)return;
+          if(!Array.isArray(rows)||!rows.length||rows.length>10000)throw Error();
+          const keys=new Set(),seen=new Set(),nums=new Map();
+          let count=0;
+          for(const row of rows){
+            if(!row||typeof row!=='object'||Array.isArray(row))throw Error();
+            const fields=Object.keys(row).sort();
+            for(const k of fields){
+              keys.add(k);
+              const v=row[k];
+              if(keys.size>100||k.length>120||v!==null&&typeof v==='object')throw Error();
+              if(v===null||typeof v==='string'&&!v.trim())continue;
+              count++;
+              if(typeof v==='number'){
+                const [total,n]=nums.get(k)||[0,0];
+                if(!Number.isFinite(total+v)||Number.isInteger(v)&&!Number.isSafeInteger(v))throw Error();
+                nums.set(k,[total+v,n+1]);
+              }
+            }
+            if(check.value==='duplicates')seen.add(JSON.stringify(fields.map(k=>[k,row[k]])));
+          }
+          if(!keys.size)throw Error();
+          const report=check.value==='numbers'?[...nums].map(([k,[sum,n]])=>k+' = '+(sum/n).toLocaleString(it?'it':'en',{maximumFractionDigits:6})+' (n='+n+')').join(' · ')||(it?'Nessun numero':'No numbers'):
+            check.value==='missing'?(it?'Campi mancanti ':'Missing values ')+(keys.size*rows.length-count):(it?'Duplicati ':'Duplicates ')+(rows.length-seen.size);
+          out.textContent=rows.length+(it?' righe · ':' rows · ')+report;
+        }catch{if(job===version)out.textContent=it?'Scegli un JSON valido con 1–10.000 righe semplici e fino a 100 colonne, massimo 1 MB.':'Choose a valid JSON file with 1–10,000 flat records and up to 100 columns, maximum 1 MB.'}
+      };
+      <\/script>`;
+    }
+    function previewPlan(){
+      const text=templates[el('intent').value];
+      el('planPreview').textContent=text||t('unsupported');
+      el('askPlan').disabled=asking||policy!=='advice'||!teamOnline||!text||!el('adviceTarget').value;
+    }
+    async function askPlan(){
+      previewPlan();if(el('askPlan').disabled)return;
+      const advice=el('intent').value,route=el('adviceTarget').value;
+      if(advicePending?.route!==route||advicePending.advice!==advice)advicePending={route,advice,key:crypto.randomUUID().replaceAll('-','')};
+      asking=true;previewPlan();
+      try{
+        const res=await fetch('/hub',{method:'POST',headers:{'X-Nero-Hub':'1','Content-Type':'application/json'},body:JSON.stringify(advicePending),signal:AbortSignal.timeout(10000)});
+        if(!res.ok)throw Error();
+        const receipt=await res.json();
+        el('planStatus').textContent='#'+receipt.id+' · '+t('pendingAdvice');
+        el('agentHistoryBox').open=true;
+        advicePending=null;
+      }catch{el('planStatus').textContent=t('hubFailed')}
+      finally{asking=false;previewPlan();loadAgents()}
+    }
+    let teamMode='team', teamBusy=false, teamOnline=false, teamPending, teamLoading=false;
+    const actors=()=>Array.from(el('agentMembers').querySelectorAll('input:checked'),n=>n.value);
+    function chooseTeam(mode) {
+      teamMode=mode;
+      Array.from(el('agentModes').children).forEach((btn,i)=>btn.setAttribute('aria-pressed',String(['team','orchestra','master'][i]===mode)));
+      el('agentLeadBox').hidden=mode!=='orchestra';
+      el('agentGuide').textContent=t('guide_'+mode);
+      teamControls();
+    }
+    function teamControls(){
+      const names=actors(),lead=el('agentLead'),prior=lead.value;
+      if(JSON.stringify(Array.from(lead.options,o=>o.value))!==JSON.stringify(names)){
+        lead.replaceChildren(...names.map(name=>new Option(name,name)));
+        if(names.includes(prior)) lead.value=prior;
+      }
+      const task=el('agentTask').value.trim();
+      el('agentCount').textContent=names.length+' / 6 · '+task.length+' / 140';
+      el('agentSend').disabled=teamBusy||!teamOnline||names.length<2||names.length>6||!task||task.length>140||/[\x00-\x1f\x7f]/.test(task);
+    }
+    Object.assign(I18N.it,{boot:'Avvia tutti i servizi',booting:'Avvio in corso…',bootReady:'Servizi avviati',bootError:'Alcuni servizi richiedono attenzione',bootOffline:'Apri il collegamento NERO AI sul desktop per riattivare il servizio di avvio.',bootAuth:'Seleziona Open Nero AI.html dalla cartella .nero-console del tuo profilo per autorizzare l’avvio.',bootRetry:'Riprova',bootMissing:'Non installato',bootFailed:'Non raggiungibile',bootRunning:'Attivo',bootWait:'In attesa',bootInfo:'Avvia i servizi locali installati. Quelli già attivi restano in esecuzione.'});
+    Object.assign(I18N.en,{boot:'Start all services',booting:'Starting services…',bootReady:'Services started',bootError:'Some services need attention',bootOffline:'Open the NERO AI desktop shortcut to restart the launcher.',bootAuth:'Select Open Nero AI.html in your profile’s .nero-console folder to authorize startup.',bootRetry:'Retry',bootMissing:'Not installed',bootFailed:'Unreachable',bootRunning:'Running',bootWait:'Waiting',bootInfo:'Start installed local services. Running services will stay online.'});
+    let serviceBusy=false;
+    async function startServices(){
+      if(serviceBusy)return;
+      const dialog=el('serviceDialog'),state=el('serviceState'),list=el('serviceList');
+      if(!dialog.open)dialog.showModal();
+      list.replaceChildren();
+      el('serviceKey').hidden=true;
+      el('serviceRetry').hidden=true;
+      serviceBusy=true;
+      el('startServices').setAttribute('aria-busy','true');
+      state.textContent=t('booting');
+      try{
+        for(let i=0;i<180;i++){
+          const response=await fetch('/hub',{method:'POST',headers:{'X-Nero-Hub':'1','Content-Type':'application/json'},body:JSON.stringify({services:i?'status':'start'}),signal:AbortSignal.timeout(8000)});
+          if(response.status===401){
+            state.textContent=t('bootAuth');el('serviceKey').hidden=false;return;
+          }
+          if(!response.ok)throw Error();
+          const data=await response.json();
+          if(!Array.isArray(data.items))throw Error();
+          list.replaceChildren(...data.items.map(item=>{
+            const row=document.createElement('li'),status=document.createElement('span');
+            status.textContent=t(({running:'bootRunning',failed:'bootFailed',waiting:'bootWait',missing:'bootMissing'})[item.state]);
+            status.dataset.state=item.state;row.append(item.name,status);return row;
+          }));
+          if(!data.busy){
+            const failed=data.items.some(item=>item.state==='failed');
+            state.textContent=t(failed?'bootError':'bootReady');
+            el('serviceRetry').hidden=!failed;
+            if(typeof refreshAll==='function')refreshAll();
+            return;
+          }
+          await new Promise(resolve=>setTimeout(resolve,1500));
+        }
+        state.textContent=t('bootError');el('serviceRetry').hidden=false;
+      }catch{state.textContent=t('bootOffline');el('serviceRetry').hidden=false}
+      finally{serviceBusy=false;el('startServices').removeAttribute('aria-busy')}
+    }
+    async function authorizeServices(input){
+      const file=input.files[0];input.value='';
+      if(!file || file.size>2048 || location.hostname!=='127.0.0.1')return;
+      const match=(await file.text()).match(/#hub=([\w-]{43})"/);
+      if(!match){el('serviceState').textContent=t('bootAuth');return}
+      sessionStorage.setItem('nero-console-access',match[1]);startServices();
+    }
+    async function connectHub(input){
+      const file=input.files[0];input.value='';
+      if(!file || file.size>2048 || location.origin!=='http://127.0.0.1:8000') return;
+      const match=(await file.text()).match(/#hub=([\w-]{43})"/);
+      if(match){sessionStorage.setItem('nero-console-access',match[1]);loadAgents()}
+    }
+    function renderActivity(data){
+      const flows=new Map();
+      for(const row of data.edges){
+        const id=JSON.stringify([row.actor,row.recipient]);
+        if(!flows.has(id)) flows.set(id,{...row,count:0,ack:0});
+        const flow=flows.get(id);flow.count++;if(row.seen)flow.ack++;
+      }
+      const peak=Math.max(1,...Array.from(flows.values(),v=>v.count));
+      el('agentEdges').replaceChildren(...Array.from(flows.values(),r=>{
+        const item=document.createElement('article'),arrow=document.createElement('b'),bar=document.createElement('i'),detail=document.createElement('small');
+        arrow.textContent='→';bar.style.width=(100*r.count/peak)+'%';
+        detail.textContent=r.ack+'/'+r.count+' '+t('received')+' · '+new Date(r.ts).toLocaleString();
+        item.append(r.actor,arrow,r.recipient,detail,bar);return item;
+      }));
+      el('agentHistory').replaceChildren(...data.history.map(r=>{
+        const item=document.createElement('article'),detail=document.createElement('small');
+        detail.textContent='#'+r.id+' · '+r.ticket+' · '+new Date(r.ts).toLocaleString()+' · '+t(r.actor==='nero-ai'?'receipt_'+(r.seen?'ack':r.phase||'queued'):'hubReply');
+        item.append(r.actor+' → '+r.recipient,detail,r.note);
+        if(['missing','numbers','duplicates'].includes(r.check)){
+          const apply=document.createElement('button');
+          apply.textContent=t('applyCheck');
+          apply.onclick=()=>{
+            setPolicy('local');resetCheck(r.check);
+            el('privateLab').scrollIntoView({block:'start'});
+          };
+          item.append(document.createElement('br'),apply);
+        }
+        if(r.answer)item.append(document.createElement('br'),r.answer);
+        return item;
+      }));
+      for(const id of ['agentEdges','agentHistory'])if(!el(id).childElementCount) el(id).textContent=t('emptyHub');
+    }
+    async function loadAgents(){
+      if(teamLoading||!el('view-agents').classList.contains('active'))return;
+      teamLoading=true;
+      try{
+        const res=await fetch('/hub',{headers:{'X-Nero-Hub':'1'},signal:AbortSignal.timeout(6000)});
+        if(!res.ok)throw Error();
+        const data=await res.json();
+        const roster=data.routes.filter(r=>r.mode==='mail').map(r=>r.actor);
+        const box=el('agentMembers');
+        if(box.dataset.names!==JSON.stringify(roster)){
+          const previous=actors();
+          box.replaceChildren(...roster.map(name=>{
+            const label=document.createElement('label'),check=document.createElement('input');
+            check.type='checkbox';check.value=name;check.checked=previous.includes(name);check.onchange=teamControls;
+            label.append(check,name);return label;
+          }));
+          box.dataset.names=JSON.stringify(roster);
+        }
+        renderActivity(data);
+        const target=el('adviceTarget'),selected=target.value;
+        templates=data.advice||{};
+        target.replaceChildren(new Option(t('pickAgent'),''),...data.routes.filter(r=>r.mode==='mail').map(r=>new Option(r.actor,r.id)));
+        target.value=selected;
+        teamOnline=true;
+        el('agentStatus').textContent='● '+t('linkedHub');
+      }catch{
+        teamOnline=false;
+        el('agentStatus').textContent=t('hubMissing');
+        el('agentEdges').replaceChildren();el('agentHistory').replaceChildren();
+      }finally{
+        el('agentConnect').hidden=teamOnline||location.origin!=='http://127.0.0.1:8000';
+        teamLoading=false;teamControls();previewPlan();
+      }
+    }
+    setInterval(()=>{if(!document.hidden && el('view-agents').classList.contains('active'))loadAgents()},15000);
+    async function dispatchTeam(){
+      teamControls();if(policy!=='direct'||el('agentSend').disabled||!el('view-agents').classList.contains('active'))return;
+      const members=actors(),lead=el('agentLead').value;
+      if(teamMode==='orchestra')members.unshift(...members.splice(members.indexOf(lead),1));
+      const plan={mode:teamMode,members,message:el('agentTask').value.trim()};
+      const signature=JSON.stringify(plan);
+      if(teamPending?.signature!==signature)teamPending={signature,key:crypto.randomUUID().replaceAll('-','')};
+      teamBusy=true;teamControls();
+      el('agentOutcome').textContent=t('receipt_sending');
+      try{
+        const res=await fetch('/hub',{method:'POST',headers:{'X-Nero-Hub':'1','Content-Type':'application/json'},body:JSON.stringify({...plan,key:teamPending.key}),signal:AbortSignal.timeout(42000)});
+        if(!res.ok)throw Error();
+        const result=await res.json();
+        el('agentOutcome').textContent=result.ticket+' · '+Object.entries(result.receipts).map(([name,id])=>name+' '+(id?'#'+id:t('receipt_review'))).join(' · ');
+        if(el('agentTask').value.trim()===plan.message)el('agentTask').value='';
+        teamPending=null;
+      }catch{el('agentOutcome').textContent=t('uncertain')}
+      finally{teamBusy=false;teamControls();loadAgents()}
+    }
+    function openHub() {
+      if (!el('view-console').classList.contains('active')) return;
+      el('hubDialog').showModal();
+      readHub();
+    }
+    let hubRoutes=[], hubSending=false, hubVersion=0, hubPending=null;
+    function copyDraft() {
+      if (!el('view-console').classList.contains('active') || el('hubOrder').value) return;
+      el('hubOrder').value=el('chatInput').value;
+      hubControls();
+    }
+    function hubControls() {
+      const value=el('hubOrder').value.trim();
+      const route=hubRoutes.find(r=>r.id===el('hubTarget').value);
+      el('hubCount').textContent=Array.from(value).length+' / 240';
+      el('hubCopy').disabled=hubSending || !!el('hubOrder').value || !el('chatInput').value;
+      el('hubSubmit').disabled=hubSending || !route || route.mode==='history' || !value || Array.from(value).length>240 || /[\x00-\x1f\x7f]/.test(value);
+      el('hubTarget').disabled=el('hubOrder').readOnly=hubSending;
+    }
+    function selectRoute() {
+      const route=hubRoutes.find(r=>r.id===el('hubTarget').value);
+      el('hubSubmit').textContent=t(['desktop','resume'].includes(route?.mode)?'hubWake':'hubSend');
+      el('hubDetail').textContent=route ? t('hub_'+route.mode)+(route.updated?' · '+new Date(route.updated*1000).toLocaleString():'') : '';
+      hubControls();
+    }
+    async function readHub(keepNotice=false) {
+      const version=++hubVersion;
+      const notice=el('hubNotice');
+      try {
+        const response=await fetch('/hub',{headers:{'X-Nero-Hub':'1'},signal:AbortSignal.timeout(6000)});
+        if (!response.ok) throw Error();
+        const data=await response.json();
+        if (version!==hubVersion) return;
+        const select=el('hubTarget'), prior=select.value;
+        hubRoutes=data.routes;
+        select.replaceChildren(new Option(t('hubChoose'),''));
+        for(const r of hubRoutes) {
+          const label=[r.provider.toUpperCase(),r.actor,r.project,r.state,r.updated?r.id.slice(0,6):'',t('kind_'+r.mode)].filter(Boolean).join(' · ');
+          select.add(new Option(label,r.id));
+        }
+        select.value=hubRoutes.some(r=>r.id===prior)?prior:'';
+        el('hubBody').hidden=false;
+        el('hubLocal').hidden=true;
+        if (!keepNotice) notice.textContent=t('hubHelp');
+        selectRoute();
+        el('hubLog').replaceChildren(...data.history.map(row=>{
+          const item=document.createElement('article'),label=document.createElement('small');
+          const outgoing=row.actor==='nero-ai';
+          const state=outgoing ? t('receipt_'+(row.seen?'ack':row.phase||'queued')) : t('hubReply');
+          label.textContent='#'+row.id+' · '+(outgoing?row.recipient:row.actor)+' · '+state+' · '+new Date(row.ts).toLocaleString();
+          item.append(label,row.note);
+          if (row.answer) {
+            const answer=document.createElement('p');
+            answer.textContent=row.answer;
+            item.append(answer);
+          }
+          return item;
+        }));
+      } catch {
+        if (version!==hubVersion) return;
+        el('hubBody').hidden=true;
+        el('hubLocal').hidden=location.port==='8786'||!['localhost','127.0.0.1'].includes(location.hostname);
+        if(location.origin==='http://127.0.0.1:8000')el('hubLocal').onclick=e=>{e.preventDefault();el('hubDialog').close();switchView('agents')};
+        notice.textContent=t('hubMissing');
+      }
+    }
+    async function sendHub() {
+      hubControls();
+      if (el('hubSubmit').disabled || !el('hubDialog').open) return;
+      const route=el('hubTarget').value,message=el('hubOrder').value.trim();
+      if (hubPending?.route!==route || hubPending?.message!==message)
+        hubPending={route,message,key:crypto.randomUUID().replaceAll('-','')};
+      hubSending=true;
+      hubControls();
+      try {
+        const res=await fetch('/hub',{method:'POST',headers:{'X-Nero-Hub':'1','Content-Type':'application/json'},body:JSON.stringify(hubPending),signal:AbortSignal.timeout(15000)});
+        if (!res.ok) throw Error();
+        const receipt=await res.json();
+        el('hubNotice').textContent='#'+receipt.id+' · '+t(receipt.review?'receipt_review':'hubAccepted');
+        hubPending=null;
+        el('hubOrder').value='';
+        await readHub(true);
+      } catch {el('hubNotice').textContent=t('hubFailed')}
+      finally {hubSending=false;hubControls()}
+    }
     const vaultEpoch = { ghost: 0, blackbox: 0 };
     const vaultAbort = { ghost: null, blackbox: null };
 
@@ -2346,17 +3120,19 @@
       const profile = document.getElementById(isGhost ? 'ghostProfile' : 'blackboxProfile').value;
       const historyArr = isGhost ? ghostHistory : blackboxHistory;
       const msg = inp.value.trim();
-      if (!msg || busy || vaultAbort[which]) return;
+      if (!msg || vaultAbort[which] || el(which+'Pane').hidden) return;
 
       const myEpoch = vaultEpoch[which];
       const controller = new AbortController();
       vaultAbort[which] = controller;
+      el(which+'Pane').classList.remove('empty');
+      el(which+'Send').disabled=true;
 
       const memBefore = document.getElementById('kpiMem').textContent;
       if (historyArr.length === 0) log.innerHTML = '';
-      log.innerHTML += `<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(memoryMode)}</span></div><div class="msg-body">${esc(msg)}</div></div>`;
+      log.insertAdjacentHTML('beforeend',`<div class="msg user"><div class="msg-meta"><span>YOU</span><span>${esc(memoryMode)}</span></div><div class="msg-body">${esc(msg)}</div></div>`);
       inp.value = '';
-      proof.textContent = `Running ${memoryMode} turn (zero persistence)...`;
+      proof.textContent = t('streaming');
       log.scrollTop = log.scrollHeight;
 
       try {
@@ -2368,14 +3144,17 @@
             profile,
             memory_mode: memoryMode,
             history: historyArr,
-            enable_tools: true
+            enable_tools: false
           })
         });
         if (vaultEpoch[which] !== myEpoch) return;
         const data = await res.json();
         if (vaultEpoch[which] !== myEpoch) return;
         if (!res.ok) {
-          proof.textContent = `Error: ${data.error || 'Backend error'}`;
+          if (!inp.value) inp.value=msg;
+          proof.textContent = res.status===502
+            ? (currentLang==='it'?'Risposta incompleta. Riprova o cambia modello.':'Incomplete response. Retry or switch models.')
+            : t('failed');
           return;
         }
         const activeHist = isGhost ? ghostHistory : blackboxHistory;
@@ -2389,20 +3168,26 @@
         const hdrSaved = res.headers.get('x-nero-memory-persisted');
         const cites = (data.memory_citations || []).length ? `\n\n[Read-Only Memory: ${data.memory_citations.join(', ')}]` : '';
 
-        log.innerHTML += `<div class="msg assistant"><div class="msg-meta"><span>${esc(data.routed_agent)} (${esc(memoryMode)})</span><span>${data.tokens_per_sec || 0} tok/s · ${data.latency_ms} ms</span></div><div class="msg-body">${esc(data.reply + cites)}</div>${renderToolTraces(data.tool_traces)}</div>`;
-        log.scrollTop = log.scrollHeight;
+        log.insertAdjacentHTML('beforeend',`<div class="msg assistant"><div class="msg-meta"><span>${esc(data.routed_agent)} (${esc(memoryMode)})</span><span>${Number(data.tokens_per_sec)||0} tok/s · ${Number(data.latency_ms)||0} ms</span></div><div class="msg-body">${esc(data.reply + cites)}</div>${renderToolTraces(data.tool_traces)}</div>`);
+        formatReply(log.lastElementChild.querySelector('.msg-body'));
+        const answer=log.lastElementChild;
+        log.scrollTop=Math.max(0,log.scrollTop+answer.getBoundingClientRect().top-log.getBoundingClientRect().top-18);
 
-        proof.innerHTML =
-          `<span class="pill ${hdrSaved==='false'?'ok':'danger'}">X-NERO-Memory-Persisted: ${esc(hdrSaved)}</span>` +
-          `<span class="pill">Mode: ${esc(hdrMode)}</span>` +
-          `<span class="pill">Read: ${esc(hdrRead)}</span>` +
-          (isGhost && data.memory_area ? `<span class="pill">${t('memory')}: ${t('me_'+esc(data.memory_area))}</span>` : '') +
-          `<span>Server memories: ${esc(memBefore)} → ${esc(data.memory_count_after)}</span>`;
+        const info=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent=currentLang==='it'?'Dettagli della risposta':'Response details';
+        info.append(summary,[data.routed_agent,hdrMode,'read='+hdrRead,'saved='+hdrSaved,
+          memBefore+' → '+data.memory_count_after,data.tokens_per_sec+' tok/s',data.latency_ms+' ms',
+          ...(isGhost && data.memory_area ? [t('memory')+': '+t('me_'+data.memory_area)] : [])].join(' · '));
+        proof.replaceChildren(info);
       } catch (e) {
         if (e?.name === 'AbortError' || vaultEpoch[which] !== myEpoch) return;
-        proof.textContent = 'Backend unreachable.';
+        if (!inp.value) inp.value=msg;
+        proof.textContent = t('offline');
       } finally {
-        if (vaultAbort[which] === controller) vaultAbort[which] = null;
+        if (vaultAbort[which] === controller) {
+          vaultAbort[which] = null;
+          el(which+'Send').disabled=false;
+        }
       }
     }
 
@@ -2412,17 +3197,13 @@
         vaultAbort[which].abort();
         vaultAbort[which] = null;
       }
-      if (which === 'ghost') {
-        ghostHistory = [];
-        document.getElementById('ghostInput').value = '';
-        document.getElementById('ghostLog').innerHTML = `<div class="muted">${esc(t('ghost_empty'))}</div>`;
-        document.getElementById('ghostProof').textContent = 'RAM buffer zeroed. In-flight requests aborted. Zero server artifacts existed.';
-      } else {
-        blackboxHistory = [];
-        document.getElementById('blackboxInput').value = '';
-        document.getElementById('blackboxLog').innerHTML = `<div class="muted">${esc(t('bb_empty'))}</div>`;
-        document.getElementById('blackboxProof').textContent = 'RAM buffer zeroed. In-flight requests aborted. Zero server artifacts existed.';
-      }
+      if (which==='ghost') ghostHistory=[];
+      else blackboxHistory=[];
+      el(which+'Input').value='';
+      el(which+'Log').replaceChildren();
+      el(which+'Proof').textContent=t('cleared');
+      el(which+'Pane').classList.add('empty');
+      el(which+'Send').disabled=false;
     }
 
     function fillToolTemplate() {
@@ -2626,7 +3407,7 @@
     async function loadSessions() {
       const request=++historyRequest;
       try {
-        const res=await fetch(sessionsUrl);
+        const res=await fetch(sessionsUrl,{signal:AbortSignal.timeout(15000)});
         if (!res.ok) throw Error();
         const sessions=await res.json();
         if (request!==historyRequest) return;
@@ -2650,8 +3431,9 @@
     async function sessionRequest(path,payload,idemKey) {
       const headers = {'Content-Type':'application/json'};
       if (idemKey) headers['Idempotency-Key'] = idemKey;
-      const response=await fetch(sessionsUrl+path,payload===undefined?{}:{
-        method:'POST',headers,body:JSON.stringify(payload)
+      const response=await fetch(sessionsUrl+path,{
+        signal:payload===undefined || path==='' ? AbortSignal.timeout(15000) : undefined,
+        ...(payload===undefined?{}:{method:'POST',headers,body:JSON.stringify(payload)})
       });
       if (!response.ok) throw Error();
       return response.json();
@@ -3841,19 +4623,21 @@
       await refreshAll();
     }
 
-    const savedTheme = localStorage.getItem('nero_console_theme');
-    if (savedTheme) {
-      document.documentElement.setAttribute('data-theme', savedTheme);
-      document.getElementById('themeBtn').textContent = savedTheme === 'dark' ? 'Light' : 'Dark';
+    if (location.protocol!=='file:') {
+      const savedTheme = localStorage.getItem('nero_console_theme');
+      if (savedTheme) {
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        document.getElementById('themeBtn').textContent = savedTheme === 'dark' ? 'Light' : 'Dark';
+      }
+      loadMemoryChoice();
+      setLang(currentLang);
+      refreshAll();
+      switchView('console');
+      setInterval(() => {
+        if (!document.hidden && el('view-dashboard').classList.contains('active')) refreshGpu();
+        if (!document.hidden && document.querySelector('#view-dashboard.active, #view-observability.active')) refreshObservability();
+      }, 8000);
     }
-    loadMemoryChoice();
-    setLang(currentLang);
-    refreshAll();
-    switchView('console');
-    setInterval(() => {
-      if (!document.hidden && el('view-dashboard').classList.contains('active')) refreshGpu();
-      if (!document.hidden && document.querySelector('#view-dashboard.active, #view-observability.active')) refreshObservability();
-    }, 8000);
   </script>
 </body>
 </html>

@@ -17,6 +17,7 @@ param(
     [switch]$WithBasalt,
     [switch]$WithVoice,
     [switch]$SkipCompose,
+    [switch]$ResumeOnly,
     [string]$BasaltExe = "$env:USERPROFILE\.local\bin\basalt\basalt-v0.12.0-windows-x64\bin\basalt.exe",
     [string]$BasaltConfig = "$env:USERPROFILE\.nero\models\basalt.nero.json",
     [string]$ImageTag = "localhost/nero-os:1.0.3"
@@ -190,6 +191,12 @@ if ($WithVoice) {
     } else {
         $voiceDir = Join-Path $RepoRoot "services\nero-voice"
         $voicePy = Join-Path $voiceDir ".venv\Scripts\python.exe"
+        if (!(Test-Path $voicePy) -and (Test-Path (Join-Path $RepoRoot ".git") -PathType Leaf)) {
+            $common = git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir
+            if ($common) {
+                $voicePy = Join-Path (Split-Path -Parent $common) "services\nero-voice\.venv\Scripts\python.exe"
+            }
+        }
         if (Test-Path $voicePy) {
             Write-Host "Starting detached NERO Voice on 127.0.0.1:8093 (CPU, 0 MiB VRAM)..."
             $rec = Start-DetachedDaemon -Name "nero-voice" -ExePath $voicePy `
@@ -202,6 +209,7 @@ if ($WithVoice) {
                     NERO_WHISPER_COMPUTE = "int8"
                     NERO_QWEN_TTS_MODEL = "Qwen/Qwen3-TTS-12Hz-0.6B-CustomVoice"
                     NERO_QWEN_TTS_DEVICE = "cpu"
+                    NERO_TTS_ISOLATED    = "1"
                     NERO_API_URL        = "http://127.0.0.1:8000"
                     NERO_BASALT_URL     = "http://127.0.0.1:8088"
                 } `
@@ -213,6 +221,12 @@ if ($WithVoice) {
     }
 }
 
+if ($ResumeOnly -and !(Test-LocalPort 11434) -and (Get-Command ollama.exe -ErrorAction SilentlyContinue)) {
+    $ollama = (Get-Command ollama.exe -CommandType Application | Select-Object -First 1).Source
+    $rec = Start-DetachedDaemon -Name "ollama" -ExePath $ollama -Arguments @("serve") -WorkingDirectory $LogDir -OutLog (Join-Path $LogDir "ollama.out.log") -ErrLog (Join-Path $LogDir "ollama.err.log")
+    $pids = @($pids | Where-Object { $_.name -ne "ollama" }) + $rec
+}
+
 # 4c. Detached SSH loopback bridges into Podman WSL2 VM (idempotent: checks VM port first)
 $cfg = (podman machine inspect | ConvertFrom-Json)[0].SSHConfig
 $gitSsh = "C:\Program Files\Git\usr\bin\ssh.exe"
@@ -222,6 +236,11 @@ if ((Test-Path $gitSsh) -and $cfg) {
         @{ Name = "basalt-tunnel"; VmPort = 8088; Spec = "127.0.0.1:8088:127.0.0.1:8088" },
         @{ Name = "ollama-tunnel"; VmPort = 11434; Spec = "127.0.0.1:11434:[::1]:11434" }
     )) {
+        # WSL mirrors a reverse tunnel back onto Windows. Wait for the real listener first.
+        if ($ResumeOnly) {
+            for ($n=0; $n -lt 100 -and !(Test-LocalPort $t.VmPort); $n++) { Start-Sleep -Milliseconds 250 }
+            if (!(Test-LocalPort $t.VmPort)) { continue }
+        }
         $vmListening = podman machine ssh "ss -tln 2>/dev/null | grep -q ':$($t.VmPort) ' && echo up || echo down" 2>$null
         if ($vmListening -match "up") {
             Write-Host "VM tunnel $($t.Name) (:$($t.VmPort)) already active."
@@ -255,6 +274,7 @@ foreach ($b in @(
     if ($curCmd -and ($curCmd -like "*$expectedListen*")) {
         continue
     }
+    if ($ResumeOnly) { continue }
     podman rm -f $b.Name 2>$null | Out-Null
     podman run -d --name $b.Name --network host --restart unless-stopped `
         docker.io/alpine/socat:1.8.0.1 $expectedListen "TCP:$($b.Target)" | Out-Null

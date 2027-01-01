@@ -118,6 +118,42 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 - **Anti-Laundering Dataflow & Non-Loopback Auth Guard (`lib.rs`, `nero-apid.rs`, `nero-tool-gatewayd.rs`):** Monotonic `direct:global` watermark prevents `session_id` rotation, `Detached` laundering, or unauthenticated `/tools/dispatch` taint resets; optional `NERO_REQUIRE_OPERATOR_AUTH=1` middleware (mandatory on non-loopback `production` binds unless `NERO_TRUSTED_LOOPBACK_PROXY=1`).
 - **Version Sync `1.0.3`, `--locked` CI, `cargo-llvm-cov` & OIDC Attested `release.yml`:** Synchronized version `1.0.3` across workspace crates, UI, site, and compose; enforced `--locked` + `cargo-llvm-cov` coverage in CI; added `.github/workflows/release.yml` with `actions/attest-build-provenance@v2` cryptographic Sigstore OIDC attestations.
 
+## [2026-12-30] Console recovery after v1.0.3
+
+[Handover](../HANDOVER.md) records the release evidence. Chromium reproduced a dead file entry and lost draft on incomplete SSE. Seven [browser tests](../tests/test_console_ui.py) passed locally with simulated APIs or a file, including an accelerated timeout and retry key rotation. Rebuild and verify against a disposable backend before promotion.
+
+## [2026-12-30] Packaged session retry
+
+[Restart test](../tests/test_console_restart.py) passed with packaged d09a4f4, PostgreSQL 19 and a simulated model. Losing the first committed create response and retrying yielded the same ID and one row. The subsequent restart recovered the chat. Stream execution remains separate from creation deduplication.
+
+## [2026-12-30] Local agent inbox and private chat modes
+
+[Setup and limits](../docs/hub-console.md). Tested recipient selection, deduplication, ACK, literal rendering, isolation and refusal of unauthorized requests with a disposable Hub. Native runner invocation used a fixture. The two private modes now use separate full-width chat layouts and disable tools. No container was promoted.
+
+## [2026-12-30] Private mode shortcuts
+
+Top-bar shortcuts now open Hidden and Detached directly. Browser checks passed at 320, 390, 540 and 934 pixels on the updated local API. The previous container remains stopped as a rollback option. The Hub mailbox still requires the personal [launcher](../docs/hub-console.md).
+
+## [2026-12-31] Agent workspace and chat controls
+
+The [Hub console](../docs/hub-console.md) now supports shared-ticket groups and directed acknowledgement counts. Chat returns through the N home icon. Private explanations appear on hover, focus or tap. Local verification covered five viewport widths and an isolated Hub database.
+
+## [2027-01-01] Local service startup
+
+The [personal console](../docs/hub-console.md) starts installed NERO services from the header and shows individual results. It remains reachable while the API is stopped. On Windows the model service binds before the reverse tunnel. Local verification covered both model endpoints from inside the API container.
+
+## [2027-01-01] NA-VOICE-RAM
+
+Windows launcher enables isolated Qwen speech synthesis. One worker per request, 180 s timeout, busy replies 429, no prompt on the command line. Cold start on each call trades latency for RAM. Local synthetic check produced a 2.32 s WAV at 24 kHz in 24 s, concurrent health OK and second call 429. Idle service ~64 MiB versus ~4.5 GiB before. Run tests/test_voice_memory.py in the Voice environment. Restart Voice without NERO_TTS_ISOLATED for resident mode. Ollama answered the arithmetic probe. Basalt general still returned 503 at peak RAM despite a successful models listing.
+
+## [2027-01-01] NA-PRIVATE-PLAN
+
+[Protected advice](../docs/private-plans.md) and device-only JSON checks available in Agents. Formatted lists, titles, code and copy controls in all three chat modes. Nine console tests including Chromium + disposable Hub and three integrity checks passed. Live local UI and health verified. Template advice only, no automatic code execution or access to user files outside the isolated picker.
+
+## [2027-01-01] NA-CLEAN and NA-REPLY
+
+Running local API image localhost/nero-os:final-only with [simplified Agents tabs](../docs/private-plans.md), native tables in replies, private response details collapsed and a shared short-answer instruction in the stable prompt. Previous clean-chat API retained as nero-apid-before-final. NA-FINAL-ONLY rejects missing final content instead of returning provider reasoning. Verified on the local detached endpoint with synthetic arithmetic, HTTP 502 at one token and 200 with only 11 at the normal limit. Start All reported 19 ready services. Reload old tabs only after saving any needed volatile conversation. Synthetic Chromium tests verified Ghost and Blackbox tables, escaped HTML, lists, titles, mobile layout and local Hub advice. Local database connectivity and audit chain passed after restart. Prompt instructions cannot ensure accuracy.
+
 ## [2027-01-01] feature | Sentinel reads registered databases
 - **Inventory:** the three invented databases are gone. Targets are registered with the admin token, stored in `sentinel.targets` and checked on a schedule. Design and limits: [ADR-0029](../docs/adr/0029-sentinel-real-inventory-and-read-only-collector.md).
 - **SQL guard:** quoted function names, PostgreSQL escape strings, Oracle `q` quotes, nested comments and `WITH ... INTO` are now read the way the servers read them.
@@ -175,3 +211,9 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 - **Memory:** what NERO answers is no longer kept with the operator's own trust, and an answer written after reading outside text is not kept. An earlier chat that had read outside text counts as outside text when a search brings it back. NERO's own tools cannot be called through its MCP server to skip the checks of the chat.
 - **Answers:** the last round asks for an answer, without tools, and is never empty. A call with unreadable arguments goes back to the model and does not run. A tool result over 24,000 characters is cut, and says so.
 - **Goals:** a step that the model did not answer is recorded as not done. It was recorded as done.
+
+## [2027-01-01] merge | Local console united with main
+- **What:** the eight local commits made after `v1.0.3` (Hub companion, Agents, protected advice, service start, isolated voice, final answers only) and everything `main` received meanwhile are one tree. The state is described at the top of the [handover](../HANDOVER.md).
+- **Chosen where both had changed the same lines:** reasoning never becomes the reply. A first round without an answer is an error; after tool steps the reply says that no answer came and the steps stay visible. A new chat keeps one key per draft, and changing profile or memory area makes a new one. The Hub launcher reads `NERO_HUB_DB`.
+- **Fixed:** the workspace test still expected bold text where the local branch had begun to draw a title. The guide to protected advice is now in English.
+- **Not tried:** a real Hub database, the Windows launchers and real speech synthesis after the union.

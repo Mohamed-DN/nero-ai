@@ -265,12 +265,19 @@ pub async fn run_agent_turn(
         };
 
         if calls.is_empty() {
-            let said = without_tool_calls(content_str);
-            final_reply = [said.as_str(), reasoning_str, NO_ANSWER]
-                .into_iter()
-                .find(|text| !text.trim().is_empty())
-                .unwrap_or(NO_ANSWER)
-                .to_string();
+            // Reasoning belongs to the provider protocol, never to the visible reply.
+            let said = visible_answer(msg_obj).map(without_tool_calls);
+            final_reply = match said.filter(|text| !text.trim().is_empty()) {
+                Some(text) => text,
+                // The steps already taken are worth showing even without words.
+                None if round > 0 => NO_ANSWER.to_string(),
+                None => {
+                    return Err((
+                        axum::http::StatusCode::BAD_GATEWAY,
+                        "No final answer was returned by the model".to_string(),
+                    ))
+                }
+            };
             break;
         }
 
@@ -750,10 +757,33 @@ fn extract_tool_calls(msg_obj: &serde_json::Value, content: &str) -> Vec<ParsedT
     out
 }
 
+fn visible_answer(message: &serde_json::Value) -> Option<&str> {
+    let mut text = message["content"].as_str()?.trim();
+    while let Some(thought) = text.strip_prefix("<think>") {
+        text = thought.split_once("</think>")?.1.trim_start();
+    }
+    (!text.is_empty()).then_some(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::session_log::{SessionEventInput, SessionLogStore};
+
+    #[test]
+    fn only_final_answers_reach_the_chat() {
+        for msg in [
+            serde_json::json!({"reasoning_content":"internal"}),
+            serde_json::json!({"content":"  ", "reasoning":"internal"}),
+            serde_json::json!({"content":"<think>unfinished"}),
+        ] {
+            assert_eq!(visible_answer(&msg), None);
+        }
+        let msg = serde_json::json!({"content":"<think>internal</think> final"});
+        assert_eq!(visible_answer(&msg), Some("final"));
+        let msg = serde_json::json!({"content":"11", "reasoning_content":"internal"});
+        assert_eq!(visible_answer(&msg), Some("11"));
+    }
 
     #[test]
     fn parallel_batch_guard_serializes_egress_and_trifecta_mixes() {

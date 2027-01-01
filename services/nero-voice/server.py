@@ -13,9 +13,13 @@ with Basalt v0.12.0 via `POST /pause {"unload": true}` / `POST /wake {}`.
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
+import subprocess
+import sys
 import tempfile
+import threading
 import time
 from typing import Annotated, Any
 
@@ -36,6 +40,8 @@ QWEN_TTS_DEVICE = os.getenv("NERO_QWEN_TTS_DEVICE", "auto")
 NERO_API_URL = os.getenv("NERO_API_URL", "http://127.0.0.1:8000")
 NERO_BASALT_URL = os.getenv("NERO_BASALT_URL", "")
 
+ISOLATED_TTS = os.getenv("NERO_TTS_ISOLATED", "0") == "1"
+_speech_lock = threading.Lock()
 _whisper_model: Any = None
 _tts_model: Any = None
 _tts_error: str | None = None
@@ -94,7 +100,7 @@ def health() -> dict[str, Any]:
         import importlib.util
 
         qwen_pkg = importlib.util.find_spec("qwen_tts") is not None
-        if importlib.util.find_spec("torch") is not None:
+        if not (ISOLATED_TTS and QWEN_TTS_DEVICE == "cpu") and importlib.util.find_spec("torch") is not None:
             import torch
 
             cuda_ok = bool(torch.cuda.is_available())
@@ -108,6 +114,8 @@ def health() -> dict[str, Any]:
         "qwen3_tts_model": QWEN_TTS_MODEL_ID,
         "qwen3_tts_device": QWEN_TTS_DEVICE,
         "qwen3_tts_installed": qwen_pkg,
+        "qwen3_tts_isolated": ISOLATED_TTS,
+        "qwen3_tts_busy": _speech_lock.locked(),
         "qwen3_tts_loaded": _tts_model is not None,
         "qwen3_tts_error": _tts_error,
         "cuda_available": cuda_ok,
@@ -171,27 +179,48 @@ async def transcribe_audio(
             os.remove(tmp_path)
 
 
+def render_wav(req: SpeechRequest) -> bytes:
+    tts = _try_get_qwen_tts()
+    if tts is None:
+        raise RuntimeError("model unavailable")
+    wavs, sr = tts.generate_custom_voice(text=req.input, language=req.language, speaker=req.voice)
+    buf = io.BytesIO()
+    sf.write(buf, np.asarray(wavs[0], dtype=np.float32), int(sr), format="WAV")
+    return buf.getvalue()
+
+
+def speech_job(req: SpeechRequest) -> bytes:
+    # Keep the lock in the worker thread so a disconnected request cannot start a second model.
+    global _tts_error
+    if not _speech_lock.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="Voice synthesis busy", headers={"Retry-After": "5"})
+    try:
+        if ISOLATED_TTS:
+            result = subprocess.run(
+                [sys.executable, "-I", os.path.abspath(__file__), "--synthesize"],
+                input=req.model_dump_json().encode("utf-8"),
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                timeout=180, check=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            wav = result.stdout
+        else:
+            wav = render_wav(req)
+        info = sf.info(io.BytesIO(wav))
+        if info.format != "WAV" or not info.frames:
+            raise ValueError("empty synthesis")
+        _tts_error = None
+        return wav
+    except Exception as exc:
+        _tts_error = type(exc).__name__
+        raise HTTPException(status_code=503, detail="Voice synthesis failed") from None
+    finally:
+        _speech_lock.release()
+
+
 @app.post("/v1/audio/speech")
 async def synthesize_speech(req: SpeechRequest) -> Response:
-    tts = _try_get_qwen_tts()
-    buf = io.BytesIO()
-    if tts is not None:
-        wavs, sr = tts.generate_custom_voice(
-            text=req.input,
-            language=req.language,
-            speaker=req.voice,
-        )
-        sf.write(buf, np.asarray(wavs[0], dtype=np.float32), int(sr), format="WAV")
-        return Response(content=buf.getvalue(), media_type="audio/wav", headers={"X-Nero-TTS": "qwen3-tts"})
-
-    # Graceful deterministic fallback tone when Qwen3-TTS weights aren't loaded yet
-    raise HTTPException(
-        status_code=503,
-        detail=(
-            f"Qwen3-TTS model '{QWEN_TTS_MODEL_ID}' could not be loaded: {_tts_error or 'not installed'}. "
-            "Install optional extra `uv sync --extra qwen-tts`."
-        ),
-    )
+    wav = await asyncio.to_thread(speech_job, req)
+    return Response(content=wav, media_type="audio/wav", headers={"X-Nero-TTS": "qwen3-tts"})
 
 
 @app.post("/v1/voice/turn")
@@ -219,3 +248,10 @@ async def voice_turn(
         "memory_citations": chat_data.get("memory_citations", []),
         "tts_language": language,
     }
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--synthesize"]:
+    # Reserve the original pipe exclusively for WAV bytes, including when libraries print banners.
+    with os.fdopen(os.dup(sys.stdout.fileno()), "wb") as stream:
+        os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+        stream.write(render_wav(SpeechRequest.model_validate_json(sys.stdin.buffer.read())))
