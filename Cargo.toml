@@ -31,16 +31,19 @@ hex = "0.4"
 jiff = { version = "0.2", features = ["serde"] }
 proptest = "1"
 reqwest = { version = "0.12", default-features = false, features = ["charset", "http2", "json", "rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-uuid-1"] }
+tokio-postgres-rustls = { version = "0.14", default-features = false, features = ["aws-lc-rs"] }
 tokio-stream = "0.1"
 uuid = { version = "1", features = ["v4", "serde"] }
 wasmi = "2.0"
 wat = "1"
+webpki-roots = "1"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

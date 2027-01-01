@@ -109,7 +109,7 @@ jobs:
           opa test policies/ -v
 
   postgres19:
-    name: PostgreSQL 19.0 + pgvector (Migrations 000..007 + Live RLS & Privilege Exploit Tests)
+    name: PostgreSQL 19.0 + pgvector (Migrations 000..008 + Live RLS & Privilege Exploit Tests)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -133,7 +133,7 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Execute migrations 000..007 and run live RLS & Privilege Exploit Tests
+      - name: Execute migrations 000..008 and run live RLS & Privilege Exploit Tests
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -301,7 +301,7 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..007
+      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..008
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -315,12 +315,19 @@ jobs:
       - name: Build all 4 Pure-Rust v4.0 daemons (--locked)
         run: cargo build --locked --bin nero-apid --bin nero-gpu-managerd --bin nero-tool-gatewayd --bin nero-model-routerd
 
+      - name: Sentinel collector against the live PostgreSQL
+        env:
+          NERO_TEST_PG_PORT: "5432"
+          NERO_SENTINEL_SECRET_TEST_ADMIN: ci_postgres_password
+        run: cargo test --locked -p nero-sentinel --test postgres_live -- --ignored
+
       - name: Boot 100% Pure-Rust Live Stack + PG 19.0 + OPA v1 + Valkey 9 and run E2E Wire Tests
         env:
           NERO_ADMIN_TOKEN: ci-e2e-admin-secret
           NERO_DATABASE_URL: postgres://nero_runtime:nero_runtime_dev_only@127.0.0.1:5432/nero
           NERO_VALKEY_ADDR: valkey://127.0.0.1:6379/0
           NERO_OPA_URL: http://127.0.0.1:8181/v1/data/nero/tools
+          NERO_SENTINEL_SECRET_CI_PG: ci_postgres_password
         run: |
           set -euo pipefail
 
@@ -448,6 +455,20 @@ jobs:
             -H "Content-Type: application/json" \
             -d '{"incident_id":"inc-e2e","target":"ora-rac-sandbox-01","proposed_runbook":"terminate_idle_blocker","confidence_score":0.70,"rationale":"low confidence","past_attempts":[]}' \
             | grep -q '"action":"escalate_human"'
+
+          # The inventory starts empty, needs the admin token, and reads a registered PostgreSQL for real
+          SENTINEL=http://127.0.0.1:8000/api/v1/sentinel
+          [ "$(curl -fsS $SENTINEL/fleet | jq .total_fleet)" = "0" ]
+          PG_TARGET='{"name":"nero-pg19-core","engine":"postgresql","host":"127.0.0.1","port":5432,"environment":"lab","database":"nero","username":"postgres","credential_ref":"CI_PG","tls":"disable","owner_contact":"ci"}'
+          [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST $SENTINEL/targets -H "Content-Type: application/json" -d "$PG_TARGET")" = "401" ]
+          for TARGET in "$PG_TARGET" '{"name":"ora-rac-sandbox-01","engine":"oracle","host":"oracle.invalid","port":1521,"environment":"sandbox"}'; do
+            curl -fsS -X POST $SENTINEL/targets -H "Content-Type: application/json" -H "X-Nero-Admin-Token: ci-e2e-admin-secret" -d "$TARGET" | grep -q '"persisted":true'
+          done
+          CHECKED=$(curl -fsS -X POST $SENTINEL/targets/nero-pg19-core/check -H "X-Nero-Admin-Token: ci-e2e-admin-secret")
+          [ "$(jq -r .state <<< "$CHECKED")" = "online" ]
+          [[ "$(jq -r .version <<< "$CHECKED")" == 19* ]]
+          [ "$(curl -fsS $SENTINEL/targets/nero-pg19-core/history | jq length)" -ge 1 ]
+          ! grep -q ci_postgres_password <<< "$CHECKED"
 
           curl -fsS "http://127.0.0.1:8000/api/v1/sentinel/fleet?letter=O" | grep -q "ora-rac-sandbox-01"
           curl -fsS -X POST http://127.0.0.1:8000/api/v1/sentinel/fleet/audit | grep -q "nero-pg19-core"
@@ -607,6 +628,7 @@ jobs:
           APID_METRICS=$(curl -fsS http://127.0.0.1:8000/metrics)
           grep -q "nero_sentinel_forensic_incidents 1" <<< "$APID_METRICS"
           grep -q "nero_pg_write_errors_total 0" <<< "$APID_METRICS"
+          grep -q 'nero_sentinel_target_up{target="nero-pg19-core"} 1' <<< "$APID_METRICS"
           grep -q "nero_harness_hooks_blocked_total 4" <<< "$APID_METRICS"
           grep -q "nero_api_requests_total" <<< "$APID_METRICS"
           grep -q "nero_gateway_mcp_rug_pulls_blocked_total 1" <<< "$(curl -fsS http://127.0.0.1:8092/metrics)"

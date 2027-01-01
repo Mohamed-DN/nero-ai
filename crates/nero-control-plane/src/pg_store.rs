@@ -19,6 +19,7 @@ use nero_harness::{
     SessionEvent,
 };
 use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust};
+use nero_sentinel::fleet::{TargetConfig, TargetReading};
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
@@ -872,6 +873,141 @@ impl PgStore {
             .execute("DELETE FROM tasks.scheduled_jobs WHERE id = $1", &[&id])
             .await
             .map_err(|e| format!("PG delete tasks.scheduled_jobs error: {e}"))?;
+        Ok(())
+    }
+
+    /// Adds or replaces a registered database target.
+    pub async fn upsert_sentinel_target(&self, config: &TargetConfig) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        let json = serde_json::to_value(config).map_err(|e| format!("target to JSON: {e}"))?;
+        client
+            .execute(
+                "INSERT INTO sentinel.targets (name, config) VALUES ($1, $2) \
+                 ON CONFLICT (name) DO UPDATE SET config = EXCLUDED.config, updated_at = now()",
+                &[&config.name, &json],
+            )
+            .await
+            .map_err(|e| format!("PG upsert sentinel.targets error: {e}"))?;
+        Ok(())
+    }
+
+    /// Removes a target together with its history.
+    pub async fn delete_sentinel_target(&self, name: &str) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .execute("DELETE FROM sentinel.targets WHERE name = $1", &[&name])
+            .await
+            .map_err(|e| format!("PG delete sentinel.targets error: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn load_sentinel_targets(&self) -> Result<Vec<TargetConfig>, String> {
+        if !self.is_configured() {
+            return Ok(Vec::new());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .query("SELECT config FROM sentinel.targets ORDER BY name", &[])
+            .await
+            .map_err(|e| format!("PG select sentinel.targets error: {e}"))?
+            .iter()
+            .map(|row| {
+                serde_json::from_value(row.get(0)).map_err(|e| format!("target from JSON: {e}"))
+            })
+            .collect()
+    }
+
+    /// Appends one check to the history of a target.
+    pub async fn insert_sentinel_observation(
+        &self,
+        name: &str,
+        reading: &TargetReading,
+    ) -> Result<(), String> {
+        let Some(checked_at) = reading.checked_at.filter(|_| self.is_configured()) else {
+            return Ok(());
+        };
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        let json = serde_json::to_value(reading).map_err(|e| format!("reading to JSON: {e}"))?;
+        client
+            .execute(
+                "INSERT INTO sentinel.observations (target_name, observed_at, state, reading) \
+                 VALUES ($1, $2::text::timestamptz, $3::jsonb->>'state', $3) \
+                 ON CONFLICT DO NOTHING",
+                &[&name, &checked_at.to_string(), &json],
+            )
+            .await
+            .map_err(|e| format!("PG insert sentinel.observations error: {e}"))?;
+        Ok(())
+    }
+
+    /// Latest checks of one target, newest first.
+    pub async fn load_sentinel_observations(
+        &self,
+        name: &str,
+        limit: i64,
+    ) -> Result<Vec<TargetReading>, String> {
+        if !self.is_configured() {
+            return Ok(Vec::new());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .query(
+                "SELECT reading FROM sentinel.observations \
+                 WHERE target_name = $1 ORDER BY observed_at DESC LIMIT $2",
+                &[&name, &limit],
+            )
+            .await
+            .map_err(|e| format!("PG select sentinel.observations error: {e}"))?
+            .iter()
+            .map(|row| {
+                serde_json::from_value(row.get(0)).map_err(|e| format!("reading from JSON: {e}"))
+            })
+            .collect()
+    }
+
+    /// Keeps 30 days of checks.
+    pub async fn prune_sentinel_observations(&self) -> Result<(), String> {
+        if !self.is_configured() {
+            return Ok(());
+        }
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .execute(
+                "DELETE FROM sentinel.observations WHERE observed_at < now() - interval '30 days'",
+                &[],
+            )
+            .await
+            .map_err(|e| format!("PG prune sentinel.observations error: {e}"))?;
         Ok(())
     }
 

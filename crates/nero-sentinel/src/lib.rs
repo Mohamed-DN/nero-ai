@@ -9,9 +9,11 @@
 //! - `sql_guard`: Multi-dialect lexical/AST read-only SQL guard blocking stacked SQL & server RCE
 //! - `hypopg`: HypoPG hypothetical index `EXPLAIN` cost-reduction & redundancy advisor
 //! - `ralph`: Hardened RALPH decision engine + SHA-256 pinned Code-as-Data + Skill Crystallization
-//! - `fleet`: High-density A–Z fleet index (4,000+ DBs), 5-pillar compliance & sandbox-only chaos
+//! - `fleet`: Registered targets with an A–Z index, 5-pillar audit & sandbox-only chaos
+//! - `collector`: Read-only checks of registered PostgreSQL targets
 //! - `sql_packs`: Sanitized zero-roundtrip JSON SQL packs for PostgreSQL 18 & Oracle 19c/23ai
 
+pub mod collector;
 pub mod fleet;
 pub mod forecaster;
 pub mod hypopg;

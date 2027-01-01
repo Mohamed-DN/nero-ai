@@ -9,6 +9,7 @@
 
 pub mod observability;
 pub mod pg_store;
+mod sentinel_inventory;
 
 use crate::observability::{
     AiTelemetryPoint, ObservabilityEngine, OpenInferenceSpan, PortalEndpointStatus,
@@ -93,6 +94,7 @@ pub struct HydrationReport {
     pub sessions: usize,
     pub goal_runs: usize,
     pub schedules: usize,
+    pub targets: usize,
     pub errors: usize,
 }
 
@@ -322,6 +324,8 @@ pub struct NeroControlPlane {
     active_workers: RwLock<HashMap<String, AbortHandle>>,
     direct_exec_dataflow: RwLock<HashMap<String, (bool, bool)>>,
     memory_write_lock: tokio::sync::Mutex<()>,
+    /// Keeps the in-memory inventory and its PostgreSQL copy in step.
+    inventory_lock: tokio::sync::Mutex<()>,
     idempotency: IdempotencyCache,
     require_operator_auth: bool,
     http_requests_total: AtomicU64,
@@ -375,6 +379,7 @@ impl NeroControlPlane {
             active_workers: RwLock::new(HashMap::new()),
             direct_exec_dataflow: RwLock::new(HashMap::new()),
             memory_write_lock: tokio::sync::Mutex::new(()),
+            inventory_lock: tokio::sync::Mutex::new(()),
             idempotency: IdempotencyCache::new(),
             require_operator_auth,
             http_requests_total: AtomicU64::new(0),
@@ -520,6 +525,23 @@ impl NeroControlPlane {
             Err(e) => {
                 rep.errors += 1;
                 eprintln!("[hydrate_from_pg] tasks.scheduled_jobs load failed: {e}");
+            }
+        }
+        match self.pg.load_sentinel_targets().await {
+            Ok(targets) => {
+                for target in targets {
+                    match self.sentinel.fleet.register(target) {
+                        Ok(()) => rep.targets += 1,
+                        Err(e) => {
+                            rep.errors += 1;
+                            eprintln!("[hydrate_from_pg] sentinel.targets row refused: {e}");
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                rep.errors += 1;
+                eprintln!("[hydrate_from_pg] sentinel.targets load failed: {e}");
             }
         }
         rep
@@ -1163,6 +1185,22 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route("/api/v1/audit/verify", get(verify_audit))
         .route("/api/v1/sentinel/fleet", get(sentinel_fleet))
         .route("/api/v1/sentinel/fleet/audit", post(sentinel_fleet_audit))
+        .route(
+            "/api/v1/sentinel/targets",
+            post(sentinel_inventory::register_target),
+        )
+        .route(
+            "/api/v1/sentinel/targets/{name}",
+            delete(sentinel_inventory::remove_target),
+        )
+        .route(
+            "/api/v1/sentinel/targets/{name}/check",
+            post(sentinel_inventory::check_target),
+        )
+        .route(
+            "/api/v1/sentinel/targets/{name}/history",
+            get(sentinel_inventory::target_history),
+        )
         .route("/api/v1/sentinel/forecast", post(sentinel_forecast))
         .route("/api/v1/sentinel/watch-log", post(sentinel_watch_log))
         .route("/api/v1/sentinel/sql-guard", post(sentinel_sql_guard))
@@ -1312,6 +1350,7 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
     let gw_metrics = st.gateway.prometheus_metrics().await;
     let gpu_metrics = st.gpu.prometheus_metrics().await;
     let rtr_metrics = st.router.prometheus_metrics();
+    let target_metrics = st.sentinel_target_metrics();
     let tps_last = st.observability.chat_tps_x100_last.load(Ordering::Relaxed) as f64 / 100.0;
     format!(
         "# HELP nero_api_requests_total Total HTTP requests handled by Rust nero-apid.\n\
@@ -1353,7 +1392,7 @@ async fn metrics_handler(State(st): State<Arc<NeroControlPlane>>) -> String {
          # HELP nero_pg_write_errors_total Total failed PostgreSQL 19.0 write operations.\n\
          # TYPE nero_pg_write_errors_total counter\n\
          nero_pg_write_errors_total {}\n\
-         {gw_metrics}{gpu_metrics}{rtr_metrics}",
+         {target_metrics}{gw_metrics}{gpu_metrics}{rtr_metrics}",
         st.http_requests_total.load(Ordering::Relaxed),
         st.list_missions().len(),
         st.artifacts.count(),
@@ -3786,6 +3825,7 @@ mod tests {
             .sentinel
             .plan_sandbox_chaos("nero-pg19-core", ChaosScenario::CpuLoadSpike, 15)
             .is_err());
+        assert!(metrics.contains("nero_sentinel_targets 0"));
 
         // Verify anti-trust-spoofing on POST /api/v1/memory/items (non-admin clamped to Internal; admin keeps Verified)
         let spoof_item = MemoryItem::new(

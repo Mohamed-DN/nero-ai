@@ -105,7 +105,7 @@ We keep the elegance of DB-AI's **RALPH** (*Stateless Iterative Remediation*: ex
 - **Active Skill Crystallization:** Verified successful multi-step recoveries emit a structured `CrystallizedSkillCandidate` for `nero-evolution::SkillFactory`.
 
 ### 3.4 Multi-Dialect Lexical/AST Read-Only SQL Safety Guard
-Before ANY agent or MCP tool executes diagnostic SQL against PostgreSQL 18 or Oracle, **`nero-sentinel::sql_guard`** strips `--` line comments, nested `/* ... */` block comments, and string/dollar-quoted literals (`'...'`, `$$...$$`) to inspect the true executable token stream:
+Before ANY agent or MCP tool executes diagnostic SQL against PostgreSQL 18 or Oracle, **`nero-sentinel::sql_guard`** strips `--` line comments, `/* ... */` block comments (nested ones are refused, because PostgreSQL and Oracle read them differently), and string/dollar-quoted literals (`'...'`, `$$...$$`) to inspect the true executable token stream:
 - Rejects stacked multi-statements (`SELECT 1; DROP TABLE ...`)
 - Rejects writable CTEs (`WITH d AS (DELETE FROM ... RETURNING *) SELECT * FROM d`)
 - Rejects `SELECT ... INTO` table creation and `FOR UPDATE` row locking
@@ -119,6 +119,9 @@ Inspired by `crystaldba/postgres-mcp` and `isdaniel/pgtuner_mcp`, NERO never gue
 - **High-Density O(1) A–Z Fleet Index:** Scales cleanly to 4,000+ databases with instant A–Z bucketing by **Name** or **Host**, substring filtering, and **Gateway-grouped online/offline rollups**.
 - **5-Pillar Compliance Auditor:** Scores every target across **Census** (gateway + owner metadata), **Performance** (version/AWR/plan stability), **Capacity** (tablespace/storage thresholds), **Replication** (PG streaming / Oracle DataGuard / GoldenGate lag), and **Best Practices** (large unpartitioned tables, stale stats, bind-variable pressure).
 - **Fail-Closed Sandbox Chaos Injector:** Tests Sentinel & Watcher end-to-end with controlled CPU spike, lock contention, or connection flood scenarios — **hard-rejecting** any target whose `environment != "sandbox"`!
+
+### 3.6.1 Inventory & Collector
+The registry starts empty and holds only databases registered by the operator; `nero-sentinel::collector` reads the PostgreSQL ones. A value that was not measured is reported as not measured. See [ADR-0029](../adr/0029-sentinel-real-inventory-and-read-only-collector.md) and the [runbook](../runbooks/register-a-database.md).
 
 ### 3.7 Ecosystem Interoperability (NeroFs, NeroNet, Sovereign Homelab)
 - **`NeroFs`:** Future drop-in backend for `nero-memory::artifacts::ClaimCheckStore` (WAL-backed content-addressed storage for large AWR/forensic dumps).

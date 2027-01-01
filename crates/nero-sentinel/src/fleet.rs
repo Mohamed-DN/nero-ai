@@ -1,8 +1,7 @@
-//! High-Density Fleet Registry (A–Z Index), 5-Pillar Compliance Auditor &
-//! Fail-Closed Sandbox-Only Chaos Harness.
+//! Fleet registry (A–Z index), 5-pillar audit and sandbox-only chaos planning.
 //!
-//! Upgraded from `DB-AI`'s `Scout`, `DailyAudit`, High-Density 4,000+ DB UI, and
-//! `disaster_simulator.py` — consolidated onto pure Rust without MongoDB sprawl.
+//! The registry holds what the operator registered and what [`crate::collector`] measured.
+//! Nothing is pre-filled, and a value that was not measured stays `None`.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -33,28 +32,202 @@ pub enum ComplianceStatus {
     Pass,
     Warning,
     Critical,
+    /// Nothing in this pillar has been measured yet, so neither pass nor fail is claimed.
+    Unknown,
+}
+
+/// What the last check found. A target that was never checked is `Unknown`, never `Online`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TargetState {
+    #[default]
+    Unknown,
+    Online,
+    Offline,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TlsMode {
+    /// Encrypted, with the server certificate and host name verified.
+    #[default]
+    Require,
+    /// Plain text. Meant for loopback or an already encrypted network.
+    Disable,
+}
+
+/// What the operator registers. Holds the *name* of a secret, never the secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TargetConfig {
+    pub name: String,
+    pub engine: DbEngine,
+    pub host: String,
+    pub port: u16,
+    /// e.g. `"sandbox"`, `"lab"`, `"staging"`, `"production"`
+    pub environment: String,
+    /// Database to connect to (PostgreSQL) or service name (Oracle).
+    #[serde(default)]
+    pub database: Option<String>,
+    #[serde(default)]
+    pub username: Option<String>,
+    /// Resolved on the server by [`crate::collector::resolve_secret`].
+    #[serde(default)]
+    pub credential_ref: Option<String>,
+    #[serde(default)]
+    pub tls: TlsMode,
+    #[serde(default)]
+    pub gateway_ref: Option<String>,
+    #[serde(default)]
+    pub owner_contact: Option<String>,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum TargetConfigError {
+    #[error("name must be 1 to 63 characters: letters, digits, '.', '_' or '-'")]
+    Name,
+    #[error("host must be a host name or IP address")]
+    Host,
+    #[error("port must not be 0")]
+    Port,
+    #[error("environment must be 1 to 32 lowercase letters, digits or '-'")]
+    Environment,
+    #[error("PostgreSQL targets need a username")]
+    Username,
+    #[error("credential_ref must be 1 to 64 uppercase letters, digits or '_'")]
+    CredentialRef,
+    #[error("text fields must be at most 200 characters without control characters")]
+    Text,
+}
+
+impl TargetConfig {
+    pub fn validate(&self) -> Result<(), TargetConfigError> {
+        let name_ok = (1..=63).contains(&self.name.len())
+            && self
+                .name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        if !name_ok {
+            return Err(TargetConfigError::Name);
+        }
+        let host_ok = (1..=253).contains(&self.host.len())
+            && self
+                .host
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'));
+        if !host_ok {
+            return Err(TargetConfigError::Host);
+        }
+        if self.port == 0 {
+            return Err(TargetConfigError::Port);
+        }
+        let env_ok = (1..=32).contains(&self.environment.len())
+            && self
+                .environment
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !env_ok {
+            return Err(TargetConfigError::Environment);
+        }
+        if let Some(reference) = &self.credential_ref {
+            if !is_valid_credential_ref(reference) {
+                return Err(TargetConfigError::CredentialRef);
+            }
+        }
+        for text in [
+            &self.database,
+            &self.username,
+            &self.gateway_ref,
+            &self.owner_contact,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if text.is_empty() || text.len() > 200 || text.chars().any(char::is_control) {
+                return Err(TargetConfigError::Text);
+            }
+        }
+        if self.engine == DbEngine::Postgresql && self.username.is_none() {
+            return Err(TargetConfigError::Username);
+        }
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn is_loopback(&self) -> bool {
+        self.host.eq_ignore_ascii_case("localhost")
+            || self
+                .host
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+    }
+}
+
+/// The narrow alphabet keeps a reference from naming any other variable or file.
+#[must_use]
+pub fn is_valid_credential_ref(reference: &str) -> bool {
+    (1..=64).contains(&reference.len())
+        && reference
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// One check of one target. `None` means "not measured", and is shown that way.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TargetReading {
+    pub state: TargetState,
+    pub checked_at: Option<Timestamp>,
+    /// Why the target could not be reached.
+    pub error: Option<String>,
+    /// Checks that failed on a reachable target (for example a missing privilege).
+    pub problems: Vec<String>,
+    pub version: Option<String>,
+    pub database_bytes: Option<u64>,
+    pub storage_used_percent: Option<f64>,
+    pub max_tablespace_percent: Option<f64>,
+    pub connections_used_percent: Option<f64>,
+    /// Share of the 2^31 transaction ids used by the oldest database (PostgreSQL).
+    pub wraparound_percent: Option<f64>,
+    pub blocked_sessions: Option<u32>,
+    pub longest_idle_in_transaction_secs: Option<u64>,
+    pub replication_mode: Option<ReplicationMode>,
+    pub replication_lag_seconds: Option<u64>,
+    pub replication_up: Option<bool>,
+    pub archiving_failing: Option<bool>,
+    pub non_partitioned_large_tables: Option<u32>,
+    pub tables_without_statistics: Option<u32>,
+    pub bind_variable_issues: Option<u32>,
+    pub account_is_superuser: Option<bool>,
+}
+
+impl TargetReading {
+    #[must_use]
+    pub fn offline(error: impl Into<String>) -> Self {
+        Self {
+            state: TargetState::Offline,
+            checked_at: Some(Timestamp::now()),
+            error: Some(error.into()),
+            ..Self::default()
+        }
+    }
+
+    /// The check could not be attempted, which says nothing about the target itself.
+    #[must_use]
+    pub fn not_checked(reason: impl Into<String>) -> Self {
+        Self {
+            state: TargetState::Unknown,
+            ..Self::offline(reason)
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DatabaseAsset {
-    pub name: String,
-    pub host: String,
-    pub port: u16,
-    pub engine: DbEngine,
-    pub version: String,
-    /// e.g. `"sandbox"`, `"lab"`, `"staging"`, `"production"`
-    pub environment: String,
-    pub gateway_ref: Option<String>,
-    pub online: bool,
-    pub owner_contact: Option<String>,
-    pub storage_used_percent: f64,
-    pub max_tablespace_percent: f64,
-    pub replication_mode: ReplicationMode,
-    pub replication_lag_seconds: u64,
-    pub replication_up: bool,
-    pub non_partitioned_large_tables: u32,
-    pub missing_incremental_stats: u32,
-    pub bind_variable_issues: u32,
+    #[serde(flatten)]
+    pub config: TargetConfig,
+    #[serde(flatten)]
+    pub reading: TargetReading,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +236,7 @@ pub struct GatewayRollup {
     pub total: usize,
     pub online: usize,
     pub offline: usize,
+    pub unknown: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,7 +246,7 @@ pub enum FleetIndexBy {
     Host,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FleetQueryResult {
     pub total_fleet: usize,
     pub matched_count: usize,
@@ -81,13 +255,24 @@ pub struct FleetQueryResult {
     pub items: Vec<DatabaseAsset>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PillarResult {
-    pub status: ComplianceStatus,
-    pub issues: Vec<String>,
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Finding {
+    /// Stable name of the check, for translation and for recognising the same finding later.
+    pub code: String,
+    pub value: Option<f64>,
+    /// English text for logs and API clients.
+    pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PillarResult {
+    pub status: ComplianceStatus,
+    pub issues: Vec<Finding>,
+    /// Codes of the checks of this pillar that have no reading.
+    pub not_measured: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DatabaseComplianceReport {
     pub database: String,
     pub audited_at: Timestamp,
@@ -130,84 +315,72 @@ pub struct FleetRegistry {
 }
 
 impl FleetRegistry {
+    /// An empty registry: only registered targets ever appear in it.
     #[must_use]
     pub fn new() -> Self {
-        let reg = Self {
+        Self {
             assets: RwLock::new(HashMap::new()),
-        };
-        reg.seed_homelab_fleet();
-        reg
-    }
-
-    fn seed_homelab_fleet(&self) {
-        for asset in [
-            DatabaseAsset {
-                name: "nero-pg19-core".to_string(),
-                host: "vm-data.darknero.com".to_string(),
-                port: 5432,
-                engine: DbEngine::Postgresql,
-                version: "19.0".to_string(),
-                environment: "lab".to_string(),
-                gateway_ref: Some("gw-proxmox-main".to_string()),
-                online: true,
-                owner_contact: Some("owner@darknero.com".to_string()),
-                storage_used_percent: 38.0,
-                max_tablespace_percent: 41.0,
-                replication_mode: ReplicationMode::PgStreaming,
-                replication_lag_seconds: 1,
-                replication_up: true,
-                non_partitioned_large_tables: 0,
-                missing_incremental_stats: 0,
-                bind_variable_issues: 0,
-            },
-            DatabaseAsset {
-                name: "ora-rac-sandbox-01".to_string(),
-                host: "vm-ora-sandbox.homelab.local".to_string(),
-                port: 1521,
-                engine: DbEngine::Oracle,
-                version: "19.26".to_string(),
-                environment: "sandbox".to_string(),
-                gateway_ref: Some("gw-proxmox-lab".to_string()),
-                online: true,
-                owner_contact: Some("owner@homelab.local".to_string()),
-                storage_used_percent: 64.0,
-                max_tablespace_percent: 88.0,
-                replication_mode: ReplicationMode::OracleDataGuard,
-                replication_lag_seconds: 12,
-                replication_up: true,
-                non_partitioned_large_tables: 1,
-                missing_incremental_stats: 0,
-                bind_variable_issues: 2,
-            },
-            DatabaseAsset {
-                name: "valkey9-hot-state".to_string(),
-                host: "vm-data.homelab.local".to_string(),
-                port: 6379,
-                engine: DbEngine::Valkey,
-                version: "9.0".to_string(),
-                environment: "lab".to_string(),
-                gateway_ref: Some("gw-proxmox-main".to_string()),
-                online: true,
-                owner_contact: Some("owner@homelab.local".to_string()),
-                storage_used_percent: 18.0,
-                max_tablespace_percent: 18.0,
-                replication_mode: ReplicationMode::None,
-                replication_lag_seconds: 0,
-                replication_up: true,
-                non_partitioned_large_tables: 0,
-                missing_incremental_stats: 0,
-                bind_variable_issues: 0,
-            },
-        ] {
-            self.upsert(asset);
         }
     }
 
-    pub fn upsert(&self, asset: DatabaseAsset) {
+    /// Adds or replaces a target. The last reading survives only if nothing changed, because a
+    /// reading of the old address says nothing about the new one.
+    pub fn register(&self, config: TargetConfig) -> Result<(), TargetConfigError> {
+        config.validate()?;
+        let mut guard = self.assets.write().unwrap_or_else(|e| e.into_inner());
+        if guard.get(&config.name).is_some_and(|a| a.config == config) {
+            return Ok(());
+        }
+        guard.insert(
+            config.name.clone(),
+            DatabaseAsset {
+                config,
+                reading: TargetReading::default(),
+            },
+        );
+        Ok(())
+    }
+
+    pub fn remove(&self, name: &str) -> bool {
         self.assets
             .write()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(asset.name.clone(), asset);
+            .remove(name)
+            .is_some()
+    }
+
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<DatabaseAsset> {
+        self.assets
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .cloned()
+    }
+
+    #[must_use]
+    pub fn list(&self) -> Vec<DatabaseAsset> {
+        let mut assets: Vec<DatabaseAsset> = self
+            .assets
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+            .cloned()
+            .collect();
+        assets.sort_by(|a, b| a.config.name.cmp(&b.config.name));
+        assets
+    }
+
+    /// Stores a reading, unless the target was removed or changed while it was being taken.
+    pub fn apply_reading(&self, config: &TargetConfig, reading: TargetReading) -> bool {
+        let mut guard = self.assets.write().unwrap_or_else(|e| e.into_inner());
+        match guard.get_mut(&config.name) {
+            Some(asset) if asset.config == *config => {
+                asset.reading = reading;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Queries the fleet with substring search, A–Z letter bucketing (`Name` or `Host`),
@@ -224,7 +397,7 @@ impl FleetRegistry {
         let total_fleet = guard.len();
 
         let mut alphabet_counts: BTreeMap<char, usize> = BTreeMap::new();
-        let mut gw_map: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        let mut gw_map: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
         let mut items = Vec::new();
 
         let q = search.map(str::to_ascii_lowercase);
@@ -232,8 +405,8 @@ impl FleetRegistry {
 
         for asset in guard.values() {
             let key_str = match index_by {
-                FleetIndexBy::Name => asset.name.as_str(),
-                FleetIndexBy::Host => asset.host.as_str(),
+                FleetIndexBy::Name => asset.config.name.as_str(),
+                FleetIndexBy::Host => asset.config.host.as_str(),
             };
             let first_ch = key_str
                 .chars()
@@ -242,13 +415,16 @@ impl FleetRegistry {
             *alphabet_counts.entry(first_ch).or_insert(0) += 1;
 
             let gw_name = asset
+                .config
                 .gateway_ref
                 .clone()
                 .unwrap_or_else(|| "unassigned".to_string());
-            let entry = gw_map.entry(gw_name.clone()).or_insert((0, 0));
+            let entry = gw_map.entry(gw_name.clone()).or_insert((0, 0, 0));
             entry.0 += 1;
-            if asset.online {
-                entry.1 += 1;
+            match asset.reading.state {
+                TargetState::Online => entry.1 += 1,
+                TargetState::Offline => entry.2 += 1,
+                TargetState::Unknown => {}
             }
 
             if let Some(gwf) = gateway_filter {
@@ -263,8 +439,8 @@ impl FleetRegistry {
             }
             if let Some(ref needle) = q {
                 if !needle.is_empty()
-                    && !asset.name.to_ascii_lowercase().contains(needle)
-                    && !asset.host.to_ascii_lowercase().contains(needle)
+                    && !asset.config.name.to_ascii_lowercase().contains(needle)
+                    && !asset.config.host.to_ascii_lowercase().contains(needle)
                 {
                     continue;
                 }
@@ -272,14 +448,15 @@ impl FleetRegistry {
             items.push(asset.clone());
         }
 
-        items.sort_by(|a, b| a.name.cmp(&b.name));
+        items.sort_by(|a: &DatabaseAsset, b| a.config.name.cmp(&b.config.name));
         let gateway_rollups = gw_map
             .into_iter()
-            .map(|(gateway, (total, online))| GatewayRollup {
+            .map(|(gateway, (total, online, offline))| GatewayRollup {
                 gateway,
                 total,
                 online,
-                offline: total.saturating_sub(online),
+                offline,
+                unknown: total.saturating_sub(online + offline),
             })
             .collect();
 
@@ -318,21 +495,21 @@ impl FleetRegistry {
             .get(target)
             .ok_or_else(|| ChaosError::TargetNotFound(target.to_string()))?;
 
-        if !asset.environment.eq_ignore_ascii_case("sandbox") {
+        if !asset.config.environment.eq_ignore_ascii_case("sandbox") {
             return Err(ChaosError::NonSandboxForbidden(
-                asset.name.clone(),
-                asset.environment.clone(),
+                asset.config.name.clone(),
+                asset.config.environment.clone(),
             ));
         }
 
         Ok(ChaosPlan {
-            target: asset.name.clone(),
-            environment: asset.environment.clone(),
+            target: asset.config.name.clone(),
+            environment: asset.config.environment.clone(),
             scenario,
             duration_secs: duration_secs.clamp(5, 120),
             rollback_command: format!(
                 "nero-sentinel chaos-abort --target {} --scenario {:?}",
-                asset.name, scenario
+                asset.config.name, scenario
             ),
         })
     }
@@ -344,154 +521,230 @@ impl Default for FleetRegistry {
     }
 }
 
+/// Collects the findings of one pillar.
+#[derive(Default)]
+struct Pillar {
+    measured: usize,
+    worst: Option<ComplianceStatus>,
+    issues: Vec<Finding>,
+    not_measured: Vec<String>,
+}
+
+impl Pillar {
+    fn raise(&mut self, status: ComplianceStatus, code: &str, value: Option<f64>, message: String) {
+        if self.worst != Some(ComplianceStatus::Critical) {
+            self.worst = Some(status);
+        }
+        self.issues.push(Finding {
+            code: code.to_string(),
+            value,
+            message,
+        });
+    }
+
+    /// Returns the value, noting whether the check has a reading at all.
+    fn measure<T>(&mut self, code: &str, value: Option<T>) -> Option<T> {
+        match value {
+            Some(_) => self.measured += 1,
+            None => self.not_measured.push(code.to_string()),
+        }
+        value
+    }
+
+    fn percent(&mut self, code: &str, label: &str, value: Option<f64>, limits: (f64, f64)) {
+        let Some(v) = self.measure(code, value) else {
+            return;
+        };
+        let status = if v >= limits.1 {
+            ComplianceStatus::Critical
+        } else if v >= limits.0 {
+            ComplianceStatus::Warning
+        } else {
+            return;
+        };
+        self.raise(status, code, Some(v), format!("{label}: {v:.1}%"));
+    }
+
+    fn over(&mut self, code: &str, label: &str, value: Option<u64>, limit: u64) {
+        if let Some(v) = self.measure(code, value).filter(|v| *v > limit) {
+            let message = format!("{label}: {v}");
+            self.raise(ComplianceStatus::Warning, code, Some(v as f64), message);
+        }
+    }
+
+    fn fault(&mut self, status: ComplianceStatus, code: &str, label: &str, value: Option<bool>) {
+        if self.measure(code, value) == Some(true) {
+            self.raise(status, code, None, label.to_string());
+        }
+    }
+
+    fn finish(self) -> PillarResult {
+        let status = match self.worst {
+            Some(worst) => worst,
+            None if self.measured == 0 => ComplianceStatus::Unknown,
+            None => ComplianceStatus::Pass,
+        };
+        PillarResult {
+            status,
+            issues: self.issues,
+            not_measured: self.not_measured,
+        }
+    }
+}
+
+const MAX_IDLE_IN_TRANSACTION_SECS: u64 = 3600;
+
 /// Evaluates Census, Performance, Capacity, Replication, and Best Practices pillars.
 #[must_use]
 pub fn audit_database_5_pillars(db: &DatabaseAsset) -> DatabaseComplianceReport {
-    // 1. Census
-    let mut census_issues = Vec::new();
-    if db.gateway_ref.is_none() {
-        census_issues.push("Missing mandatory gateway reference".to_string());
-    }
-    if db.owner_contact.is_none() {
-        census_issues.push("Missing owner contact metadata".to_string());
-    }
-    let census = PillarResult {
-        status: if census_issues.is_empty() {
-            ComplianceStatus::Pass
-        } else {
-            ComplianceStatus::Critical
-        },
-        issues: census_issues,
-    };
+    use ComplianceStatus::{Critical, Warning};
+    let (config, reading) = (&db.config, &db.reading);
 
-    // 2. Performance
-    let mut perf_issues = Vec::new();
-    if db.version.trim().is_empty() {
-        perf_issues.push("Missing database version".to_string());
-    }
-    if !db.online {
-        perf_issues.push("Database target currently unreachable".to_string());
-    }
-    let performance = PillarResult {
-        status: if !db.online {
-            ComplianceStatus::Critical
-        } else if !perf_issues.is_empty() {
-            ComplianceStatus::Warning
-        } else {
-            ComplianceStatus::Pass
-        },
-        issues: perf_issues,
-    };
+    let mut census = Pillar::default();
+    census.fault(
+        Warning,
+        "no_owner",
+        "No owner contact recorded",
+        Some(config.owner_contact.is_none()),
+    );
 
-    // 3. Capacity
-    let mut cap_issues = Vec::new();
-    let mut cap_crit = false;
-    if db.storage_used_percent >= 90.0 {
-        cap_crit = true;
-        cap_issues.push(format!("Storage critical: {:.1}%", db.storage_used_percent));
-    } else if db.storage_used_percent >= 80.0 {
-        cap_issues.push(format!("Storage warning: {:.1}%", db.storage_used_percent));
-    }
-    if db.max_tablespace_percent >= 95.0 {
-        cap_crit = true;
-        cap_issues.push(format!(
-            "Tablespace critical: {:.1}%",
-            db.max_tablespace_percent
-        ));
-    } else if db.max_tablespace_percent >= 85.0 {
-        cap_issues.push(format!(
-            "Tablespace warning: {:.1}%",
-            db.max_tablespace_percent
-        ));
-    }
-    let capacity = PillarResult {
-        status: if cap_crit {
-            ComplianceStatus::Critical
-        } else if !cap_issues.is_empty() {
-            ComplianceStatus::Warning
-        } else {
-            ComplianceStatus::Pass
-        },
-        issues: cap_issues,
+    let mut performance = Pillar::default();
+    let unreachable = match reading.state {
+        TargetState::Unknown => None,
+        TargetState::Online => Some(false),
+        TargetState::Offline => Some(true),
     };
+    performance.fault(
+        Critical,
+        "unreachable",
+        "Database is unreachable",
+        unreachable,
+    );
+    performance.over(
+        "blocked_sessions",
+        "Sessions waiting on a lock",
+        reading.blocked_sessions.map(u64::from),
+        0,
+    );
+    performance.over(
+        "idle_in_transaction",
+        "Longest idle transaction, seconds",
+        reading.longest_idle_in_transaction_secs,
+        MAX_IDLE_IN_TRANSACTION_SECS,
+    );
 
-    // 4. Replication
-    let mut repl_issues = Vec::new();
-    let mut repl_crit = false;
-    if db.replication_mode != ReplicationMode::None {
-        let lag_limit = match db.replication_mode {
-            ReplicationMode::GoldenGate => 60,
-            ReplicationMode::OracleDataGuard | ReplicationMode::PgStreaming => 300,
-            ReplicationMode::None => u64::MAX,
-        };
-        if !db.replication_up {
-            repl_crit = true;
-            repl_issues.push("Replication stream is DOWN".to_string());
-        }
-        if db.replication_lag_seconds > lag_limit {
-            repl_issues.push(format!(
-                "Replication lag {}s exceeds threshold {}s",
-                db.replication_lag_seconds, lag_limit
-            ));
-        }
+    let mut capacity = Pillar::default();
+    for (code, label, value, limits) in [
+        (
+            "storage",
+            "Storage used",
+            reading.storage_used_percent,
+            (80.0, 90.0),
+        ),
+        (
+            "tablespace",
+            "Fullest tablespace",
+            reading.max_tablespace_percent,
+            (85.0, 95.0),
+        ),
+        (
+            "connections",
+            "Connections used",
+            reading.connections_used_percent,
+            (80.0, 95.0),
+        ),
+        (
+            "wraparound",
+            "Transaction ids used",
+            reading.wraparound_percent,
+            (40.0, 75.0),
+        ),
+    ] {
+        capacity.percent(code, label, value, limits);
     }
-    let replication = PillarResult {
-        status: if repl_crit {
-            ComplianceStatus::Critical
-        } else if !repl_issues.is_empty() {
-            ComplianceStatus::Warning
-        } else {
-            ComplianceStatus::Pass
-        },
-        issues: repl_issues,
+
+    let mut replication = Pillar::default();
+    let lag_limit = match replication.measure("replication", reading.replication_mode) {
+        None | Some(ReplicationMode::None) => None,
+        Some(ReplicationMode::GoldenGate) => Some(60),
+        Some(ReplicationMode::OracleDataGuard | ReplicationMode::PgStreaming) => Some(300),
     };
+    if let Some(limit) = lag_limit {
+        replication.fault(
+            Critical,
+            "replication_down",
+            "Replication is down",
+            reading.replication_up.map(|up| !up),
+        );
+        replication.over(
+            "replication_lag",
+            "Replication lag, seconds",
+            reading.replication_lag_seconds,
+            limit,
+        );
+    }
+    replication.fault(
+        Critical,
+        "archiving_failing",
+        "WAL archiving is failing",
+        reading.archiving_failing,
+    );
 
-    // 5. Best Practices
-    let mut bp_issues = Vec::new();
-    if db.non_partitioned_large_tables > 0 {
-        bp_issues.push(format!(
-            "{} large non-partitioned table(s)",
-            db.non_partitioned_large_tables
-        ));
+    let mut best_practices = Pillar::default();
+    for (code, label, value) in [
+        (
+            "large_tables",
+            "Large tables without partitions",
+            reading.non_partitioned_large_tables,
+        ),
+        (
+            "no_statistics",
+            "Tables without statistics",
+            reading.tables_without_statistics,
+        ),
+        (
+            "no_bind_variables",
+            "Queries without bind variables",
+            reading.bind_variable_issues,
+        ),
+    ] {
+        best_practices.over(code, label, value.map(u64::from), 0);
     }
-    if db.missing_incremental_stats > 0 {
-        bp_issues.push(format!(
-            "{} table(s) missing incremental statistics",
-            db.missing_incremental_stats
-        ));
+    best_practices.fault(
+        Warning,
+        "superuser",
+        "The monitoring account is a superuser; pg_monitor is enough",
+        reading.account_is_superuser,
+    );
+    if config.tls == TlsMode::Disable && !config.is_loopback() {
+        best_practices.raise(
+            Warning,
+            "not_encrypted",
+            None,
+            "The monitoring connection is not encrypted".to_string(),
+        );
     }
-    if db.bind_variable_issues > 0 {
-        bp_issues.push(format!(
-            "{} query pattern(s) with bind-variable pressure",
-            db.bind_variable_issues
-        ));
-    }
-    let best_practices = PillarResult {
-        status: if bp_issues.is_empty() {
-            ComplianceStatus::Pass
-        } else {
-            ComplianceStatus::Warning
-        },
-        issues: bp_issues,
-    };
 
-    let all_statuses = [
+    let [census, performance, capacity, replication, best_practices] =
+        [census, performance, capacity, replication, best_practices].map(Pillar::finish);
+    let statuses = [
         census.status,
         performance.status,
         capacity.status,
         replication.status,
         best_practices.status,
     ];
-    let overall = if all_statuses.contains(&ComplianceStatus::Critical) {
-        ComplianceStatus::Critical
-    } else if all_statuses.contains(&ComplianceStatus::Warning) {
-        ComplianceStatus::Warning
-    } else {
-        ComplianceStatus::Pass
-    };
+    let overall = [
+        ComplianceStatus::Critical,
+        ComplianceStatus::Warning,
+        ComplianceStatus::Unknown,
+    ]
+    .into_iter()
+    .find(|s| statuses.contains(s))
+    .unwrap_or(ComplianceStatus::Pass);
 
     DatabaseComplianceReport {
-        database: db.name.clone(),
+        database: config.name.clone(),
         audited_at: Timestamp::now(),
         overall,
         census,
@@ -506,31 +759,156 @@ pub fn audit_database_5_pillars(db: &DatabaseAsset) -> DatabaseComplianceReport 
 mod tests {
     use super::*;
 
+    fn config(name: &str, environment: &str) -> TargetConfig {
+        TargetConfig {
+            name: name.to_string(),
+            engine: DbEngine::Postgresql,
+            host: "127.0.0.1".to_string(),
+            port: 5432,
+            environment: environment.to_string(),
+            database: None,
+            username: Some("nero_monitor".to_string()),
+            credential_ref: None,
+            tls: TlsMode::Disable,
+            gateway_ref: None,
+            owner_contact: Some("dba on call".to_string()),
+        }
+    }
+
+    fn healthy() -> TargetReading {
+        TargetReading {
+            state: TargetState::Online,
+            connections_used_percent: Some(10.0),
+            replication_mode: Some(ReplicationMode::None),
+            tables_without_statistics: Some(0),
+            ..TargetReading::default()
+        }
+    }
+
     #[test]
-    fn fleet_supports_alphabet_bucketing_5_pillar_audit_and_fail_closed_chaos() {
+    fn a_new_registry_invents_nothing() {
         let reg = FleetRegistry::new();
-        let by_letter = reg.query(None, Some('O'), FleetIndexBy::Name, None);
-        assert_eq!(by_letter.matched_count, 1);
-        assert_eq!(by_letter.items[0].name, "ora-rac-sandbox-01");
-        assert!(!by_letter.gateway_rollups.is_empty());
+        assert_eq!(
+            reg.query(None, None, FleetIndexBy::Name, None).total_fleet,
+            0
+        );
+        assert!(reg.audit_all().is_empty());
+    }
 
-        let reports = reg.audit_all();
-        assert_eq!(reports.len(), 3);
-        let ora = reports
-            .iter()
-            .find(|r| r.database == "ora-rac-sandbox-01")
-            .expect("oracle report");
-        assert_eq!(ora.overall, ComplianceStatus::Warning);
+    #[test]
+    fn index_rollup_and_sandbox_only_chaos() {
+        let reg = FleetRegistry::new();
+        for (name, env) in [("orders", "sandbox"), ("billing", "lab"), ("outbox", "lab")] {
+            reg.register(config(name, env)).expect("valid target");
+        }
+        assert!(reg.apply_reading(&config("orders", "sandbox"), healthy()));
+        assert!(reg.apply_reading(
+            &config("outbox", "lab"),
+            TargetReading::offline("connection refused")
+        ));
 
-        // Chaos strictly allowed on sandbox
-        let ok = reg.plan_sandbox_chaos("ora-rac-sandbox-01", ChaosScenario::LockContention, 30);
-        assert!(ok.is_ok());
+        let found = reg.query(None, Some('o'), FleetIndexBy::Name, None);
+        assert_eq!((found.total_fleet, found.matched_count), (3, 2));
+        let rollup = &found.gateway_rollups[0];
+        assert_eq!((rollup.online, rollup.offline, rollup.unknown), (1, 1, 1));
 
-        // Chaos strictly BLOCKED on non-sandbox ("lab")
-        let blocked = reg.plan_sandbox_chaos("nero-pg19-core", ChaosScenario::CpuLoadSpike, 30);
+        assert!(reg
+            .plan_sandbox_chaos("orders", ChaosScenario::LockContention, 30)
+            .is_ok());
         assert!(matches!(
-            blocked,
+            reg.plan_sandbox_chaos("billing", ChaosScenario::CpuLoadSpike, 30),
             Err(ChaosError::NonSandboxForbidden(_, _))
         ));
+    }
+
+    #[test]
+    fn a_reading_of_an_old_address_is_dropped() {
+        let reg = FleetRegistry::new();
+        let old = config("orders", "lab");
+        reg.register(old.clone()).expect("valid target");
+        assert!(reg.apply_reading(&old, healthy()));
+        reg.register(old.clone()).expect("same target again");
+        assert_eq!(
+            reg.get("orders").map(|a| a.reading.state),
+            Some(TargetState::Online)
+        );
+
+        let moved = TargetConfig {
+            port: 5433,
+            ..old.clone()
+        };
+        reg.register(moved).expect("valid target");
+        assert_eq!(
+            reg.get("orders").map(|a| a.reading.state),
+            Some(TargetState::Unknown)
+        );
+        assert!(!reg.apply_reading(&old, healthy()));
+        assert!(reg.remove("orders"));
+        assert!(!reg.apply_reading(&old, healthy()));
+    }
+
+    #[test]
+    fn audit_separates_healthy_failing_and_not_measured() {
+        let mut asset = DatabaseAsset {
+            config: config("orders", "lab"),
+            reading: TargetReading::default(),
+        };
+        let never_checked = audit_database_5_pillars(&asset);
+        assert_eq!(never_checked.overall, ComplianceStatus::Unknown);
+        assert_eq!(never_checked.capacity.status, ComplianceStatus::Unknown);
+
+        asset.reading = healthy();
+        let good = audit_database_5_pillars(&asset);
+        assert_eq!(good.overall, ComplianceStatus::Pass);
+        assert!(good.capacity.not_measured.contains(&"storage".to_string()));
+
+        asset.reading.wraparound_percent = Some(80.0);
+        asset.reading.connections_used_percent = Some(85.0);
+        let bad = audit_database_5_pillars(&asset);
+        assert_eq!(bad.capacity.status, ComplianceStatus::Critical);
+        let codes: Vec<&str> = bad
+            .capacity
+            .issues
+            .iter()
+            .map(|f| f.code.as_str())
+            .collect();
+        assert_eq!(codes, ["connections", "wraparound"]);
+
+        asset.reading = TargetReading::offline("connection refused");
+        assert_eq!(
+            audit_database_5_pillars(&asset).performance.status,
+            ComplianceStatus::Critical
+        );
+    }
+
+    #[test]
+    fn rejects_targets_that_could_reach_other_secrets_or_sockets() {
+        let ok = config("orders", "lab");
+        let cases = [
+            TargetConfig {
+                name: "a b".to_string(),
+                ..ok.clone()
+            },
+            TargetConfig {
+                host: "/var/run/postgresql".to_string(),
+                ..ok.clone()
+            },
+            TargetConfig {
+                port: 0,
+                ..ok.clone()
+            },
+            TargetConfig {
+                credential_ref: Some("../etc/passwd".to_string()),
+                ..ok.clone()
+            },
+            TargetConfig {
+                username: None,
+                ..ok.clone()
+            },
+        ];
+        for case in cases {
+            assert!(case.validate().is_err(), "expected refusal: {case:?}");
+        }
+        assert!(ok.validate().is_ok());
     }
 }

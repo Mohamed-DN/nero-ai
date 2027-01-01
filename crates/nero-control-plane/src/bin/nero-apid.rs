@@ -4,6 +4,9 @@
 //! - `NERO_API_BIND` (default: `127.0.0.1:8000`)
 //! - `NERO_ADMIN_TOKEN` (constant-time admin auth; required when `NERO_ENV=production`)
 //! - `NERO_VALKEY_ADDR` (live Valkey 9 address e.g. `valkey://127.0.0.1:6379/0`)
+//! - `NERO_SENTINEL_INTERVAL_SECS` (seconds between checks of the registered databases, default 300)
+//! - `NERO_SENTINEL_SECRET_<REF>` or the file `<REF>` in `NERO_SENTINEL_SECRETS_DIR` (password of a target)
+//! - `NERO_SENTINEL_CA_FILE` (PEM file with private certificate authorities for the targets)
 //! - `NERO_OPA_URL` (live OPA v1 PDP URL e.g. `http://127.0.0.1:8181/v1/data/nero/tools`)
 
 use nero_control_plane::{build_router, NeroControlPlane, VERSION};
@@ -84,12 +87,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let h = control_plane.hydrate_from_pg().await;
     NeroControlPlane::spawn_cron_worker(Arc::clone(&control_plane));
     NeroControlPlane::spawn_gpu_sensor_poller(Arc::clone(&control_plane));
+    NeroControlPlane::spawn_sentinel_collector(Arc::clone(&control_plane));
 
     let app = build_router(control_plane);
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     println!(
-        "nero-apid v{VERSION} (PG19 hydrated: {} memories, {} missions, {} goals, {} sessions, {} goal_runs, {} schedules, {} errors; cron worker: active) listening on http://{bind_addr}",
-        h.memories, h.missions, h.goals, h.sessions, h.goal_runs, h.schedules, h.errors
+        "nero-apid v{VERSION} (PG19 hydrated: {} memories, {} missions, {} goals, {} sessions, {} goal_runs, {} schedules, {} database targets, {} errors; cron worker: active) listening on http://{bind_addr}",
+        h.memories, h.missions, h.goals, h.sessions, h.goal_runs, h.schedules, h.targets, h.errors
     );
 
     axum::serve(listener, app)
