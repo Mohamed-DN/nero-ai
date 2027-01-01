@@ -15,7 +15,7 @@ The operator wants NERO to use all its memory, only work, or only personal. A la
 5. **PostgreSQL enforces it a second time.** Row security on memories, documents and chunks reads `app.allowed_areas`. A transaction that does not set it sees and writes nothing.
 6. **Tools follow.** Database and workspace tools belong to work. An MCP server with no area is available only with all the memory.
 7. **What is said with all the memory is saved as `unsorted`.** NERO does not guess the area. The operator sorts from the Memory page. Memories from before this change are unsorted too.
-8. **Traces hold no personal text,** only its length.
+8. **The trace of a personal chat holds no text,** only its length. A chat with all the memory is traced in full.
 
 ## Alternatives
 - **A separate database for each side:** the strongest wall, but reading both, moving a memory and every backup become harder. Row security gives the same answer in one store.
