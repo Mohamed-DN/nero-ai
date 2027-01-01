@@ -419,10 +419,10 @@ jobs:
           NERO_DATABASE_URL: postgres://nero_runtime:nero_runtime_dev_only@127.0.0.1:5432/nero
         run: python3 tests/memory_areas_live.py
 
-      - name: Library of scripts against the live PostgreSQL
+      - name: Library of scripts and charts against the live PostgreSQL
         env:
           NERO_DATABASE_URL: postgres://nero_runtime:nero_runtime_dev_only@127.0.0.1:5432/nero
-        run: cargo test --locked -p nero-control-plane --lib library -- --ignored
+        run: cargo test --locked -p nero-control-plane --lib -- --ignored library trend
 
       - name: Links and scripts against the live PostgreSQL
         env:

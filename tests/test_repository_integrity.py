@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import runpy
 from pathlib import Path
 
 import yaml
@@ -64,3 +65,17 @@ def test_public_repo_opsec_no_private_corporate_identifiers() -> None:
         if f.is_file() and f.suffix in {".md", ".sql", ".rego", ".yaml", ".yml", ".json", ".py", ".rs", ".toml"}:
             txt = f.read_text(encoding="utf-8")
             assert not forbidden.search(txt), f"Corporate identifier leak in {f}"
+
+
+def test_grafana_dashboards_are_written_from_their_description() -> None:
+    grafana = REPO_ROOT / "infrastructure/observability/grafana"
+    described = runpy.run_path(str(grafana / "build_dashboards.py"))["build"]()
+    stored = grafana / "provisioning/dashboards/json"
+    assert {p.name: p.read_text(encoding="utf-8") for p in stored.iterdir()} == described
+    # Every measure that Sentinel offers is drawn, and nothing else.
+    source = (REPO_ROOT / "crates/nero-control-plane/src/sentinel_history.rs").read_text(encoding="utf-8")
+    offered = source.split("const MEASURES")[1].split("];")[0]
+    assert set(re.findall(r'"([a-z_]+)"', offered)) == {
+        name.removeprefix("nero_sentinel_")
+        for name in re.findall(r"nero_sentinel_[a-z_]+", described["nero-databases.json"])
+    } - {"target_up", "targets", "alert"}

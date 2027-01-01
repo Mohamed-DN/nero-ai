@@ -514,12 +514,9 @@ impl ObservabilityEngine {
             PortalEndpointStatus {
                 id: "grafana".to_string(),
                 name: "Grafana OSS".to_string(),
-                role: "Unified AI, GPU, TSDB & PG19 Dashboards".to_string(),
-                public_url: "http://127.0.0.1:3000/d/nero-ai-v6-obs/nero-ai-v6-observability"
-                    .to_string(),
-                domain_url:
-                    "http://grafana.darknero.com:8080/d/nero-ai-v6-obs/nero-ai-v6-observability"
-                        .to_string(),
+                role: "Dashboards of the databases and of NERO, EN | IT".to_string(),
+                public_url: "http://127.0.0.1:3000".to_string(),
+                domain_url: "http://grafana.darknero.com:8080".to_string(),
                 configured: self.grafana_url.is_some(),
                 reachable: graf_ok,
             },

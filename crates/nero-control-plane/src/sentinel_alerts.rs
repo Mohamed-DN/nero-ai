@@ -566,6 +566,21 @@ impl NeroControlPlane {
 
     pub(crate) fn sentinel_alert_metrics(&self) -> String {
         let active = self.sentinel.alerts.active();
+        let plain = |text: &str| text.replace(['"', '\\', '\n'], " ");
+        let list: String = active
+            .iter()
+            .map(|a| {
+                let severity = match a.severity {
+                    AlertSeverity::Critical => "critical",
+                    AlertSeverity::Warning => "warning",
+                };
+                let (target, code) = (plain(&a.target), plain(&a.code));
+                format!(
+                    "nero_sentinel_alert{{target=\"{target}\",code=\"{code}\",severity=\"{severity}\"}} {}\n",
+                    a.opened_at.as_second()
+                )
+            })
+            .collect();
         let count = |severity| active.iter().filter(|a| a.severity == severity).count();
         format!(
             "# HELP nero_sentinel_alerts_active Alerts not resolved yet.\n\
@@ -574,7 +589,9 @@ impl NeroControlPlane {
              nero_sentinel_alerts_active{{severity=\"warning\"}} {}\n\
              # HELP nero_sentinel_notices_waiting Messages to the operator not delivered yet.\n\
              # TYPE nero_sentinel_notices_waiting gauge\n\
-             nero_sentinel_notices_waiting {}\n",
+             nero_sentinel_notices_waiting {}\n\
+             # HELP nero_sentinel_alert An alert not resolved yet, with the time it opened.\n\
+             # TYPE nero_sentinel_alert gauge\n{list}",
             count(AlertSeverity::Critical),
             count(AlertSeverity::Warning),
             self.sentinel.alerts.pending_notices().len()

@@ -25,6 +25,7 @@
 - `GET/POST /api/v1/harness/schedules` + `/{id}/run` + `/tick` — Native Rust 5-field UTC cron scheduler with PG19 persistence & background 30s worker
 - `GET /api/v1/sentinel/alerts`, `POST /api/v1/sentinel/alerts/{id}/diagnose`, `GET /api/v1/sentinel/notes?q=` — Database alerts, diagnosis and repair notes ([runbook](docs/runbooks/diagnose-an-alert.md))
 - `GET /api/v1/knowledge`, `GET /api/v1/knowledge/document?source=`, `POST /api/v1/knowledge/run` — Linked documents and runnable scripts ([ADR-0037](docs/adr/0037-links-and-runnable-scripts.md))
+- `GET /api/v1/sentinel/targets/{name}/trend?hours=24` — What was measured on a database over time, up to 30 days
 - `GET /api/v1/library`, `GET /api/v1/library/search?q=` — The operator's own scripts and procedures ([runbook](docs/runbooks/add-scripts-and-procedures.md))
 - `GET /api/v1/approvals` + `/{id}/approve` + `/{id}/reject` — Changes that a chat asked for, run once after the operator's yes
 - `GET /api/v1/domains` — Local-only `*.darknero.com:8080` routing map

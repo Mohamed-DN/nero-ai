@@ -14,7 +14,7 @@ Four dedicated containers run beside the core Rust stack on `nero-net` with zero
 | Component | Port | Role | Verified Live Proof |
 |---|---|---|---|
 | **VictoriaMetrics** | `:8428` | Single-node TSDB + `vmui` (90d retention, 5s scrape, no Prometheus needed) | 6/6 scrape targets `UP`; PromQL queries in `0–4 ms` |
-| **Grafana 13.0.2 OSS** | `:3000` | Auto-provisioned 10-panel dashboard (`nero-ai-v6-obs`) over VM + PG19 | Provisioned via Git with zero clicks |
+| **Grafana 13.0.2 OSS** | `:3000` | Two dashboards, each in English and Italian: databases (`nero-databases`) and NERO itself (`nero-ai-v6-obs`), over VM only | Provisioned via Git with zero clicks |
 | **Arize Phoenix v23.4.0** | `:6006` | OpenTelemetry LLM trace waterfall, RAG drift, GraphQL + MCP server | Zero-dep Rust Protobuf OTLP encoder created live project `nero-ai-os` |
 | **Qdrant (100% Rust)** | `:6333` | Mirror of NERO's 1024-dim `bge-m3` vectors (`nero_memory_v6`) + 2D cluster UI | Synced 7/7 live `bge-m3` points; semantic search in `1.75 ms` |
 

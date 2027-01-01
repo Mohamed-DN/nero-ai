@@ -74,7 +74,7 @@ Local portals once running (loopback `127.0.0.1` ONLY — zero public exposure):
 - **Public Site & Wiki (`EN | IT`):** `http://darknero.com:8080/` (or `http://127.0.0.1:8000/site`)
 - **API & Built-In MCP JSON-RPC 2.0:** `http://api.darknero.com:8080/mcp` (or `http://127.0.0.1:8000/mcp`)
 - **SearXNG Private Web Search:** `http://search.darknero.com:8080` (or `http://127.0.0.1:8888`)
-- **Grafana 13 OSS:** `http://grafana.darknero.com:8080/d/nero-ai-v6-obs/nero-ai-v6-observability` (or `http://127.0.0.1:3000`)
+- **Grafana 13 OSS:** `http://grafana.darknero.com:8080/d/nero-databases` (or `http://127.0.0.1:3000`)
 - **VictoriaMetrics `vmui`:** `http://metrics.darknero.com:8080/vmui` (or `http://127.0.0.1:8428/vmui`)
 - **Arize Phoenix (OTLP Traces):** `http://traces.darknero.com:8080` (or `http://127.0.0.1:6006`)
 - **Qdrant Rust (2D Vector Graph):** `http://vector.darknero.com:8080/dashboard` (or `http://127.0.0.1:6333/dashboard`)
