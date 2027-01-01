@@ -474,6 +474,25 @@
       .footnote {position:static;margin-top:8px}
     }
 
+    .choice {display:flex;align-items:center;justify-content:center;gap:10px;color:var(--muted);font-size:13px;margin-bottom:10px;position:relative}
+    .choice .seg {border-radius:9px}
+    .choice .seg button,#memoryTabs button {font:500 13px var(--font-body);padding:6px 13px}
+    .seg button:disabled {opacity:.55;cursor:wait}
+    .info summary {list-style:none;cursor:pointer;width:20px;height:20px;border:1px solid var(--hairline-strong);border-radius:50%;display:grid;place-items:center;font:600 12px var(--font-body);color:var(--muted)}
+    .info summary::-webkit-details-marker {display:none}
+    .info p {position:absolute;bottom:calc(100% + 8px);left:50%;translate:-50%;width:min(320px,86vw);margin:0;padding:12px 14px;background:var(--surface);color:var(--ink);border:1px solid var(--hairline-strong);border-radius:10px;font-size:13px;z-index:6}
+    #view-memory .choice {justify-content:flex-start;margin:0 0 22px}
+    #view-memory .info p {bottom:auto;top:calc(100% + 8px);left:0;translate:none}
+    #memorySort {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+    #memorySort label {display:flex;gap:10px;align-items:center;margin-right:auto;cursor:pointer}
+    #memoryList label {display:flex;gap:12px;align-items:flex-start;padding:13px 0;border-top:1px solid var(--hairline);cursor:pointer;min-width:0;overflow-wrap:anywhere}
+    #view-memory input[type=checkbox] {accent-color:var(--vermilion);width:16px;height:16px;margin:3px 0 0;flex:none}
+    #memorySort input {margin:0}
+    @media(max-width:560px) {#memorySort label {flex:1 0 100%} #memorySort span.muted {margin-right:auto}}
+    #memoryList p {margin:2px 0 0;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+    #memoryNotice {color:var(--warn)}
+    #memoryNotice:empty {display:none}
+
   </style>
 </head>
 <body>
@@ -487,6 +506,7 @@
         <div class="rail-section-label" data-i18n="workspace"></div>
         <nav class="nav-group" aria-label="Workspace">
           <button class="nav-btn" data-view="console" onclick="switchView('console', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14a5 5 0 0 1-5 5H8l-5 3V8a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5z"/></svg><span data-i18n="page_console">Chat</span><span class="nav-count" id="navChatCount"></span></button>
+          <button class="nav-btn" data-view="memory" onclick="switchView('memory', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5z M3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span data-i18n="page_memory">Memory</span></button>
           <button class="nav-btn" data-view="dashboard" onclick="switchView('dashboard', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z"/></svg><span data-i18n="page_dashboard">Dashboard</span></button>
           <button class="nav-btn" data-view="vault" onclick="switchView('vault', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 10h14v11H5z M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span data-i18n="page_vault">Private</span></button>
           <button class="nav-btn" data-view="harness" onclick="switchView('harness', this)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M7 9l3 3-3 3m6 0h4"/></svg><span data-i18n="page_harness">Harness</span><span class="nav-count" id="navToolsCount"></span></button>
@@ -527,6 +547,7 @@
           <div class="welcome"><svg class="mark" viewBox="0 0 48 44" aria-hidden="true"><path fill="currentColor" d="M1 40V4h9l21 24V4h6v36h-7L7 14v26zM11 40V24l6 7v9zM41 4h6v36h-6z"/></svg><h1 data-i18n="greeting"></h1></div>
           <div id="chatLog" class="chat-log" role="log"></div>
           <div class="approvals"></div>
+          <div class="choice" role="group" data-label="memory"><span data-i18n="memory"></span><div class="seg memory-choice"><button data-area="all" data-i18n="me_all"></button><button data-area="work" data-i18n="me_work"></button><button data-area="personal" data-i18n="me_personal"></button></div><details class="info"><summary data-label="me_about">i</summary><p data-i18n="me_hint"></p></details></div>
           <div class="compose">
             <textarea rows="2" id="chatInput" data-i18n-ph="ask" data-label="ask"></textarea>
             <div class="command-row">
@@ -559,6 +580,22 @@
             <button onclick="jump('schedNameInput')"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 0-18 0 9 9 0 1 0 18 0M12 7v5l3 2"/></svg><span data-i18n="plan"></span></button>
           </div>
           <div class="footnote"><span data-i18n="saved"></span> · <span id="chatMeta" role="status">ready</span></div>
+        </section>
+
+        <section id="view-memory" class="view">
+          <div class="choice" role="group" data-label="memory"><span data-i18n="memory"></span><div class="seg memory-choice"><button data-area="all" data-i18n="me_all"></button><button data-area="work" data-i18n="me_work"></button><button data-area="personal" data-i18n="me_personal"></button></div><details class="info"><summary data-label="me_about">i</summary><p data-i18n="me_hintSort"></p></details></div>
+          <div class="panel">
+            <div class="tabline" id="memoryTabs"></div>
+            <div id="memorySort">
+              <label><input type="checkbox" id="memoryEvery"/><span id="memoryPicked"></span></label>
+              <span class="muted" data-i18n="me_moveTo"></span>
+              <button data-move="work" data-i18n="me_work"></button>
+              <button data-move="personal" data-i18n="me_personal"></button>
+            </div>
+            <p id="memoryNotice" role="alert"></p>
+            <div id="memoryList"></div>
+            <button id="memoryMore" data-i18n="showMore" hidden></button>
+          </div>
         </section>
 
         <section id="view-dashboard" class="view">
@@ -1166,6 +1203,10 @@
 
     const el = id => document.getElementById(id);
     Object.assign(I18N.en, {
+      page_memory:'Memory',me_all:'All',me_work:'Work',me_personal:'Personal',me_unsorted:'To sort',
+      me_about:'How it works',me_hint:'This chat reads and saves only in the chosen memory. Changing it opens a new chat.',
+      me_hintSort:'Memories to sort are read only with All. Choose All to sort them.',
+      me_moveTo:'Move to',me_picked:'{} selected',me_none:'No memories',me_moved:'Not moved. Try again.',
       allChats:'All chats →',searchTitle:'Find a chat by title',branch:'Branch',compactCopy:'Compact a copy',
       compactHint:'Create a separate branch with the last four events and short excerpts of earlier messages?',
       prior:'Excerpts from earlier messages',events:'events',showMore:'Show more',noMatches:'No matching chats',
@@ -1234,6 +1275,10 @@
       offline:'Offline · Check the connection', noData:'No samples yet', locked:'Actions paused'
     });
     Object.assign(I18N.it, {
+      page_memory:'Memoria',me_all:'Tutta',me_work:'Lavoro',me_personal:'Personale',me_unsorted:'Da sistemare',
+      me_about:'Come funziona',me_hint:'Questa chat legge e salva solo nella memoria scelta. Cambiarla apre una nuova chat.',
+      me_hintSort:'I ricordi da sistemare si leggono solo con Tutta. Per sistemarli scegli Tutta.',
+      me_moveTo:'Sposta in',me_picked:'{} selezionati',me_none:'Nessun ricordo',me_moved:'Non spostati. Riprova.',
       allChats:'Tutte le chat →',searchTitle:'Cerca una chat per titolo',branch:'Crea ramo',compactCopy:'Compatta copia',
       compactHint:'Creare un ramo separato con gli ultimi quattro eventi e brevi estratti dei messaggi precedenti?',
       prior:'Estratti dei messaggi precedenti',events:'eventi',showMore:'Mostra altre',noMatches:'Nessuna chat trovata',
@@ -1304,6 +1349,138 @@
     let busy = false, historyList = [], historyError = false, syncTime = null, disconnected = false;
     let streamRequest=null;
     const drafts=new Map();
+    // The choice in force on the server, and the one of the open chat, which never changes.
+    let memoryChoice=null, chatMemory=null;
+    let memoryItems=[], memoryTab='unsorted', memoryLimit=50, memoryRequest=0;
+    const memoryPicked=new Set();
+    function showMemoryChoice() {
+      for (const button of document.querySelectorAll('.memory-choice button')) {
+        const shown=button.closest('#view-console') && chatMemory || memoryChoice;
+        const on=button.dataset.area===shown;
+        button.classList.toggle('active',on);
+        button.setAttribute('aria-pressed',String(on));
+        button.disabled=busy||!memoryChoice;
+      }
+    }
+    async function loadMemoryChoice() {
+      try {
+        const response=await fetch('/api/v1/memory/choice');
+        if (!response.ok) throw Error();
+        memoryChoice=(await response.json()).memory_area;
+      } catch { memoryChoice=null; }
+      showMemoryChoice();
+    }
+    async function chooseMemory(area,inChat) {
+      if (busy || area===(inChat && chatMemory || memoryChoice)) return;
+      const response=await fetch('/api/v1/memory/choice',{
+        method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({memory_area:area})
+      }).catch(()=>null);
+      if (!response?.ok) {
+        el(inChat?'chatMeta':'memoryNotice').textContent=t('failed');
+        return;
+      }
+      memoryChoice=area;
+      memoryTab='unsorted';
+      // What is being written goes on in the new chat. An open chat of another area is closed.
+      if (chatMemory && chatMemory!==area) {
+        const writing=inChat && el('chatInput').value;
+        if (writing) {el('chatInput').value='';drafts.set(null,writing);}
+        await selectSession(null,'',inChat);
+      }
+      showMemoryChoice();
+      loadSessions();
+      if (!inChat) loadMemories();
+    }
+    for (const button of document.querySelectorAll('.memory-choice button')) {
+      button.onclick=()=>chooseMemory(button.dataset.area,!!button.closest('#view-console'));
+    }
+    const memoryTabs=()=>memoryChoice==='all'?['unsorted','work','personal']:[memoryChoice].filter(Boolean);
+    async function loadMemories() {
+      const request=++memoryRequest;
+      memoryItems=[];
+      memoryPicked.clear();
+      el('memoryNotice').textContent='';
+      await loadMemoryChoice();
+      let failed=!memoryChoice;
+      if (!failed) try {
+        const response=await fetch('/api/v1/memory/items?memory_area='+memoryChoice);
+        if (!response.ok) throw Error();
+        const items=await response.json();
+        if (request!==memoryRequest) return;
+        memoryItems=items.filter(item=>item.status==='active')
+          .sort((a,b)=>String(b.recorded_at).localeCompare(String(a.recorded_at)));
+      } catch { failed=true; }
+      if (request!==memoryRequest) return;
+      if (failed) el('memoryNotice').textContent=t('failed');
+      if (!memoryTabs().includes(memoryTab)) memoryTab=memoryTabs()[0]||'unsorted';
+      renderMemories();
+    }
+    function renderMemories() {
+      const tabs=el('memoryTabs');
+      tabs.replaceChildren(...memoryTabs().map(area=>{
+        const tab=document.createElement('button');
+        tab.textContent=t('me_'+area)+' · '+memoryItems.filter(item=>item.area===area).length;
+        tab.setAttribute('aria-pressed',String(area===memoryTab));
+        tab.onclick=()=>{memoryTab=area;memoryLimit=50;memoryPicked.clear();renderMemories();};
+        return tab;
+      }));
+      const items=memoryItems.filter(item=>item.area===memoryTab);
+      const shown=items.slice(0,memoryLimit);
+      const list=el('memoryList');
+      list.replaceChildren(...shown.map(item=>{
+        const row=document.createElement('label');
+        const pick=document.createElement('input');
+        pick.type='checkbox';
+        pick.checked=memoryPicked.has(item.id);
+        pick.onchange=()=>{pick.checked?memoryPicked.add(item.id):memoryPicked.delete(item.id);countPicked();};
+        const text=document.createElement('div');
+        const subject=document.createElement('strong');
+        subject.textContent=item.subject;
+        const content=document.createElement('p');
+        content.textContent=item.content;
+        text.append(subject,content);
+        row.append(pick,text);
+        return row;
+      }));
+      if (!items.length) list.textContent=t('me_none');
+      el('memoryMore').hidden=items.length<=memoryLimit;
+      el('memorySort').hidden=!items.length||memoryChoice!=='all';
+      for (const button of document.querySelectorAll('[data-move]')) button.hidden=button.dataset.move===memoryTab;
+      for (const pick of list.querySelectorAll('input')) pick.hidden=memoryChoice!=='all';
+      countPicked();
+    }
+    function countPicked() {
+      const shown=el('memoryList').querySelectorAll('input').length;
+      el('memoryPicked').textContent=t('me_picked').replace('{}',memoryPicked.size);
+      el('memoryEvery').checked=!!shown && memoryPicked.size===shown;
+      for (const button of document.querySelectorAll('[data-move]')) button.disabled=!memoryPicked.size;
+    }
+    el('memoryEvery').onchange=event=>{
+      memoryPicked.clear();
+      if (event.target.checked) {
+        memoryItems.filter(item=>item.area===memoryTab).slice(0,memoryLimit).forEach(item=>memoryPicked.add(item.id));
+      }
+      renderMemories();
+    };
+    el('memoryMore').onclick=()=>{memoryLimit+=50;renderMemories();};
+    for (const button of document.querySelectorAll('[data-move]')) button.onclick=async()=>{
+      const ids=[...memoryPicked];
+      el('memoryNotice').textContent='';
+      let sent=0;
+      // The server takes 500 at once.
+      for (;sent<ids.length;sent+=500) {
+        const part=ids.slice(sent,sent+500);
+        const response=await fetch('/api/v1/memory/sort',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({ids:part,area:button.dataset.move})
+        }).catch(()=>null);
+        if (!response?.ok) break;
+        for (const item of memoryItems) if (part.includes(item.id)) item.area=button.dataset.move;
+      }
+      if (sent<ids.length) el('memoryNotice').textContent=t('me_moved');
+      memoryPicked.clear();
+      renderMemories();
+    };
     function toggleRail(open) {
       const cls = matchMedia('(max-width:960px)').matches ? 'rail-open' : 'compact';
       document.body.classList.toggle(cls, open ?? !document.body.classList.contains(cls));
@@ -1322,6 +1499,7 @@
       el('chatEffort').options[0].text = currentLang === 'it' ? 'Ragionamento' : 'Reasoning';
       ['Basso','Medio','Alto'].forEach((v,i) => el('chatEffort').options[i+1].text = currentLang === 'it' ? v : ['Low','Medium','High'][i]);
       renderRecents();
+      renderMemories();
     }
     function selectPanel(id) {
       if (id==='goalObjInput' && el('view-harness').classList.contains('active')) loadGoals();
@@ -1389,6 +1567,7 @@
       el('chatInput').readOnly=value;
       el('createSession').disabled=value||libraryBusy;
       renderLibrary();
+      showMemoryChoice();
       document.querySelectorAll('.new-chat,#recents button,.suggest button').forEach(b=>b.disabled=value);
     }
     function showReferences(message, references) {
@@ -1435,18 +1614,20 @@
       };
       node.after(copy);
     }
-    async function selectSession(id, title) {
+    async function selectSession(id, title, show=true) {
       if (busy) return;
       setBusy(true);
-      switchView('console');
+      if (show) switchView('console');
       try {
         let events=[];
+        let area=null;
         let prior='';
         if (id) {
           const response=await fetch('/api/v1/harness/sessions/'+encodeURIComponent(id));
           if (!response.ok) throw Error();
           const session=await response.json();
           if (session.id !== id) throw Error();
+          area=session.memory_area||null;
           prior=session.compacted_summary||'';
           events=session.events.filter(e=>['user','assistant'].includes(e.role));
           if ([...el('chatProfile').options].some(o=>o.value===session.profile)) el('chatProfile').value=session.profile;
@@ -1455,6 +1636,7 @@
         if (el('chatInput').value) drafts.set(activeSessionId,el('chatInput').value);
         else drafts.delete(activeSessionId);
         activeSessionId=id;
+        chatMemory=area;
         el('activeSessionBar').textContent=title;
         el('chatInput').value=drafts.get(id)||'';
         el('chatInput').oninput();
@@ -1489,7 +1671,7 @@
         renderRecents();
       } catch {
         el('chatMeta').textContent=t('failed');
-      } finally {setBusy(false);el('chatInput').focus();}
+      } finally {setBusy(false);if (show) el('chatInput').focus();}
     }
 
 
@@ -1501,6 +1683,7 @@
       syncLabels();
       window.scrollTo(0,0);
       if (name==='dashboard') refreshAll();
+      if (name==='memory') loadMemories();
       if (name==='harness') loadSessions();
       if (name==='harness' && !el('goalObjInput').closest('.panel').hidden) loadGoals();
       if (name==='sentinel') {
@@ -1868,13 +2051,15 @@
         try {
           const created=await fetch('/api/v1/harness/sessions',{
             method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({title:Array.from(msg.replace(/\s+/g,' ')).slice(0,60).join(''),profile})
+            body:JSON.stringify({title:Array.from(msg.replace(/\s+/g,' ')).slice(0,60).join(''),profile,
+              memory_area:memoryChoice||undefined})
           });
           if (!created.ok) throw Error();
           const session=await created.json();
           if (!session.id) throw Error();
           drafts.delete(null);
           activeSessionId=session.id;
+          chatMemory=session.memory_area||memoryChoice;
           el('activeSessionBar').textContent=session.title;
         } catch {
           setBusy(false);
@@ -2042,8 +2227,10 @@
           return;
         }
         const activeHist = isGhost ? ghostHistory : blackboxHistory;
-        activeHist.push({ role: 'user', content: msg });
-        activeHist.push({ role: 'assistant', content: data.reply });
+        // The server leaves out the turns said under a memory that the one in force does not read.
+        const memory_area = data.memory_area;
+        activeHist.push({ role: 'user', content: msg, memory_area });
+        activeHist.push({ role: 'assistant', content: data.reply, memory_area });
 
         const hdrMode = res.headers.get('x-nero-memory-mode');
         const hdrRead = res.headers.get('x-nero-memory-read');
@@ -2057,6 +2244,7 @@
           `<span class="pill ${hdrSaved==='false'?'ok':'danger'}">X-NERO-Memory-Persisted: ${esc(hdrSaved)}</span>` +
           `<span class="pill">Mode: ${esc(hdrMode)}</span>` +
           `<span class="pill">Read: ${esc(hdrRead)}</span>` +
+          (isGhost && data.memory_area ? `<span class="pill">${t('memory')}: ${t('me_'+esc(data.memory_area))}</span>` : '') +
           `<span>Server memories: ${esc(memBefore)} → ${esc(data.memory_count_after)}</span>`;
       } catch (e) {
         if (e?.name === 'AbortError' || vaultEpoch[which] !== myEpoch) return;
@@ -2905,6 +3093,7 @@
       document.documentElement.setAttribute('data-theme', savedTheme);
       document.getElementById('themeBtn').textContent = savedTheme === 'dark' ? 'Light' : 'Dark';
     }
+    loadMemoryChoice();
     setLang(currentLang);
     refreshAll();
     switchView('console');

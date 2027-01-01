@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 dashmap = { workspace = true }
+nero-contracts = { path = "../nero-contracts" }
 hex = { workspace = true }
 jiff = { workspace = true }
 serde = { workspace = true }

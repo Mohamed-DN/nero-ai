@@ -372,6 +372,128 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_memory_choice(self):
+        state = {"memory_area": "all"}
+        items = [
+            {
+                "id": str(i),
+                "subject": f"Memory {i} <b>x</b>",
+                "content": "text",
+                "status": "superseded" if i == 59 else "active",
+                "area": "personal" if i == 58 else "unsorted",
+                "recorded_at": f"2027-01-01T00:00:{i:02}Z",
+            }
+            for i in range(60)
+        ]
+        session = {"id": "old", "title": "At home", "profile": "general", "event_count": 2}
+        events = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "marmalade"}]
+        created, sent, errors = [], [], []
+        broken = {"choice": False}
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path.endswith("/memory/choice") and not broken["choice"]:
+                if req.method == "PUT":
+                    state.update(req.post_data_json)
+                    route.fulfill(status=204)
+                else:
+                    route.fulfill(json=state)
+            elif path.endswith("/memory/items"):
+                area = req.url.partition("memory_area=")[2]
+                route.fulfill(json=[i for i in items if area in ("all", i["area"])])
+            elif path.endswith("/memory/sort"):
+                for item in items:
+                    if item["id"] in req.post_data_json["ids"]:
+                        item["area"] = req.post_data_json["area"]
+                route.fulfill(json={"moved": 1})
+            elif path.endswith("/sessions") and req.method == "POST":
+                created.append(req.post_data_json)
+                route.fulfill(
+                    json={"id": "new", "title": "New", "memory_area": req.post_data_json["memory_area"]}
+                )
+            elif path.endswith("/sessions"):
+                route.fulfill(json=[session])
+            elif path.endswith("/sessions/old"):
+                route.fulfill(json={**session, "memory_area": "personal", "events": events})
+            elif path.endswith("/chat") and req.method == "POST":
+                sent.append(req.post_data_json)
+                route.fulfill(json={"reply": "ok", "memory_area": state["memory_area"]})
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 1280, "height": 820})
+            page.set_default_timeout(4500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            chosen = "#view-console .memory-choice .active"
+            page.wait_for_selector(chosen)
+            self.assertEqual(page.inner_text(chosen), "Tutta")
+
+            # An open chat shows its own memory. Another choice leaves it, and keeps the draft.
+            page.click("#recents button")
+            page.wait_for_selector("#chatLog .msg")
+            self.assertEqual(page.inner_text(chosen), "Personale")
+            page.fill("#chatInput", "for later")
+            page.click("#view-console [data-area=work]")
+            page.wait_for_selector("#view-console.empty")
+            self.assertEqual(page.inner_text(chosen), "Lavoro")
+            self.assertEqual(state["memory_area"], "work")
+            self.assertEqual(page.input_value("#chatInput"), "for later")
+            self.assertNotIn("marmalade", page.inner_text("body"))
+            page.click("#send")
+            page.wait_for_selector("#send:enabled")
+            self.assertEqual(created[-1]["memory_area"], "work")
+
+            # Only work: the page names nothing of the other areas.
+            page.click("[data-view=memory]")
+            page.wait_for_function("document.querySelector('#memoryList').textContent==='Nessun ricordo'")
+            self.assertEqual(page.inner_text("#memoryTabs"), "Lavoro · 0")
+            page.click("#view-memory [data-area=all]")
+            page.wait_for_selector("#memoryList label")
+            self.assertEqual(page.locator("#memoryTabs button").count(), 3)
+            self.assertEqual(page.locator("#memoryList label").count(), 50)
+            self.assertEqual(page.locator("#memoryList b").count(), 0)
+            self.assertIn("Memory 57", page.locator("#memoryList label").first.inner_text())
+            page.click("#memoryMore")
+            self.assertEqual(page.locator("#memoryList label").count(), 58)
+            page.locator("#memoryList input").first.check()
+            page.click("[data-move=personal]")
+            page.wait_for_function("document.querySelectorAll('#memoryList label').length===57")
+            self.assertEqual(items[57]["area"], "personal")
+            page.check("#memoryEvery")
+            self.assertEqual(page.inner_text("#memoryPicked"), "57 selezionati")
+            page.click("[data-move=work]")
+            page.wait_for_function("document.querySelector('#memoryList').textContent==='Nessun ricordo'")
+            self.assertEqual(sum(i["area"] == "work" for i in items), 57)
+            for width in (320, 390, 1360):
+                page.set_viewport_size({"width": width, "height": 820})
+                for view in ("console", "memory"):
+                    page.evaluate("name=>switchView(name)", view)
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, view)
+
+            # A private chat says under which memory each turn was said.
+            page.evaluate("switchView('vault')")
+            for word in ("one", "two"):
+                page.fill("#ghostInput", word)
+                page.press("#ghostInput", "Enter")
+                page.wait_for_function(
+                    "n=>document.querySelectorAll('#ghostLog .assistant').length===n", arg=len(sent) or 1
+                )
+            self.assertEqual([turn["memory_area"] for turn in sent[1]["history"]], ["all", "all"])
+
+            # Unknown choice: nothing is shown as chosen.
+            broken["choice"] = True
+            page.evaluate("loadMemoryChoice()")
+            page.wait_for_function("document.querySelectorAll('.memory-choice .active').length===0")
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_alerts(self):
         base = {
             "target": "orders",

@@ -7,7 +7,7 @@ use crate::skills_loader::SkillCatalog;
 use crate::tools::ToolExecutor;
 use jiff::Timestamp;
 use nero_cognitive::{MastRuntimeGuard, ReflexRouter};
-use nero_contracts::MemoryMode;
+use nero_contracts::{MemoryAccess, MemoryChoice, MemoryMode};
 use nero_memory::{MemoryItem, MemoryKind, MemoryTrust, PermanentMemoryEngine};
 use nero_model_router::ModelRouter;
 use nero_tool_gateway::ToolGateway;
@@ -60,6 +60,8 @@ pub struct GoalRun {
     pub objective: String,
     pub profile: String,
     pub memory_mode: MemoryMode,
+    #[serde(default)]
+    pub memory_area: MemoryChoice,
     pub enable_tools: bool,
     pub status: GoalRunStatus,
     pub max_iterations: u32,
@@ -81,6 +83,9 @@ pub struct StartGoalRequest {
     pub max_iterations: u32,
     #[serde(default)]
     pub memory_mode: MemoryMode,
+    /// Left out: the choice that the server has when the run starts.
+    #[serde(default)]
+    pub memory_area: Option<MemoryChoice>,
     #[serde(default = "default_true")]
     pub enable_tools: bool,
     /// Concrete verifiable criteria that MUST all pass before the `Stop` hook permits termination.
@@ -170,6 +175,7 @@ impl GoalHarnessEngine {
             objective: req.objective.clone(),
             profile,
             memory_mode: req.memory_mode,
+            memory_area: req.memory_area.unwrap_or_default(),
             enable_tools: req.enable_tools,
             status: GoalRunStatus::Running,
             max_iterations: req.max_iterations.clamp(1, 100),
@@ -252,7 +258,10 @@ impl GoalHarnessEngine {
                 message: &prompt,
                 history: &[],
                 compacted_summary: None,
-                memory_mode: run.memory_mode,
+                access: MemoryAccess {
+                    mode: run.memory_mode,
+                    choice: run.memory_area,
+                },
                 enable_tools: run.enable_tools,
                 active_skills: &[],
                 reasoning_effort: Some("medium"),
@@ -380,7 +389,8 @@ impl GoalHarnessEngine {
                 );
                 ep.source_type = "goal_harness".to_string();
                 ep.source_ref = run.id.clone();
-                let _ = memory.ingest(ep);
+                ep.area = run.memory_area.saves_as();
+                let _ = memory.ingest_unsaved(ep);
             }
         }
 
@@ -466,6 +476,7 @@ mod tests {
             profile: "auto".to_string(),
             max_iterations: 5,
             memory_mode: MemoryMode::SecretReadOnly,
+            memory_area: None,
             enable_tools: false,
             acceptance_criteria: vec!["clippy_clean".to_string(), "all_tests_green".to_string()],
         });

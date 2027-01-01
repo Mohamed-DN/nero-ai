@@ -218,7 +218,7 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Execute migrations 000..011 and run live RLS & Privilege Exploit Tests
+      - name: Execute all migrations and run live RLS & Privilege Exploit Tests
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -234,6 +234,7 @@ jobs:
           PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN;
           SET LOCAL app.allowed_scopes = 'global,agent:nero-core';
+          SET LOCAL app.allowed_areas = 'unsorted';
           INSERT INTO memory.items (kind, subject, content, source_type, source_ref, trust, status, scope)
           VALUES
             ('fact', 'public-fact', 'PostgreSQL 18 supports pgvector halfvec', 'manual', 'ci:1', 'verified', 'active', 'global'),
@@ -253,6 +254,7 @@ jobs:
           -- EXPLOIT TEST A (Audit B1): spoofing `SET LOCAL app.bypass_rls = 'true'` MUST NOT bypass RLS!
           BEGIN;
           SET LOCAL app.allowed_scopes = 'global,agent:nero-ops';
+          SET LOCAL app.allowed_areas = 'work,personal,unsorted';
           SET LOCAL app.bypass_rls = 'true';
           DO $$
           DECLARE
@@ -276,6 +278,10 @@ jobs:
           COMMIT;
           SQL
 
+          # Work and personal memory (ADR-0036): look-alike rows, each seen only from its own area.
+          PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero \
+            -v ON_ERROR_STOP=1 -f scripts/sql/check_memory_areas.sql
+
           if PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -c "
             INSERT INTO security.mcp_tool_pins (server_id, tool_name, descriptor_sha256, description_snap, schema_snap)
             VALUES ('evil', 'tool', 'deadbeef', 'hijacked', '{}'::jsonb);
@@ -294,6 +300,7 @@ jobs:
           HYBRID_OUT=$(PGPASSWORD=nero_runtime_dev_only psql -h 127.0.0.1 -U nero_runtime -d nero -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN;
           SET LOCAL app.allowed_scopes = 'global';
+          SET LOCAL app.allowed_areas = 'unsorted';
           SELECT item_id, subject, rrf_score
           FROM memory.hybrid_search('PostgreSQL halfvec', array_fill(0.01::real, ARRAY[1024])::halfvec(1024));
           COMMIT;
@@ -386,7 +393,7 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..011
+      - name: Install OPA v1.23.3 & PostgreSQL client + apply all migrations
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -405,6 +412,12 @@ jobs:
           NERO_TEST_PG_PORT: "5432"
           NERO_SENTINEL_SECRET_TEST_ADMIN: ci_postgres_password
         run: cargo test --locked -p nero-sentinel --test postgres_live -- --ignored
+
+      - name: Work and personal memory stay apart across restarts
+        env:
+          NERO_API_BIN: target/debug/nero-apid
+          NERO_DATABASE_URL: postgres://nero_runtime:nero_runtime_dev_only@127.0.0.1:5432/nero
+        run: python3 tests/memory_areas_live.py
 
       - name: Boot 100% Pure-Rust Live Stack + PG 19.0 + OPA v1 + Valkey 9 and run E2E Wire Tests
         env:

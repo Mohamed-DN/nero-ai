@@ -19,7 +19,7 @@ use crate::mcp_bridge::{dispatch_and_execute_tool, ToolDispatchRequest};
 use crate::prompt_compiler::{CompiledPrompt, PromptCompiler};
 use crate::skills_loader::SkillCatalog;
 use crate::tools::ToolExecutor;
-use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryMode};
+use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryAccess, MemoryChoice, MemoryMode};
 use nero_memory::{MemoryTrust, PermanentMemoryEngine};
 use nero_model_router::{ChatCompletionRequest, ModelRouter};
 use nero_tool_gateway::ToolGateway;
@@ -37,6 +37,10 @@ pub struct EphemeralTurn {
     pub content: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_content: Option<String>,
+    /// The choice under which this turn was said. A client that keeps its own history states it,
+    /// and a limited run drops every turn that does not carry its own choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_area: Option<MemoryChoice>,
 }
 
 /// Trace record of every real tool call executed inside a single agent turn.
@@ -61,7 +65,7 @@ pub struct AgentTurnInput<'a> {
     pub message: &'a str,
     pub history: &'a [EphemeralTurn],
     pub compacted_summary: Option<&'a str>,
-    pub memory_mode: MemoryMode,
+    pub access: MemoryAccess,
     pub enable_tools: bool,
     pub active_skills: &'a [String],
     pub reasoning_effort: Option<&'a str>,
@@ -111,9 +115,10 @@ pub async fn run_agent_turn(
     skills: &Arc<SkillCatalog>,
 ) -> Result<AgentTurnOutput, (axum::http::StatusCode, String)> {
     // 1. Memory recall strictly gated by MemoryMode
-    let (citations, mem_context, memory_was_untrusted) = if input.memory_mode.allows_memory_read() {
+    let (citations, mem_context, memory_was_untrusted) = if input.access.mode.allows_memory_read() {
         let scopes = vec!["global".to_string(), "shared:agents".to_string()];
-        let hits = memory.multi_hop_ppr_search(input.message, &scopes, false, 4);
+        let hits =
+            memory.multi_hop_ppr_search(input.message, input.access.choice, &scopes, false, 4);
         let has_untrusted = hits
             .iter()
             .any(|h| matches!(h.item.trust, MemoryTrust::Untrusted));
@@ -132,18 +137,18 @@ pub async fn run_agent_turn(
     };
 
     // 2. Compile 3-Tier Prompt (Hermes Stable -> Context -> Volatile)
-    let skill_ctx = skills.render_prompt_context(input.active_skills);
+    let skill_ctx = skills.render_prompt_context(input.active_skills, input.access.choice);
     let compiled = PromptCompiler::compile(
         input.version,
         input.routed_agent,
-        input.memory_mode,
+        input.access.mode,
         &skill_ctx,
         &mem_context,
         input.compacted_summary,
     );
 
     let tools_payload = if input.enable_tools {
-        Some(executor.openai_tool_definitions(input.memory_mode))
+        Some(executor.openai_tool_definitions(input.access))
     } else {
         None
     };
@@ -151,8 +156,16 @@ pub async fn run_agent_turn(
     // 3. Build messages preserving optional `reasoning_content` for DeepSeek thinking-in-tool-use
     let mut messages =
         vec![serde_json::json!({ "role": "system", "content": compiled.system_prompt })];
-    let skip_hist = input.history.len().saturating_sub(16);
-    for turn in input.history.iter().skip(skip_hist) {
+    let history: Vec<&EphemeralTurn> = input
+        .history
+        .iter()
+        .filter(|turn| {
+            let said_under = turn.memory_area.unwrap_or_default();
+            input.access.choice == MemoryChoice::All || said_under == input.access.choice
+        })
+        .collect();
+    let skip_hist = history.len().saturating_sub(16);
+    for turn in history.into_iter().skip(skip_hist) {
         let role = match turn.role.as_str() {
             "user" | "assistant" => turn.role.as_str(),
             _ => continue,
@@ -209,7 +222,7 @@ pub async fn run_agent_turn(
             tools: tools_payload.clone(),
             tool_choice: tools_payload.as_ref().map(|_| serde_json::json!("auto")),
             reasoning_effort: effort,
-            no_cache: !input.memory_mode.allows_telemetry_persist(),
+            no_cache: !input.access.mode.allows_telemetry_persist(),
         };
 
         let raw = router.route_chat_completion(&req).await?;
@@ -323,7 +336,7 @@ pub async fn run_agent_turn(
                 let sk_c = Arc::clone(skills);
                 let run_id = input.run_id.to_string();
                 let agent = input.routed_agent.to_string();
-                let mode = input.memory_mode;
+                let access = input.access;
                 let cur_tainted = tainted;
                 let cur_private = read_private_data;
                 set.spawn(async move {
@@ -333,13 +346,13 @@ pub async fn run_agent_turn(
                         round,
                         idx,
                         &agent,
-                        mode,
+                        access.mode,
                         &call,
                         cur_tainted,
                         cur_private,
                     );
                     let res = dispatch_and_execute_tool(
-                        &hooks_c, &gw_c, &exec_c, &mem_c, &sk_c, mode, &req,
+                        &hooks_c, &gw_c, &exec_c, &mem_c, &sk_c, access, &req,
                     )
                     .await;
                     (idx, call, res, t0.elapsed().as_millis() as u64)
@@ -379,7 +392,7 @@ pub async fn run_agent_turn(
                     round,
                     idx,
                     input.routed_agent,
-                    input.memory_mode,
+                    input.access.mode,
                     &call,
                     tainted,
                     read_private_data,
@@ -390,7 +403,7 @@ pub async fn run_agent_turn(
                     executor,
                     memory,
                     skills,
-                    input.memory_mode,
+                    input.access,
                     &req,
                 )
                 .await;

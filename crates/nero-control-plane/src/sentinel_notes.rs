@@ -8,6 +8,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
+use nero_contracts::MemoryChoice;
 use nero_harness::compute_descriptor_sha256;
 use nero_model_router::{EmbeddingsRequest, ModelRouter};
 use nero_sentinel::notes::{Note, NoteBook, NoteEngine, NoteError};
@@ -125,7 +126,8 @@ impl PgStore {
         }
         let json = serde_json::to_value(note).map_err(|e| e.to_string())?;
         let trust = if note.builtin { "verified" } else { "user" };
-        self.rows(
+        self.rows_in(
+            MemoryChoice::Work,
             "save note",
             "WITH document AS ( \
                INSERT INTO knowledge.documents (uri, title, content_sha256, trust, metadata) \
@@ -155,7 +157,8 @@ impl PgStore {
         if !self.is_configured() {
             return Ok(());
         }
-        self.rows(
+        self.rows_in(
+            MemoryChoice::Work,
             "delete note",
             "DELETE FROM knowledge.documents WHERE uri = $1",
             &[&uri(name)],
@@ -169,7 +172,8 @@ impl PgStore {
             return Ok(Vec::new());
         }
         let rows = self
-            .rows(
+            .rows_in(
+                MemoryChoice::Work,
                 "load notes",
                 "SELECT metadata->'note' FROM knowledge.documents \
                  WHERE uri LIKE 'note:%' AND metadata->'note'->>'builtin' = 'false' ORDER BY uri",
@@ -189,7 +193,8 @@ impl PgStore {
     /// Names of the notes nearest to a vector, the nearest first.
     async fn nearest_notes(&self, model: &str, vector: &str) -> Result<Vec<String>, String> {
         let rows = self
-            .rows(
+            .rows_in(
+                MemoryChoice::Work,
                 "search notes",
                 "SELECT substr(d.uri, 6) FROM knowledge.chunks c \
                  JOIN knowledge.documents d ON d.id = c.document_id \
@@ -297,7 +302,8 @@ impl NeroControlPlane {
         }
         let stored: HashMap<String, String> = self
             .pg
-            .rows(
+            .rows_in(
+                MemoryChoice::Work,
                 "list notes",
                 "SELECT uri, content_sha256 FROM knowledge.documents WHERE uri LIKE 'note:%'",
                 &[],
@@ -314,7 +320,8 @@ impl NeroControlPlane {
         }
         let current: Vec<String> = notes.iter().map(|n| uri(&n.name)).collect();
         self.pg
-            .rows(
+            .rows_in(
+                MemoryChoice::Work,
                 "remove old notes",
                 "DELETE FROM knowledge.documents WHERE uri LIKE 'note:%' \
                  AND metadata->'note'->>'builtin' = 'true' AND uri <> ALL($1)",
@@ -327,7 +334,8 @@ impl NeroControlPlane {
         };
         let missing = self
             .pg
-            .rows(
+            .rows_in(
+                MemoryChoice::Work,
                 "find notes without a vector",
                 "SELECT c.id, c.content FROM knowledge.chunks c \
                  JOIN knowledge.documents d ON d.id = c.document_id \
@@ -342,7 +350,8 @@ impl NeroControlPlane {
                 break;
             };
             self.pg
-                .rows(
+                .rows_in(
+                    MemoryChoice::Work,
                     "store the vector of a note",
                     "UPDATE knowledge.chunks SET embedding = $2::text::halfvec, model_id = $3 \
                      WHERE id = $1 AND content = $4",

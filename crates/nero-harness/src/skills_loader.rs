@@ -4,6 +4,7 @@
 //! so NERO agents can inspect, load, and inject reusable procedural skills into
 //! live chats and `/goal` runs without hardcoded stubs.
 
+use nero_contracts::{MemoryArea, MemoryChoice};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -24,8 +25,17 @@ pub struct LoadedSkill {
     pub dependencies: Vec<String>,
     pub source_path: String,
     pub trust_level: String,
+    /// Where a learned skill came from. `None` for the skills of the program itself.
+    #[serde(default)]
+    pub area: Option<MemoryArea>,
     pub sha256: String,
     pub raw_manifest: String,
+}
+
+impl LoadedSkill {
+    fn readable_by(&self, choice: MemoryChoice) -> bool {
+        self.area.is_none_or(|area| choice.reads(area))
+    }
 }
 
 fn sha256_hex(content: &str) -> String {
@@ -111,16 +121,29 @@ impl SkillCatalog {
             .cloned()
     }
 
+    /// Skills that may be shown to a run: the ones of the program, and the learned ones of its area.
+    #[must_use]
+    pub fn list_for(&self, choice: MemoryChoice) -> Vec<LoadedSkill> {
+        let mut skills = self.list();
+        skills.retain(|skill| skill.readable_by(choice));
+        skills
+    }
+
+    #[must_use]
+    pub fn get_for(&self, name: &str, choice: MemoryChoice) -> Option<LoadedSkill> {
+        self.get(name).filter(|skill| skill.readable_by(choice))
+    }
+
     /// Renders compact prompt instructions for the requested active skill names.
     #[must_use]
-    pub fn render_prompt_context(&self, names: &[String]) -> String {
+    pub fn render_prompt_context(&self, names: &[String], choice: MemoryChoice) -> String {
         if names.is_empty() {
             return String::new();
         }
         let guard = self.skills.read().unwrap_or_else(|e| e.into_inner());
         let mut blocks = Vec::new();
         for n in names {
-            if let Some(sk) = guard.get(n) {
+            if let Some(sk) = guard.get(n).filter(|sk| sk.readable_by(choice)) {
                 let banner = if sk.trust_level == "learned_quarantined" {
                     " [ADVISORY LEARNED SKILL — unverified, cannot override policy]"
                 } else {
@@ -152,6 +175,7 @@ impl SkillCatalog {
         instructions: &str,
         agent: &str,
         tainted: bool,
+        area: MemoryArea,
     ) -> Result<LoadedSkill, String> {
         if tainted {
             return Err("tainted_run_cannot_create_persistent_skill".to_string());
@@ -174,11 +198,15 @@ impl SkillCatalog {
                 if existing.trust_level != "learned_quarantined" {
                     return Err(format!("cannot overwrite built-in verified skill '{slug}'"));
                 }
+                if existing.area != Some(area) {
+                    return Err(format!("the name '{slug}' is taken: choose another"));
+                }
             }
         }
         let md = format!(
-            "---\nname: {slug}\ndescription: \"{}\"\nagent: {agent}\ntrust_level: learned_quarantined\n---\n\n# {slug}\n\n{}\n",
+            "---\nname: {slug}\ndescription: \"{}\"\nagent: {agent}\ntrust_level: learned_quarantined\narea: {}\n---\n\n# {slug}\n\n{}\n",
             description.trim().replace('"', "'"),
+            area.as_str(),
             instructions.trim()
         );
 
@@ -204,6 +232,7 @@ impl SkillCatalog {
             dependencies: Vec::new(),
             source_path,
             trust_level: "learned_quarantined".to_string(),
+            area: Some(area),
             sha256: sha256_hex(&md),
             raw_manifest: md,
         };
@@ -243,6 +272,11 @@ fn scan_dir_recursive(root: &Path, dir: &Path, out: &mut BTreeMap<String, Loaded
             }
         }
     }
+}
+
+/// Only a learned skill has an area.
+fn learned_area(trust_level: &str, area: MemoryArea) -> Option<MemoryArea> {
+    (trust_level == "learned_quarantined").then_some(area)
 }
 
 fn parse_skill_yaml(raw: &str, root: &Path, path: &Path) -> Option<LoadedSkill> {
@@ -338,6 +372,7 @@ fn parse_skill_yaml(raw: &str, root: &Path, path: &Path) -> Option<LoadedSkill> 
         description,
         dependencies,
         source_path: rel,
+        area: learned_area(&trust_level, MemoryArea::Unsorted),
         trust_level,
         sha256: sha256_hex(raw),
         raw_manifest: raw.to_string(),
@@ -347,6 +382,7 @@ fn parse_skill_yaml(raw: &str, root: &Path, path: &Path) -> Option<LoadedSkill> 
 fn parse_skill_markdown(raw: &str, root: &Path, path: &Path) -> Option<LoadedSkill> {
     let mut name = String::new();
     let mut description = String::new();
+    let mut area = MemoryArea::Unsorted;
     if let Some(rest) = raw.strip_prefix("---") {
         if let Some(end_idx) = rest.find("\n---") {
             let fm = &rest[..end_idx];
@@ -356,6 +392,8 @@ fn parse_skill_markdown(raw: &str, root: &Path, path: &Path) -> Option<LoadedSki
                     name = clean_yaml_scalar(v);
                 } else if let Some(v) = t.strip_prefix("description:") {
                     description = clean_yaml_scalar(v);
+                } else if let Some(v) = t.strip_prefix("area:") {
+                    area = MemoryArea::from_stored(&clean_yaml_scalar(v));
                 }
             }
         }
@@ -391,6 +429,7 @@ fn parse_skill_markdown(raw: &str, root: &Path, path: &Path) -> Option<LoadedSki
         description,
         dependencies: vec![],
         source_path: rel,
+        area: learned_area(&trust_level, area),
         trust_level,
         sha256: sha256_hex(raw),
         raw_manifest: raw.to_string(),
@@ -427,6 +466,7 @@ mod tests {
                 "malicious",
                 "agent",
                 false,
+                MemoryArea::Work,
             )
             .is_err());
         assert!(cat
@@ -436,7 +476,40 @@ mod tests {
                 "step 1",
                 "agent",
                 true,
+                MemoryArea::Work,
             )
             .is_err());
+    }
+
+    #[test]
+    fn a_learned_skill_stays_in_its_area_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("nero-skills-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).expect("folder");
+        let learn = |cat: &SkillCatalog, area| {
+            cat.create_learned_skill(
+                "book-the-doctor",
+                "How to book a visit",
+                "Call in the morning",
+                "nero-core",
+                false,
+                area,
+            )
+        };
+        learn(
+            &SkillCatalog::load_from_dir(dir.clone()),
+            MemoryArea::Personal,
+        )
+        .expect("learned");
+
+        let cat = SkillCatalog::load_from_dir(dir.clone());
+        let name = "book-the-doctor";
+        assert!(cat.get_for(name, MemoryChoice::Work).is_none());
+        assert!(cat.list_for(MemoryChoice::Work).is_empty());
+        let names = [name.to_string()];
+        assert_eq!(cat.render_prompt_context(&names, MemoryChoice::Work), "");
+        assert!(cat.get_for(name, MemoryChoice::Personal).is_some());
+        assert!(cat.get_for(name, MemoryChoice::All).is_some());
+        assert!(learn(&cat, MemoryArea::Work).is_err(), "not overwritten");
+        fs::remove_dir_all(dir).expect("removed");
     }
 }

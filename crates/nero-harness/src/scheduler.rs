@@ -6,6 +6,7 @@
 //! minute, persists through PostgreSQL 19.0, and obeys the global Kill Switch.
 
 use jiff::{tz::TimeZone, Span, Timestamp};
+use nero_contracts::MemoryChoice;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::RwLock;
@@ -18,6 +19,8 @@ pub struct ScheduledJob {
     pub cron_expr: String,
     pub profile: String,
     pub prompt: String,
+    #[serde(default)]
+    pub memory_area: MemoryChoice,
     pub target_skill: Option<String>,
     pub enabled: bool,
     pub run_count: u64,
@@ -33,6 +36,9 @@ pub struct CreateScheduleRequest {
     #[serde(default = "default_sched_profile")]
     pub profile: String,
     pub prompt: String,
+    /// Left out: the choice that the server has when the job is made.
+    #[serde(default)]
+    pub memory_area: Option<MemoryChoice>,
     #[serde(default)]
     pub target_skill: Option<String>,
     #[serde(default)]
@@ -212,6 +218,7 @@ impl HarnessScheduler {
                     cron_expr: cron.to_string(),
                     profile: "general".to_string(),
                     prompt: prompt.to_string(),
+                    memory_area: MemoryChoice::All,
                     target_skill: skill.map(ToString::to_string),
                     enabled: false,
                     run_count: 0,
@@ -241,6 +248,7 @@ impl HarnessScheduler {
             cron_expr: req.cron_expr.trim().to_string(),
             profile: req.profile,
             prompt: req.prompt,
+            memory_area: req.memory_area.unwrap_or_default(),
             target_skill: req.target_skill,
             enabled: req.enabled,
             run_count: 0,

@@ -5,6 +5,7 @@ pub mod artifacts;
 pub mod context;
 
 use jiff::Timestamp;
+use nero_contracts::{MemoryArea, MemoryChoice};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::sync::RwLock;
@@ -115,6 +116,8 @@ pub struct MemoryItem {
     #[serde(default = "default_sensitivity")]
     pub sensitivity: String,
     #[serde(default)]
+    pub area: MemoryArea,
+    #[serde(default)]
     pub tags: Vec<String>,
     #[serde(default = "Timestamp::now")]
     pub valid_from: Timestamp,
@@ -195,6 +198,7 @@ impl MemoryItem {
             compressed_into_id: None,
             scope: default_scope(),
             sensitivity: default_sensitivity(),
+            area: MemoryArea::Unsorted,
             tags: Vec::new(),
             valid_from: now,
             valid_to: None,
@@ -228,6 +232,8 @@ pub struct MemorySearchResult {
 struct InnerMemory {
     items: HashMap<String, MemoryItem>,
     links: Vec<MemoryLink>,
+    /// Ids written by a tool or a goal run that the caller has not stored durably yet.
+    unsaved: Vec<String>,
 }
 
 /// Non-mutating ingest plan produced by [`PermanentMemoryEngine::prepare_ingest`]
@@ -245,6 +251,12 @@ impl PreparedMemoryIngest {
     #[must_use]
     pub fn item(&self) -> &MemoryItem {
         &self.item
+    }
+
+    /// Older memories that this one replaces, to be closed in the same transaction.
+    #[must_use]
+    pub fn superseded_ids(&self) -> &[String] {
+        &self.superseded_ids
     }
 }
 
@@ -303,6 +315,7 @@ impl PermanentMemoryEngine {
             item.confidence = 0.98;
             item.importance_score = 0.9;
             item.decay_rate = 0.0;
+            item.area = MemoryArea::Work;
             item.tags = tags.into_iter().map(ToString::to_string).collect();
             let _ = self.ingest(item);
         }
@@ -344,6 +357,9 @@ impl PermanentMemoryEngine {
                     && existing.subject == item.subject
                     && existing.kind == item.kind
                     && existing.scope == item.scope
+                    && existing.area == item.area
+                    // Two events with one subject are two events: neither replaces the other.
+                    && (item.kind != MemoryKind::Episode || existing.content == item.content)
             })
             .map(|e| e.id.clone())
             .collect();
@@ -427,6 +443,52 @@ impl PermanentMemoryEngine {
         self.commit_prepared(plan)
     }
 
+    /// Like [`Self::ingest`], for code that cannot reach the durable store: the memory waits in
+    /// [`Self::take_unsaved`].
+    pub fn ingest_unsaved(&self, item: MemoryItem) -> MemoryItem {
+        let saved = self.ingest(item);
+        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        guard.unsaved.push(saved.id.clone());
+        saved
+    }
+
+    /// Hands over the memories written since the last call, each with the ones it replaced.
+    pub fn take_unsaved(&self) -> Vec<(MemoryItem, Vec<String>)> {
+        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        let ids = std::mem::take(&mut guard.unsaved);
+        ids.iter()
+            .filter_map(|id| {
+                let replaced = guard
+                    .items
+                    .values()
+                    .filter(|old| old.superseded_by.as_ref() == Some(id))
+                    .map(|old| old.id.clone())
+                    .collect();
+                Some((guard.items.get(id)?.clone(), replaced))
+            })
+            .collect()
+    }
+
+    /// Puts back a memory that the durable store refused, for the next attempt.
+    pub fn keep_unsaved(&self, id: String) {
+        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        guard.unsaved.push(id);
+    }
+
+    /// Moves memories to an area. Returns how many were found.
+    pub fn set_area(&self, ids: &[String], area: MemoryArea) -> usize {
+        let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        ids.iter()
+            .filter(|id| {
+                guard
+                    .items
+                    .get_mut(*id)
+                    .map(|item| item.area = area)
+                    .is_some()
+            })
+            .count()
+    }
+
     /// Removes a memory item by ID from RAM (used for atomic rollback when PG persistence fails).
     pub fn remove_item(&self, id: &str) -> Option<MemoryItem> {
         let mut guard = self.inner.write().unwrap_or_else(|e| e.into_inner());
@@ -465,6 +527,7 @@ impl PermanentMemoryEngine {
     pub fn hybrid_search(
         &self,
         query: &str,
+        choice: MemoryChoice,
         allowed_scopes: &[String],
         allow_private: bool,
         query_embedding: Option<&[f32]>,
@@ -488,6 +551,7 @@ impl PermanentMemoryEngine {
                 it.deleted_at.is_none()
                     && it.status == MemoryStatus::Active
                     && it.valid_to.is_none()
+                    && choice.reads(it.area)
                     && scopes.contains(it.scope.as_str())
                     && (it.sensitivity == "normal" || allow_private)
             })
@@ -584,11 +648,12 @@ impl PermanentMemoryEngine {
     pub fn multi_hop_ppr_search(
         &self,
         query: &str,
+        choice: MemoryChoice,
         allowed_scopes: &[String],
         allow_private: bool,
         limit: usize,
     ) -> Vec<MemorySearchResult> {
-        let seeds = self.hybrid_search(query, allowed_scopes, allow_private, None, limit);
+        let seeds = self.hybrid_search(query, choice, allowed_scopes, allow_private, None, limit);
         if seeds.is_empty() {
             return Vec::new();
         }
@@ -607,6 +672,7 @@ impl PermanentMemoryEngine {
                 it.deleted_at.is_none()
                     && it.status == MemoryStatus::Active
                     && it.valid_to.is_none()
+                    && choice.reads(it.area)
                     && scopes.contains(it.scope.as_str())
                     && (it.sensitivity == "normal" || allow_private)
             })
@@ -702,6 +768,7 @@ impl PermanentMemoryEngine {
         ];
         self.hybrid_search(
             &format!("rustc:{error_code} {error_code}"),
+            MemoryChoice::Work,
             &scopes,
             false,
             None,
@@ -711,11 +778,16 @@ impl PermanentMemoryEngine {
 
     #[must_use]
     pub fn list_items(&self) -> Vec<MemoryItem> {
+        self.list_items_for(MemoryChoice::All)
+    }
+
+    #[must_use]
+    pub fn list_items_for(&self, choice: MemoryChoice) -> Vec<MemoryItem> {
         let guard = self.inner.read().unwrap_or_else(|e| e.into_inner());
         guard
             .items
             .values()
-            .filter(|i| i.deleted_at.is_none())
+            .filter(|i| i.deleted_at.is_none() && choice.reads(i.area))
             .cloned()
             .collect()
     }
@@ -853,7 +925,13 @@ mod tests {
         mem.add_link(&hop0.id, &obsolete.id, "contradicts")
             .expect("l4");
 
-        let hits = mem.multi_hop_ppr_search("Valkey HEXPIRE", &["global".to_string()], false, 10);
+        let hits = mem.multi_hop_ppr_search(
+            "Valkey HEXPIRE",
+            MemoryChoice::All,
+            &["global".to_string()],
+            false,
+            10,
+        );
         let ids: Vec<&str> = hits.iter().map(|h| h.item.id.as_str()).collect();
         assert!(ids.contains(&hop0.id.as_str()));
         assert!(ids.contains(&hop1.id.as_str()));
@@ -931,5 +1009,71 @@ mod tests {
             },
         ]);
         assert!(c1.report.used_tokens <= c1.report.total_budget_tokens);
+    }
+
+    #[test]
+    fn a_memory_never_replaces_or_reaches_one_of_another_area() {
+        let mem = PermanentMemoryEngine::new(false);
+        let fact = |content: &str, area| {
+            let mut item =
+                MemoryItem::new(MemoryKind::Fact, "gate code", content, MemoryTrust::User);
+            item.area = area;
+            mem.ingest(item)
+        };
+        let work = fact("The gate code of the office is 1188", MemoryArea::Work);
+        let home = fact("The gate code of the house is 7730", MemoryArea::Personal);
+        // A link does not carry the search across.
+        mem.add_link(&work.id, &home.id, "related_to")
+            .expect("link");
+
+        let global = ["global".to_string()];
+        for (choice, own) in [(MemoryChoice::Work, &work), (MemoryChoice::Personal, &home)] {
+            for hits in [
+                mem.hybrid_search("gate code", choice, &global, false, None, 10),
+                mem.multi_hop_ppr_search("gate code", choice, &global, false, 10),
+            ] {
+                let ids: Vec<&str> = hits.iter().map(|h| h.item.id.as_str()).collect();
+                assert_eq!(ids, [own.id.as_str()], "{choice:?}");
+            }
+            assert_eq!(mem.list_items_for(choice).len(), 1);
+        }
+        let all = mem.hybrid_search("gate code", MemoryChoice::All, &global, false, None, 10);
+        assert_eq!(all.len(), 2, "neither took the place of the other");
+    }
+
+    #[test]
+    fn conversations_add_up_and_a_corrected_fact_reports_what_it_replaced() {
+        let mem = PermanentMemoryEngine::new(false);
+        for day in ["Monday", "Tuesday"] {
+            mem.ingest(MemoryItem::new(
+                MemoryKind::Episode,
+                "chat:general",
+                format!("User: what happened on {day}"),
+                MemoryTrust::User,
+            ));
+        }
+        let active = |mem: &PermanentMemoryEngine| {
+            let mut items = mem.list_items();
+            items.retain(|i| i.status == MemoryStatus::Active);
+            items.len()
+        };
+        assert_eq!(active(&mem), 2);
+
+        let old = mem.ingest(MemoryItem::new(
+            MemoryKind::Fact,
+            "port",
+            "The console answers on port 8000",
+            MemoryTrust::User,
+        ));
+        let new = mem.ingest_unsaved(MemoryItem::new(
+            MemoryKind::Fact,
+            "port",
+            "From March the web page moved to 9100 instead",
+            MemoryTrust::User,
+        ));
+        let unsaved = mem.take_unsaved();
+        assert_eq!(unsaved.len(), 1);
+        assert_eq!((&unsaved[0].0.id, &unsaved[0].1), (&new.id, &vec![old.id]));
+        assert!(mem.take_unsaved().is_empty());
     }
 }

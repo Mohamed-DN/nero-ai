@@ -13,7 +13,7 @@ use crate::database_tools::{self, Asker, DatabaseTools};
 use crate::session_log::SessionLogStore;
 use crate::skills_loader::SkillCatalog;
 use crate::wasm_sandbox::{execute_wasm_sandbox, WasmExecRequest};
-use nero_contracts::{MemoryMode, RiskClass};
+use nero_contracts::{MemoryAccess, MemoryArea, MemoryChoice, MemoryMode, RiskClass};
 use nero_memory::{MemoryItem, MemoryKind, MemoryStatus, MemoryTrust, PermanentMemoryEngine};
 use nero_sentinel::sql_guard::{inspect_sql, SqlGuardMode};
 use nero_tool_gateway::egress::{
@@ -35,6 +35,9 @@ pub struct McpServerConfig {
     pub endpoint_url: String,
     pub transport: String,
     pub description: String,
+    /// What the server is about. Not sorted: it is used only with all the memory.
+    #[serde(default)]
+    pub area: MemoryArea,
 }
 
 /// Publicly visible descriptor of an active built-in harness tool.
@@ -90,6 +93,8 @@ impl ToolExecutor {
             transport: "streamable-http-jsonrpc-2.0".to_string(),
             description: "Built-in NERO Control Plane MCP Server (web, memory, skills, SQL guard)"
                 .to_string(),
+            // It answers with the choice of the server, not with the one of the chat.
+            area: MemoryArea::Unsorted,
         }];
 
         // Optional comma-separated extra MCP servers: `id=url,id2=url2`
@@ -101,6 +106,7 @@ impl ToolExecutor {
                         endpoint_url: url.trim().to_string(),
                         transport: "streamable-http-jsonrpc-2.0".to_string(),
                         description: "External configured MCP server".to_string(),
+                        area: MemoryArea::Unsorted,
                     });
                 }
             }
@@ -303,7 +309,8 @@ impl ToolExecutor {
 
     /// Generates OpenAI-compatible `tools` JSON schemas filtered cleanly by `MemoryMode`.
     #[must_use]
-    pub fn openai_tool_definitions(&self, mode: MemoryMode) -> Vec<serde_json::Value> {
+    pub fn openai_tool_definitions(&self, access: MemoryAccess) -> Vec<serde_json::Value> {
+        let MemoryAccess { mode, choice } = access;
         let mut defs = vec![
             fn_schema(
                 "web_search",
@@ -460,6 +467,14 @@ impl ToolExecutor {
             );
         }
 
+        let servers = self.list_mcp_servers();
+        defs.retain(|def| match def["function"]["name"].as_str() {
+            Some("mcp_call" | "mcp_list_tools") => servers.iter().any(|s| choice.reads(s.area)),
+            Some(name) => self
+                .refused_for(name, &serde_json::Value::Null, choice)
+                .is_none(),
+            None => false,
+        });
         defs
     }
 
@@ -584,6 +599,31 @@ impl ToolExecutor {
         Some(databases.call(&tool, args, asker).await)
     }
 
+    /// Why a tool may not run under the operator's choice, or `None` when it may.
+    /// Monitored databases and the source tree are work; another MCP server is used only in the
+    /// area that the operator gave it.
+    #[must_use]
+    pub fn refused_for(
+        &self,
+        tool_name: &str,
+        args: &serde_json::Value,
+        choice: MemoryChoice,
+    ) -> Option<String> {
+        let tool = tool_name.trim().to_ascii_lowercase().replace('.', "_");
+        let area = if database_tools::is_database_tool(&tool) || tool.starts_with("workspace_") {
+            MemoryArea::Work
+        } else if matches!(tool.as_str(), "mcp_call" | "mcp_list_tools") {
+            let id = args["server_id"].as_str().unwrap_or("nero-local");
+            self.list_mcp_servers()
+                .into_iter()
+                .find(|server| server.id == id)
+                .map_or(MemoryArea::Unsorted, |server| server.area)
+        } else {
+            return None;
+        };
+        (!choice.reads(area)).then(|| format!("memory_{}_blocks_{tool}", choice.as_str()))
+    }
+
     /// Executes a real built-in tool call (caller MUST already have passed `PreToolUse` + `ToolGateway`!).
     pub async fn execute(
         &self,
@@ -591,9 +631,9 @@ impl ToolExecutor {
         args: &serde_json::Value,
         memory: &PermanentMemoryEngine,
         skills: &SkillCatalog,
-        mode: MemoryMode,
+        access: MemoryAccess,
     ) -> serde_json::Value {
-        self.execute_with_trust(tool_name, args, memory, skills, mode, false)
+        self.execute_with_trust(tool_name, args, memory, skills, access, false)
             .await
     }
 
@@ -605,10 +645,10 @@ impl ToolExecutor {
         args: &serde_json::Value,
         memory: &PermanentMemoryEngine,
         skills: &SkillCatalog,
-        mode: MemoryMode,
+        access: MemoryAccess,
         tainted: bool,
     ) -> serde_json::Value {
-        self.execute_with_context(tool_name, args, memory, skills, mode, tainted, true)
+        self.execute_with_context(tool_name, args, memory, skills, access, tainted, true)
             .await
     }
 
@@ -620,10 +660,14 @@ impl ToolExecutor {
         args: &serde_json::Value,
         memory: &PermanentMemoryEngine,
         skills: &SkillCatalog,
-        mode: MemoryMode,
+        access: MemoryAccess,
         tainted: bool,
         allow_public_search_fallback: bool,
     ) -> serde_json::Value {
+        let MemoryAccess { mode, choice } = access;
+        if let Some(reason) = self.refused_for(tool_name, args, choice) {
+            return serde_json::json!({ "ok": false, "error": reason });
+        }
         let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
         match norm.as_str() {
             "web_search" => {
@@ -641,7 +685,7 @@ impl ToolExecutor {
                 let q = args["query"].as_str().unwrap_or_default();
                 let limit = args["limit"].as_u64().unwrap_or(5).clamp(1, 20) as usize;
                 let scopes = vec!["global".to_string(), "shared:agents".to_string()];
-                let hits = memory.multi_hop_ppr_search(q, &scopes, false, limit);
+                let hits = memory.multi_hop_ppr_search(q, choice, &scopes, false, limit);
                 serde_json::json!({
                     "ok": true,
                     "count": hits.len(),
@@ -683,7 +727,8 @@ impl ToolExecutor {
                     "harness_tool".to_string()
                 };
                 item.source_ref = "tool:memory_write".to_string();
-                let saved = memory.ingest(item);
+                item.area = choice.saves_as();
+                let saved = memory.ingest_unsaved(item);
                 serde_json::json!({
                     "ok": true,
                     "id": saved.id.to_string(),
@@ -701,7 +746,7 @@ impl ToolExecutor {
                 }
                 let q = args["query"].as_str().unwrap_or_default();
                 let limit = args["limit"].as_u64().unwrap_or(5).clamp(1, 20) as usize;
-                let hits = self.sessions.search(q, limit);
+                let hits = self.sessions.search(q, choice, limit);
                 serde_json::json!({
                     "ok": true,
                     "count": hits.len(),
@@ -709,7 +754,7 @@ impl ToolExecutor {
                 })
             }
             "skills_list" => {
-                let list = skills.list();
+                let list = skills.list_for(choice);
                 serde_json::json!({
                     "ok": true,
                     "skills_dir": skills.root_dir(),
@@ -727,12 +772,12 @@ impl ToolExecutor {
             }
             "skills_load" => {
                 let name = args["name"].as_str().unwrap_or_default();
-                match skills.get(name) {
+                match skills.get_for(name, choice) {
                     Some(sk) => serde_json::json!({ "ok": true, "skill": sk }),
                     None => serde_json::json!({
                         "ok": false,
                         "error": format!("skill '{name}' not found"),
-                        "available": skills.list().into_iter().map(|s| s.name).collect::<Vec<_>>()
+                        "available": skills.list_for(choice).into_iter().map(|s| s.name).collect::<Vec<_>>()
                     }),
                 }
             }
@@ -747,7 +792,14 @@ impl ToolExecutor {
                 let desc = args["description"].as_str().unwrap_or_default();
                 let instructions = args["instructions"].as_str().unwrap_or_default();
                 let agent = args["agent"].as_str().unwrap_or("nero-core");
-                match skills.create_learned_skill(name, desc, instructions, agent, tainted) {
+                match skills.create_learned_skill(
+                    name,
+                    desc,
+                    instructions,
+                    agent,
+                    tainted,
+                    choice.saves_as(),
+                ) {
                     Ok(sk) => serde_json::json!({ "ok": true, "skill": sk }),
                     Err(e) => serde_json::json!({ "ok": false, "error": e }),
                 }
@@ -1370,6 +1422,13 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
 mod tests {
     use super::*;
 
+    fn all_memory(mode: MemoryMode) -> MemoryAccess {
+        MemoryAccess {
+            mode,
+            choice: MemoryChoice::All,
+        }
+    }
+
     #[tokio::test]
     async fn web_fetch_blocks_ssrf_and_memory_tools_respect_memory_mode() {
         let exec = ToolExecutor::from_env();
@@ -1383,7 +1442,7 @@ mod tests {
                 &serde_json::json!({ "url": "http://169.254.169.254/latest/meta-data/" }),
                 &mem,
                 &skills,
-                MemoryMode::Standard,
+                all_memory(MemoryMode::Standard),
             )
             .await;
         assert_eq!(ssrf["ok"], false);
@@ -1396,7 +1455,7 @@ mod tests {
                 &serde_json::json!({ "query": "E0382" }),
                 &mem,
                 &skills,
-                MemoryMode::SecretReadOnly,
+                all_memory(MemoryMode::SecretReadOnly),
             )
             .await;
         assert_eq!(ro_read["ok"], true);
@@ -1406,7 +1465,7 @@ mod tests {
                 &serde_json::json!({ "subject": "secret", "content": "never persist" }),
                 &mem,
                 &skills,
-                MemoryMode::SecretReadOnly,
+                all_memory(MemoryMode::SecretReadOnly),
             )
             .await;
         assert_eq!(ro_write["ok"], false);
@@ -1418,7 +1477,7 @@ mod tests {
                 &serde_json::json!({ "query": "E0382" }),
                 &mem,
                 &skills,
-                MemoryMode::Detached,
+                all_memory(MemoryMode::Detached),
             )
             .await;
         assert_eq!(det_read["ok"], false);
@@ -1428,14 +1487,14 @@ mod tests {
                 &serde_json::json!({ "subject": "secret", "content": "never persist" }),
                 &mem,
                 &skills,
-                MemoryMode::Detached,
+                all_memory(MemoryMode::Detached),
             )
             .await;
         assert_eq!(det_write["ok"], false);
 
         // 4. OpenAI tool definitions automatically hide memory tools based on mode
         let std_names: Vec<String> = exec
-            .openai_tool_definitions(MemoryMode::Standard)
+            .openai_tool_definitions(all_memory(MemoryMode::Standard))
             .into_iter()
             .filter_map(|v| v["function"]["name"].as_str().map(ToString::to_string))
             .collect();
@@ -1443,7 +1502,7 @@ mod tests {
         assert!(std_names.contains(&"memory_write".to_string()));
 
         let ro_names: Vec<String> = exec
-            .openai_tool_definitions(MemoryMode::SecretReadOnly)
+            .openai_tool_definitions(all_memory(MemoryMode::SecretReadOnly))
             .into_iter()
             .filter_map(|v| v["function"]["name"].as_str().map(ToString::to_string))
             .collect();
@@ -1451,7 +1510,7 @@ mod tests {
         assert!(!ro_names.contains(&"memory_write".to_string()));
 
         let det_names: Vec<String> = exec
-            .openai_tool_definitions(MemoryMode::Detached)
+            .openai_tool_definitions(all_memory(MemoryMode::Detached))
             .into_iter()
             .filter_map(|v| v["function"]["name"].as_str().map(ToString::to_string))
             .collect();

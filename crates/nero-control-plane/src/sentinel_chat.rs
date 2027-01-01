@@ -230,7 +230,7 @@ mod tests {
     use crate::{GpuResourceManager, NeroControlPlane, ToolGateway};
     use axum::extract::{Path, State};
     use axum::http::{HeaderMap, StatusCode};
-    use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryMode};
+    use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryAccess, MemoryChoice, MemoryMode};
     use nero_harness::{dispatch_and_execute_tool, ToolDispatchRequest, ToolExecutor};
 
     fn control_plane() -> (Arc<NeroControlPlane>, HeaderMap) {
@@ -280,7 +280,10 @@ mod tests {
             &st.harness.tools,
             &st.memory,
             &st.harness.skills,
-            mode,
+            MemoryAccess {
+                mode,
+                choice: MemoryChoice::Work,
+            },
             &request,
         )
         .await;

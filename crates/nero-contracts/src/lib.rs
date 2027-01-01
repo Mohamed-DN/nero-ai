@@ -71,6 +71,108 @@ impl MemoryMode {
     }
 }
 
+/// Which part of life a memory, a document or a chat belongs to (ADR-0036).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryArea {
+    Work,
+    Personal,
+    /// Not sorted yet: visible only when the operator chose all the memory.
+    #[default]
+    Unsorted,
+}
+
+impl MemoryArea {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Work => "work",
+            Self::Personal => "personal",
+            Self::Unsorted => "unsorted",
+        }
+    }
+
+    /// An unknown word is never work nor personal.
+    #[must_use]
+    pub fn from_stored(text: &str) -> Self {
+        match text {
+            "work" => Self::Work,
+            "personal" => Self::Personal,
+            _ => Self::Unsorted,
+        }
+    }
+}
+
+/// The operator's choice: all the memory, only work, or only personal (ADR-0036).
+/// It decides both what is read and where new memories are saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryChoice {
+    #[default]
+    All,
+    Work,
+    Personal,
+}
+
+impl MemoryChoice {
+    #[must_use]
+    pub const fn reads(self, area: MemoryArea) -> bool {
+        matches!(
+            (self, area),
+            (Self::All, _)
+                | (Self::Work, MemoryArea::Work)
+                | (Self::Personal, MemoryArea::Personal)
+        )
+    }
+
+    /// A chat that reads everything may mix the two, so what it saves waits to be sorted.
+    #[must_use]
+    pub const fn saves_as(self) -> MemoryArea {
+        match self {
+            Self::All => MemoryArea::Unsorted,
+            Self::Work => MemoryArea::Work,
+            Self::Personal => MemoryArea::Personal,
+        }
+    }
+
+    /// Value of `app.allowed_areas` for the row-level security of PostgreSQL.
+    #[must_use]
+    pub const fn allowed_areas(self) -> &'static str {
+        match self {
+            Self::All => "work,personal,unsorted",
+            Self::Work => "work",
+            Self::Personal => "personal",
+        }
+    }
+
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Work => "work",
+            Self::Personal => "personal",
+        }
+    }
+
+    #[must_use]
+    pub fn from_stored(text: &str) -> Option<Self> {
+        match text {
+            "all" => Some(Self::All),
+            "work" => Some(Self::Work),
+            "personal" => Some(Self::Personal),
+            _ => None,
+        }
+    }
+}
+
+/// How one run may use the memory: `mode` says whether it reads and writes, `choice` says which
+/// part. The two travel together so that no caller can forget the second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryAccess {
+    pub mode: MemoryMode,
+    pub choice: MemoryChoice,
+}
+
 /// Agent autonomy tier (L0 Assistant -> L4 Extended Bounded Autonomy).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum AutonomyLevel {
