@@ -138,3 +138,6 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 ## [2027-01-01] feature | Sentinel reads Checkmk and Enterprise Manager
 - **Systems:** current problems of Checkmk (REST API, Livestatus or a single agent) and Oracle Enterprise Manager become alerts. Read only. Stored in `sentinel.monitors` (migration 010). Design and limits: [ADR-0033](../docs/adr/0033-sentinel-reads-checkmk-and-enterprise-manager.md). Setup: [runbook](../docs/runbooks/read-checkmk-or-enterprise-manager.md).
 - **CI:** migrations from 010 on are applied too.
+
+## [2027-01-01] feature | A copy of main at every push
+- **CI:** `.github/workflows/main-copies.yml` makes a branch `main.bkp_DATE_TIME` at each push to main and removes it a week after a newer one. How to go back to a copy is at the top of the file.
