@@ -133,7 +133,6 @@ impl InnerState {
         if expired_id.is_some() {
             self.active_lease = None;
             self.expired_leases_reaped += 1;
-            self.power_watts = 45.0;
         }
         expired_id
     }
@@ -184,8 +183,8 @@ impl GpuResourceManager {
                 waiters: Vec::new(),
                 next_waiter_seq: 0,
                 expired_leases_reaped: 0,
-                temperature_c: 42.0,
-                power_watts: 22.0,
+                temperature_c: 0.0,
+                power_watts: 0.0,
                 physical_vram_used_mb: 0,
                 utilization_pct: 0,
                 last_physical_sample_at: None,
@@ -226,7 +225,6 @@ impl GpuResourceManager {
             guard.active_engine = None;
             guard.active_vram_mb = 0;
             guard.active_lease = None;
-            guard.power_watts = 0.0;
         }
     }
 
@@ -354,7 +352,6 @@ impl GpuResourceManager {
             expires_at: Instant::now() + ttl,
         });
         guard.state = GpuLeaseState::Serving;
-        guard.power_watts = 240.0;
 
         Ok(LeaseGrant {
             lease_id,
@@ -436,7 +433,6 @@ impl GpuResourceManager {
         match &guard.active_lease {
             Some(active) if active.lease_id == lease_id => {
                 guard.active_lease = None;
-                guard.power_watts = 45.0;
                 Ok(())
             }
             _ => Err(GpuError::LeaseNotFound(lease_id)),
@@ -454,7 +450,6 @@ impl GpuResourceManager {
             guard.active_vram_mb = 0;
             guard.active_prefix_key = None;
             guard.state = GpuLeaseState::Idle;
-            guard.power_watts = 22.0;
         }
     }
 
@@ -518,6 +513,29 @@ impl GpuResourceManager {
             }
             None => (-1i64, 1u8),
         };
+        // Without a recent reading there is nothing to report: a gap, not a number.
+        let measured = if stale == 1 {
+            String::new()
+        } else {
+            format!(
+                "# HELP nero_gpu_physical_vram_used_mb Physical GPU VRAM used measured via nvidia-smi in MiB.\n\
+                 # TYPE nero_gpu_physical_vram_used_mb gauge\n\
+                 nero_gpu_physical_vram_used_mb {}\n\
+                 # HELP nero_gpu_temperature_celsius Physical GPU core temperature in Celsius.\n\
+                 # TYPE nero_gpu_temperature_celsius gauge\n\
+                 nero_gpu_temperature_celsius {:.1}\n\
+                 # HELP nero_gpu_power_watts Physical GPU board power draw in Watts.\n\
+                 # TYPE nero_gpu_power_watts gauge\n\
+                 nero_gpu_power_watts {:.2}\n\
+                 # HELP nero_gpu_utilization_pct Physical GPU compute utilization percent.\n\
+                 # TYPE nero_gpu_utilization_pct gauge\n\
+                 nero_gpu_utilization_pct {}\n",
+                guard.physical_vram_used_mb,
+                guard.temperature_c,
+                guard.power_watts,
+                guard.utilization_pct,
+            )
+        };
         format!(
             "# HELP nero_gpu_vram_used_mb Active resident VRAM estimate in MiB.\n\
              # TYPE nero_gpu_vram_used_mb gauge\n\
@@ -537,19 +555,7 @@ impl GpuResourceManager {
              # HELP nero_gpu_waiter_queue_depth Current priority waiter queue depth.\n\
              # TYPE nero_gpu_waiter_queue_depth gauge\n\
              nero_gpu_waiter_queue_depth {}\n\
-             # HELP nero_gpu_physical_vram_used_mb Physical GPU VRAM used measured via nvidia-smi in MiB.\n\
-             # TYPE nero_gpu_physical_vram_used_mb gauge\n\
-             nero_gpu_physical_vram_used_mb {}\n\
-             # HELP nero_gpu_temperature_celsius Physical GPU core temperature in Celsius.\n\
-             # TYPE nero_gpu_temperature_celsius gauge\n\
-             nero_gpu_temperature_celsius {:.1}\n\
-             # HELP nero_gpu_power_watts Physical GPU board power draw in Watts.\n\
-             # TYPE nero_gpu_power_watts gauge\n\
-             nero_gpu_power_watts {:.2}\n\
-             # HELP nero_gpu_utilization_pct Physical GPU compute utilization percent.\n\
-             # TYPE nero_gpu_utilization_pct gauge\n\
-             nero_gpu_utilization_pct {}\n\
-             # HELP nero_gpu_sensor_sample_age_seconds Age in seconds of last live GPU sensor sample (-1 if never sampled).\n\
+             {measured}# HELP nero_gpu_sensor_sample_age_seconds Age in seconds of last live GPU sensor sample (-1 if never sampled).\n\
              # TYPE nero_gpu_sensor_sample_age_seconds gauge\n\
              nero_gpu_sensor_sample_age_seconds {}\n\
              # HELP nero_gpu_sensor_stale 1 if live physical GPU telemetry is missing or older than 45s.\n\
@@ -561,10 +567,6 @@ impl GpuResourceManager {
             guard.prefix_cache_hits,
             guard.expired_leases_reaped,
             guard.waiters.len(),
-            guard.physical_vram_used_mb,
-            guard.temperature_c,
-            guard.power_watts,
-            guard.utilization_pct,
             age_secs,
             stale,
         )
@@ -834,6 +836,30 @@ mod tests {
             context_length: 32_768,
             speculative_mode: Some("mtp".to_string()),
         }
+    }
+
+    #[tokio::test]
+    async fn a_gpu_that_was_never_read_reports_no_temperature() {
+        let mgr = GpuResourceManager::for_rtx_5070_ti(true);
+        let metrics = mgr.prometheus_metrics().await;
+        assert!(metrics.contains("nero_gpu_sensor_stale 1"));
+        assert!(!metrics.contains("nero_gpu_temperature_celsius"));
+        mgr.update_physical_sample(&HardwareGpuSample {
+            nvidia_smi_available: true,
+            gpu_name: "GPU".to_string(),
+            memory_total_mb: 16_000,
+            memory_used_mb: 4_000,
+            memory_free_mb: 12_000,
+            temperature_c: 51.0,
+            power_watts: 80.0,
+            utilization_pct: 30,
+            driver_version: "1".to_string(),
+            sample_age_secs: None,
+            stale: false,
+        })
+        .await;
+        let metrics = mgr.prometheus_metrics().await;
+        assert!(metrics.contains("nero_gpu_temperature_celsius 51.0"));
     }
 
     #[tokio::test]

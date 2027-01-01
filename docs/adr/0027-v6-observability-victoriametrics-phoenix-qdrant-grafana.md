@@ -22,6 +22,8 @@ Operating a proactive, autonomous multi-agent AI OS on a single NVIDIA RTX 5070 
 | **Vector Analytics Portal** | **Dual-Tier: PostgreSQL 18 + `pgvector` (ACID Truth) + Qdrant Rust (`:6333`)** | PostgreSQL 18 + `pgvector` (`halfvec(1024)`) + `FORCE RLS` remains the authoritative ACID memory store, while **Qdrant (100% Rust)** mirrors embeddings into `nero_memory_v6` to provide an instant built-in **Web Dashboard (`:6333/dashboard`) with interactive 2D UMAP/PCA cluster graph visualization**, native Prometheus `/metrics`, and sub-millisecond Rust HNSW search. (`pgvectorscale` StreamingDiskANN remains a drop-in PG18 upgrade path for >10M vectors.) |
 | **Unified Dashboard** | **Grafana 13 OSS (`:3000`) + Mission Control v6.1 (`:8000`)** | Grafana auto-provisions both **VictoriaMetrics** (default PromQL) and **PostgreSQL 18 (`nero`)** datasources plus a 10-panel NERO AI dashboard (`nero-ai-v6-obs`) via Git-versioned YAML/JSON. Mission Control embeds live SVG `tok/s` & latency sparklines plus one-click live-probed portal pills. |
 
+> Changed by [ADR-0038](0038-charts-from-stored-readings.md): Grafana reads VictoriaMetrics only, and has two dashboards in two languages.
+
 ## Decision
 
 1. **Add `crates/nero-control-plane/src/observability.rs` (Zero Extra Daemons in Core Rust):**

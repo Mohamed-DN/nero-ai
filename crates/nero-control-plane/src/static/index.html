@@ -19,6 +19,7 @@
       --vermilion: #D94E28;
       --vermilion-hover: #C0411E;
       --ok: #29A871;
+      --series: #3987E5;
       --warn: #D99228;
       --danger: #E04B4B;
       --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -35,6 +36,7 @@
       --hairline: rgba(20, 22, 25, 0.10);
       --hairline-strong: rgba(20, 22, 25, 0.19);
       --ok: #1F8A5B;
+      --series: #2A78D6;
       --warn: #B87211;
       --danger: #C93535;
     }
@@ -200,6 +202,18 @@
     .diagnosis pre, .note-text pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
     .form-grid label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 0.80rem; }
     .form-grid input, .form-grid select { width: 100%; min-width: 0; }
+    .trend-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:16px; margin:12px 0; }
+    .trend { min-width:0; }
+    .trend svg { display:block; width:100%; height:56px; overflow:visible; }
+    .trend-line { fill:none; stroke:var(--series); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+    .trend-area { fill:var(--series); opacity:.1; }
+    .trend-rule { stroke:var(--hairline-strong); stroke-width:1; vector-effect:non-scaling-stroke; }
+    .trend-head, .trend-foot { display:flex; justify-content:space-between; gap:8px; font-size:.78rem; color:var(--muted); }
+    .trend-head strong { color:var(--ink); font-size:.95rem; white-space:nowrap; }
+    .trend-table { max-height:260px; overflow:auto; }
+    .trend-table table { border-collapse:collapse; font-size:.75rem; }
+    .trend-table th, .trend-table td { padding:4px 10px 4px 0; text-align:right; white-space:nowrap; }
+    .trend-table th:first-child, .trend-table td:first-child { text-align:left; }
     @media (min-width:961px) {#fleetList .top-actions, #monitorList .top-actions {flex-wrap:nowrap;flex-shrink:0}}
     #targetPanel summary {cursor:pointer}
     #targetForm {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;align-items:end;margin-top:12px}
@@ -1276,6 +1290,8 @@
       mo_kind:'System',mo_address:'Address',mo_address_hint:'Checkmk: https://host/site, livestatus://host/site or agent://host. Enterprise Manager: https://host:port.',
       mo_objects:'{} watched, {} down',mo_problems:'{} problems',mo_more:'more than {} problems',mo_handled:'Handled',mo_plain:'Connection not encrypted',mo_ok:'No problems',mo_down:'down',mo_removeAsk:'Remove this system and its alerts?',
       db_online:'Online',db_offline:'Offline',db_unknown:'Not checked',db_check:'Check',db_remove:'Remove',
+      tr_title:'Over time',tr_24:'24 hours',tr_168:'7 days',tr_720:'30 days',tr_table:'Table',tr_none:'No checks in this period.',tr_hint:'Each point is the worst value of its interval.',tr_up:'Reachable',tr_when:'Time',
+      tr_database_bytes:'Size',tr_storage_used_percent:'Storage used',tr_max_tablespace_percent:'Fullest tablespace',tr_connections_used_percent:'Connections used',tr_wraparound_percent:'Transaction ids used',tr_blocked_sessions:'Blocked sessions',tr_longest_idle_in_transaction_secs:'Idle transaction',tr_replication_lag_seconds:'Replication delay',tr_tables_without_statistics:'Tables without statistics',
       db_detail:'Details',db_role:'Role',db_instances:'Instances',db_containers:'Containers',db_waits:'Waiting now',db_memory:'Memory',
       db_none:'No databases registered',db_checking:'Checking…',db_removeAsk:'Remove this database and its history?',
       db_admin:'Enter the admin token in Governance first.',db_ram:'Added in memory only: PostgreSQL is not configured.',
@@ -1350,6 +1366,8 @@
       mo_kind:'Sistema',mo_address:'Indirizzo',mo_address_hint:'Checkmk: https://host/sito, livestatus://host/sito o agent://host. Enterprise Manager: https://host:porta.',
       mo_objects:'{} controllati, {} non attivi',mo_problems:'{} problemi',mo_more:'più di {} problemi',mo_handled:'Gestito',mo_plain:'Connessione non cifrata',mo_ok:'Nessun problema',mo_down:'non attivo',mo_removeAsk:'Rimuovere questo sistema e i suoi avvisi?',
       db_online:'Online',db_offline:'Offline',db_unknown:'Non verificato',db_check:'Verifica',db_remove:'Rimuovi',
+      tr_title:'Andamento',tr_24:'24 ore',tr_168:'7 giorni',tr_720:'30 giorni',tr_table:'Tabella',tr_none:'Nessun controllo in questo periodo.',tr_hint:'Ogni punto è il valore peggiore del suo intervallo.',tr_up:'Raggiungibile',tr_when:'Ora',
+      tr_database_bytes:'Dimensione',tr_storage_used_percent:'Spazio usato',tr_max_tablespace_percent:'Tablespace più pieno',tr_connections_used_percent:'Connessioni usate',tr_wraparound_percent:'ID di transazione usati',tr_blocked_sessions:'Sessioni bloccate',tr_longest_idle_in_transaction_secs:'Transazione ferma',tr_replication_lag_seconds:'Ritardo della replica',tr_tables_without_statistics:'Tabelle senza statistiche',
       db_detail:'Dettagli',db_role:'Ruolo',db_instances:'Istanze',db_containers:'Container',db_waits:'Attese in corso',db_memory:'Memoria',
       db_none:'Nessun database registrato',db_checking:'Verifica in corso…',db_removeAsk:'Rimuovere questo database e il suo storico?',
       db_admin:'Inserisci prima il token amministratore in Controlli.',db_ram:'Aggiunto solo in memoria: PostgreSQL non è configurato.',
@@ -1991,6 +2009,13 @@
       }
     }
 
+    let grafanaUrl = '';
+    const grafanaPage = (uid, query = '') => `/d/${uid}${currentLang === 'it' ? '-it' : ''}${query}`;
+    function portalUrl(p) {
+      const url = IS_DARKNERO && p.domain_url ? p.domain_url : p.public_url;
+      return p.id === 'grafana' ? new URL(grafanaPage('nero-ai-v6-obs'), url).href : url;
+    }
+
     async function refreshObservability() {
       try {
         const [pRes, tRes] = await Promise.all([
@@ -2003,8 +2028,10 @@
         const basalt = portals.find(p => p.id === 'basalt');
         setDot('dotBas', 'lblBas', basalt && basalt.reachable, 'LIVE', 'OFF');
 
+        const grafana = portals.find(p => p.id === 'grafana' && p.reachable);
+        grafanaUrl = grafana ? new URL(portalUrl(grafana)).origin : '';
         document.getElementById('portalGrid').innerHTML = portals.map(p => {
-          const targetUrl = IS_DARKNERO && p.domain_url ? p.domain_url : p.public_url;
+          const targetUrl = portalUrl(p);
           const domainLabel = p.domain_url ? p.domain_url.replace(/^https?:\/\//, '').split('/')[0] : '';
           return `<a class="portal-card" href="${esc(targetUrl)}" target="_blank">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
@@ -2728,8 +2755,97 @@
         return `<div class="row"><div><strong>${esc(db.name)}</strong><div class="muted mono">${esc(db.engine)}${version} · ${esc(db.environment)} · ${esc(db.host)}:${esc(db.port)}</div>${notes}${oracleDetail(db.oracle)}</div>
           <div class="top-actions"><span class="pill ${tone[db.state]}">${t('db_'+db.state)}</span>
           <button data-target-action="check" data-target="${esc(db.name)}">${t('db_check')}</button>
-          <button data-target-action="remove" data-target="${esc(db.name)}">${t('db_remove')}</button></div></div>`;
+          <button data-target-action="remove" data-target="${esc(db.name)}">${t('db_remove')}</button></div></div>
+          <details data-trend="${esc(db.name)}"><summary>${t('tr_title')}</summary><div></div></details>`;
       }).join('') || `<div class="muted">${t(f.total_fleet ? 'noMatches' : 'db_none')}</div>`;
+      el('fleetList').querySelectorAll('[data-trend]').forEach(box => { box.open = openTrends.has(box.dataset.trend); });
+    }
+
+    const trendHours = [24, 168, 720];
+    const openTrends = new Map();
+
+    function trendValue(measure, value) {
+      const number = (n, digits = 1) => n.toLocaleString(currentLang, {maximumFractionDigits: digits});
+      if (measure.endsWith('_percent')) return `${number(value)}%`;
+      if (measure === 'database_bytes') return value < 1024 ** 3 ? `${number(value / 1024 ** 2)} MiB` : `${number(value / 1024 ** 3)} GiB`;
+      if (!measure.match(/_sec/)) return number(value, 0);
+      return value < 120 ? `${number(value, 0)} s` : value < 7200 ? `${number(value / 60, 0)} min` : `${number(value / 3600)} h`;
+    }
+
+    const trendTime = (trend, at) => new Date(at * 1000).toLocaleString(currentLang, trend.until - trend.from > 86400
+      ? {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'} : {hour: '2-digit', minute: '2-digit'});
+
+    function trendCard(trend, title, value, top, drawing, measure = '') {
+      const times = `<span>${trendTime(trend, trend.from)}</span><span>${top}</span><span>${trendTime(trend, trend.until)}</span>`;
+      return `<div class="trend" data-measure="${measure}"><div class="trend-head"><span>${title}</span><strong>${value}</strong></div>
+        <svg data-times="${esc(times)}" viewBox="0 0 ${trend.until - trend.from} 100" preserveAspectRatio="none" role="img" aria-label="${title}: ${value}">${drawing}<path class="trend-rule trend-cross" d="" /></svg>
+        <div class="trend-foot trend-times">${times}</div></div>`;
+    }
+
+    function trendChart(trend, measure) {
+      const points = trend.points.filter(p => p[measure] != null);
+      if (!points.length) return '';
+      const highest = Math.max(...points.map(p => p[measure]));
+      const top = measure.endsWith('_percent') ? 100 : highest * 1.15 || 1;
+      const x = p => p.at - trend.from + trend.step_seconds / 2;
+      const y = p => 100 - Math.min(p[measure] / top, 1) * 100;
+      // A line joins only checks that follow each other: a gap is a time without a value.
+      const runs = [];
+      for (const p of points) {
+        const run = runs.at(-1);
+        if (run && p.at - run.at(-1).at <= trend.step_seconds * 3) run.push(p); else runs.push([p]);
+      }
+      const line = run => `M${run.map(p => `${x(p)},${y(p)}`).join('L')}${run.length === 1 ? 'h.01' : ''}`;
+      const drawing = '<path class="trend-rule" d="M0,100H' + (trend.until - trend.from) + '" />' + runs.map(run =>
+        `<path class="trend-area" d="${line(run)}V100H${x(run[0])}Z" /><path class="trend-line" d="${line(run)}" />`).join('');
+      return trendCard(trend, t('tr_' + measure), trendValue(measure, points.at(-1)[measure]), `max ${trendValue(measure, highest)}`, drawing, measure);
+    }
+
+    function trendReach(trend) {
+      const sum = key => trend.points.reduce((total, p) => total + p[key], 0);
+      const share = 100 * (1 - sum('offline') / sum('checks'));
+      const bars = trend.points.map(p => `<rect x="${p.at - trend.from}" y="30" width="${trend.step_seconds}" height="70" shape-rendering="crispEdges" fill="var(--${p.offline ? 'danger' : 'ok'})" />`).join('');
+      return trendCard(trend, t('tr_up'), `${share.toLocaleString(currentLang, {maximumFractionDigits: 2})}%`, `${sum('checks') - sum('offline')}/${sum('checks')}`, bars);
+    }
+
+    async function loadTrend(box) {
+      const name = box.dataset.trend;
+      const hours = openTrends.get(name) || 24;
+      openTrends.set(name, hours);
+      const content = box.querySelector('div');
+      const res = await fetch(`/api/v1/sentinel/targets/${encodeURIComponent(name)}/trend?hours=${hours}`);
+      if (!res.ok) { content.textContent = t('failed'); return; }
+      const trend = box.trend = await res.json();
+      const measures = Object.keys(I18N.en).filter(k => k.startsWith('tr_')).map(k => k.slice(3)).filter(m => trend.points.some(p => p[m] != null));
+      const ranges = trendHours.map(h => `<button data-trend-hours="${h}" aria-pressed="${h === hours}" class="${h === hours ? 'primary' : ''}">${t('tr_' + h)}</button>`).join('');
+      const grafana = !grafanaUrl ? '' : `<a class="btn-link" target="_blank" rel="noopener" href="${esc(grafanaUrl + grafanaPage('nero-databases', '?var-target=' + encodeURIComponent(name)))}">Grafana</a>`;
+      const head = ['tr_when', 'tr_up', ...measures.map(m => 'tr_' + m)].map(k => `<th>${t(k)}</th>`).join('');
+      const rows = [...trend.points].reverse().map(p => `<tr><td>${trendTime(trend, p.at)}</td><td>${p.checks - p.offline}/${p.checks}</td>${measures.map(m => `<td>${p[m] == null ? '—' : trendValue(m, p[m])}</td>`).join('')}</tr>`).join('');
+      content.innerHTML = `<div class="top-actions" style="margin-top:8px;">${ranges}<span class="info" tabindex="0" role="img" aria-label="${t('tr_hint')}" title="${t('tr_hint')}">ⓘ</span>${grafana}</div>` + (trend.points.length
+        ? `<div class="trend-grid">${trendReach(trend)}${measures.map(m => trendChart(trend, m)).join('')}</div><details><summary>${t('tr_table')}</summary><div class="trend-table"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></details>`
+        : `<p class="muted">${t('tr_none')}</p>`);
+    }
+
+    function pointTrend(event) {
+      const svg = event.target.closest('.trend svg');
+      if (!svg) return;
+      const card = svg.closest('.trend');
+      const {trend} = svg.closest('[data-trend]');
+      const box = svg.getBoundingClientRect();
+      const at = trend.from + (event.clientX - box.left) / box.width * (trend.until - trend.from) - trend.step_seconds / 2;
+      const measure = card.dataset.measure;
+      const points = measure ? trend.points.filter(p => p[measure] != null) : trend.points;
+      const near = points.reduce((best, p) => Math.abs(p.at - at) < Math.abs(best.at - at) ? p : best);
+      svg.querySelector('.trend-cross').setAttribute('d', `M${near.at - trend.from + trend.step_seconds / 2},0V100`);
+      const value = measure ? trendValue(measure, near[measure]) : `${near.checks - near.offline}/${near.checks}`;
+      card.querySelector('.trend-times').innerHTML = `<span>${trendTime(trend, near.at)}</span><strong style="color:var(--ink)">${value}</strong>`;
+    }
+
+    function leaveTrend(event) {
+      const svg = event.target.closest?.('.trend svg');
+      if (!svg || svg.contains(event.relatedTarget)) return;
+      svg.querySelector('.trend-cross').setAttribute('d', '');
+      svg.closest('.trend').querySelector('.trend-times').innerHTML = svg.dataset.times;
     }
 
     const monitorExamples = {checkmk:'https://monitoring.example.com/site', enterprise_manager:'https://em.example.com:7803'};
@@ -3070,6 +3186,20 @@
       loadFleet().catch(() => el('fleetMessage').textContent = t('failed'));
     });
 
+    el('fleetList').addEventListener('toggle', event => {
+      const box = event.target;
+      if (!box.dataset.trend) return;
+      if (box.open) loadTrend(box); else openTrends.delete(box.dataset.trend);
+    }, true);
+    el('fleetList').addEventListener('click', event => {
+      const button = event.target.closest('[data-trend-hours]');
+      if (!button) return;
+      const box = button.closest('[data-trend]');
+      openTrends.set(box.dataset.trend, Number(button.dataset.trendHours));
+      loadTrend(box);
+    });
+    el('fleetList').addEventListener('pointermove', pointTrend);
+    el('fleetList').addEventListener('pointerout', leaveTrend);
     el('fleetList').addEventListener('click', async event => {
       const button = event.target.closest('[data-target-action]');
       if (!button) return;

@@ -247,7 +247,7 @@ impl NeroControlPlane {
              # TYPE nero_sentinel_target_up gauge\n",
             assets.len()
         );
-        for asset in assets {
+        for asset in &assets {
             let up = match asset.reading.state {
                 TargetState::Online => 1,
                 TargetState::Offline => 0,
@@ -260,6 +260,7 @@ impl NeroControlPlane {
                 asset.config.name
             );
         }
+        out.push_str(&crate::sentinel_history::measure_metrics(&assets));
         out
     }
 }

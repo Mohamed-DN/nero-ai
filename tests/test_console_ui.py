@@ -350,8 +350,9 @@ class ConsoleTests(unittest.TestCase):
             page.keyboard.press("Enter")
             page.wait_for_selector("#view-dashboard.active")
             self.assertIn("Offline", page.inner_text("#syncState"))
-            page.evaluate("""() => renderGpu({nvidia_smi_available:true,stale:false,
-                temperature_c:36,memory_used_mb:400,memory_total_mb:1000})""")
+            # A reading still on its way would replace the one that is tested here.
+            page.evaluate("""() => { sensorRequest++; renderGpu({nvidia_smi_available:true,stale:false,
+                temperature_c:36,memory_used_mb:400,memory_total_mb:1000}); }""")
             self.assertEqual(page.inner_text("#gpuState"), "40% VRAM")
             self.assertIn("36 °C", page.inner_text("#gpuDetails"))
             for flags in [{"stale": True}, {"sample_age_secs": 46}, {"nvidia_smi_available": False}]:
@@ -794,6 +795,18 @@ class ConsoleTests(unittest.TestCase):
                 report = dict.fromkeys(("census", "performance", "replication", "best_practices"), ok)
                 report["capacity"] = {**ok, "status": "warning", "issues": found}
                 route.fulfill(json=[{"database": "orders", "overall": "warning", **report}])
+            elif path.endswith("/orders/trend"):
+                hours = int(urlsplit(req.url).query.removeprefix("hours="))
+                step = hours * 25
+                start = 1_798_000_000
+                points = [{"at": start + i * step, "checks": 2, "offline": 0} for i in range(144)]
+                for i, point in enumerate(points):
+                    if 50 <= i < 60:
+                        point["offline"] = 2
+                    else:
+                        point |= {"connections_used_percent": 10 + i / 2, "database_bytes": 5 * 1024**3}
+                trend = {"from": start, "until": start + 144 * step, "step_seconds": step, "points": points}
+                route.fulfill(json=trend)
             elif "/sentinel/targets" in path:
                 requests.append((req.method, path, req.headers.get("x-nero-admin-token")))
                 if not req.headers.get("x-nero-admin-token"):
@@ -859,7 +872,23 @@ class ConsoleTests(unittest.TestCase):
                 },
             )
             page.evaluate("loadFleet()")
-            page.click("#fleetList summary")
+            page.evaluate("grafanaUrl = 'http://grafana.example.com'")
+            page.click("[data-trend] > summary")
+            page.wait_for_selector(".trend >> text=93,06%")
+            self.assertEqual(page.locator(".trend").count(), 3)
+            used = page.locator("[data-measure=connections_used_percent]")
+            self.assertIn("max 81,5%", used.inner_text())
+            self.assertEqual(used.locator(".trend-line").count(), 2)
+            used.locator("svg").hover()
+            self.assertRegex(used.locator(".trend-times").inner_text(), r"4[56](,5)?%")
+            page.click("[data-trend-hours='168']")
+            page.wait_for_selector("[data-trend-hours='168'][aria-pressed=true]")
+            href = page.get_attribute("[data-trend] a", "href")
+            self.assertEqual(href, "http://grafana.example.com/d/nero-databases-it?var-target=orders")
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            page.evaluate("loadFleet()")
+            page.wait_for_selector("[data-trend][open] .trend")
+            page.click("#fleetList .row summary")
             page.wait_for_selector("#fleetList >> text=Memoria: SGA 1,5 GiB")
             page.wait_for_selector("#fleetList >> text=Attese in corso: <i>enq: TX</i> ×2")
             self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)

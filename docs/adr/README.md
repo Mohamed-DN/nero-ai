@@ -42,3 +42,4 @@ Every major architectural decision in **NERO AI** is documented below with conte
 | [ADR-0034](0034-sentinel-diagnosis-notes-and-approvals.md) | Sentinel Diagnosis, Repair Notes and Approvals | Accepted |
 | [ADR-0035](0035-library-of-scripts-and-procedures.md) | A Library of the Operator's Scripts and Procedures | Accepted |
 | [ADR-0036](0036-work-and-personal-memory.md) | Work and Personal Memory | Accepted |
+| [ADR-0038](0038-charts-from-stored-readings.md) | Charts from Stored Readings | Accepted |

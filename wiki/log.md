@@ -153,3 +153,7 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 
 ## [2027-01-01] feature | The operator's scripts and procedures can be searched
 - **Library:** folders of `.sql`, `.md` and `.txt` files are read, cut at headings and statements, and searched by meaning and words. Each script says whether it only reads and whether it needs a paid Oracle option. Nothing is run. Qdrant gets a copy. Design and limits: [ADR-0035](../docs/adr/0035-library-of-scripts-and-procedures.md). Setup: [runbook](../docs/runbooks/add-scripts-and-procedures.md).
+
+## [2027-01-01] feature | Charts of every database
+- **Console:** under each database, *Over time* shows nine measures and whether it could be reached, for 24 hours, 7 or 30 days. **Grafana:** two dashboards, in English and Italian. Design: [ADR-0038](../docs/adr/0038-charts-from-stored-readings.md).
+- **Repaired:** the GPU reported a temperature and a power before it was ever read.
