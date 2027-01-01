@@ -6,11 +6,13 @@
 //! docker exec <container> bash -c 'echo "GRANT SELECT_CATALOG_ROLE TO nero_monitor;" | \
 //!   sqlplus -s "sys/...@localhost/FREEPDB1 as sysdba"'
 //! NERO_TEST_ORACLE_PORT=1521 NERO_SENTINEL_SECRET_TEST_ORACLE=... \
+//!   NERO_SENTINEL_SECRET_TEST_ORACLE_DBA=... \
 //!   cargo test -p nero-oracle-collector -- --ignored
 //! ```
 
-use nero_sentinel::collector::collect;
+use nero_sentinel::collector::{collect, resolve_secret};
 use nero_sentinel::fleet::{ReplicationMode, TargetConfig, TargetState};
+use nero_sentinel::notes::{NoteBook, NoteEngine};
 use serde_json::json;
 
 fn target(port: u16, service: &str, secret: &str) -> TargetConfig {
@@ -55,6 +57,32 @@ async fn reads_a_real_server() {
     let missing = collect(&target(port, "NO_SUCH_SERVICE", "TEST_ORACLE")).await;
     assert_eq!(missing.state, TargetState::Offline);
     assert!(missing.error.is_some_and(|e| e.contains("12514")));
+}
+
+#[test]
+#[ignore = "needs an Oracle server"]
+fn every_statement_of_the_notes_runs() {
+    let port = std::env::var("NERO_TEST_ORACLE_PORT").expect("NERO_TEST_ORACLE_PORT");
+    let password = resolve_secret("TEST_ORACLE_DBA").expect("NERO_SENTINEL_SECRET_TEST_ORACLE_DBA");
+    let connection = oracledb::Config::default()
+        .set_credentials("system", &password)
+        .set_connect_string(&format!("127.0.0.1:{port}/FREEPDB1"))
+        .and_then(oracledb::connect)
+        .expect("connection");
+    let mut ran = 0;
+    for note in NoteBook::default().list() {
+        for (_, sql) in note
+            .statements()
+            .filter(|(engine, _)| *engine == NoteEngine::Oracle)
+        {
+            let rows = connection
+                .query(sql, &[])
+                .and_then(|cursor| cursor.take(20).collect::<Result<Vec<_>, _>>());
+            assert!(rows.is_ok(), "{}: {sql}\n{:?}", note.name, rows.err());
+            ran += 1;
+        }
+    }
+    assert!(ran > 15, "{ran}");
 }
 
 #[tokio::test]

@@ -7,12 +7,16 @@
 //! - 10D Bi-Temporal Memory + HippoRAG 2 PPR + JetBrains Observation Masking + Claim-Check
 //! - World Model + Persistent Goals + Bounded Spawner + MAST Guard + 11-Stage RSI + Dreaming + Arenas
 
+mod approvals;
 pub mod observability;
 pub mod pg_store;
 mod sentinel_alerts;
+mod sentinel_chat;
+mod sentinel_diagnosis;
 mod sentinel_discovery;
 mod sentinel_inventory;
 mod sentinel_monitors;
+mod sentinel_notes;
 
 use crate::observability::{
     AiTelemetryPoint, ObservabilityEngine, OpenInferenceSpan, PortalEndpointStatus,
@@ -314,10 +318,10 @@ pub struct NeroControlPlane {
     pub dreaming: DreamingEngine,
     pub skills: SkillFactory,
     pub arena: ModelArena,
-    pub sentinel: NeroSentinelEngine,
+    pub sentinel: Arc<NeroSentinelEngine>,
     pub harness: NeroHarness,
     pub observability: ObservabilityEngine,
-    pub pg: PgStore,
+    pub pg: Arc<PgStore>,
     database_addr: Option<String>,
     gpu_manager_url: Option<String>,
     gpu_http: reqwest::Client,
@@ -329,6 +333,9 @@ pub struct NeroControlPlane {
     /// Keeps the in-memory inventory and its PostgreSQL copy in step.
     inventory_lock: tokio::sync::Mutex<()>,
     notices: sentinel_alerts::Notices,
+    approvals: Arc<approvals::ApprovalDesk>,
+    /// Held while the model works on a diagnosis.
+    diagnosing: tokio::sync::Mutex<()>,
     /// Result of the last search for databases, locked while one is running.
     discovery: tokio::sync::Mutex<Option<sentinel_discovery::Search>>,
     idempotency: IdempotencyCache,
@@ -372,10 +379,10 @@ impl NeroControlPlane {
             dreaming: DreamingEngine::new(),
             skills: SkillFactory::new(true),
             arena: ModelArena::new(14_800),
-            sentinel: NeroSentinelEngine::new(),
+            sentinel: Arc::new(NeroSentinelEngine::new()),
             harness: NeroHarness::new(),
             observability: ObservabilityEngine::from_env(),
-            pg: PgStore::from_env(),
+            pg: Arc::new(PgStore::from_env()),
             database_addr,
             gpu_manager_url,
             gpu_http,
@@ -386,12 +393,23 @@ impl NeroControlPlane {
             memory_write_lock: tokio::sync::Mutex::new(()),
             inventory_lock: tokio::sync::Mutex::new(()),
             notices: sentinel_alerts::Notices::from_env(),
+            approvals: Arc::default(),
+            diagnosing: tokio::sync::Mutex::new(()),
             discovery: tokio::sync::Mutex::new(None),
             idempotency: IdempotencyCache::new(),
             require_operator_auth,
             http_requests_total: AtomicU64::new(0),
         };
         state.seed_bootstrap_state();
+        state
+            .harness
+            .tools
+            .connect_databases(Arc::new(sentinel_chat::SentinelTools {
+                sentinel: Arc::clone(&state.sentinel),
+                pg: Arc::clone(&state.pg),
+                router: Arc::clone(&state.router),
+                approvals: Arc::clone(&state.approvals),
+            }));
         state
     }
 
@@ -570,6 +588,27 @@ impl NeroControlPlane {
             Err(e) => {
                 rep.errors += 1;
                 eprintln!("[hydrate_from_pg] sentinel.alerts load failed: {e}");
+            }
+        }
+        match self.pg.load_own_notes().await {
+            Ok(notes) => {
+                for note in notes {
+                    if let Err(e) = self.sentinel.notes.put(note) {
+                        rep.errors += 1;
+                        eprintln!("[hydrate_from_pg] note refused: {e}");
+                    }
+                }
+            }
+            Err(e) => {
+                rep.errors += 1;
+                eprintln!("[hydrate_from_pg] notes load failed: {e}");
+            }
+        }
+        match self.pg.load_approvals().await {
+            Ok(approvals) => self.approvals.restore(approvals).await,
+            Err(e) => {
+                rep.errors += 1;
+                eprintln!("[hydrate_from_pg] security.approvals load failed: {e}");
             }
         }
         rep
@@ -1252,6 +1291,25 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
             "/api/v1/sentinel/alerts/{id}/resolve",
             post(sentinel_alerts::resolve_alert),
         )
+        .route(
+            "/api/v1/sentinel/alerts/{id}/diagnose",
+            post(sentinel_diagnosis::diagnose_alert),
+        )
+        .route(
+            "/api/v1/sentinel/alerts/{id}/diagnoses",
+            get(sentinel_diagnosis::list_diagnoses),
+        )
+        .route(
+            "/api/v1/sentinel/notes",
+            get(sentinel_notes::list_notes).put(sentinel_notes::put_note),
+        )
+        .route(
+            "/api/v1/sentinel/notes/{name}",
+            delete(sentinel_notes::delete_note),
+        )
+        .route("/api/v1/approvals", get(approvals::list_approvals))
+        .route("/api/v1/approvals/{id}/approve", post(approvals::approve))
+        .route("/api/v1/approvals/{id}/reject", post(approvals::reject))
         .route(
             "/api/v1/sentinel/notifications/test",
             post(sentinel_alerts::test_notification),

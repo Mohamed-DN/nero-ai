@@ -130,6 +130,27 @@ impl PgStore {
         Ok(())
     }
 
+    /// Runs one statement. `what` names it in an error.
+    pub(crate) async fn rows(
+        &self,
+        what: &str,
+        statement: &str,
+        params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    ) -> Result<Vec<tokio_postgres::Row>, String> {
+        self.ensure_connected().await?;
+        let guard = self.client.lock().await;
+        let client = guard
+            .as_ref()
+            .ok_or_else(|| "PG client unavailable".to_string())?;
+        client
+            .query(statement, params)
+            .await
+            .map_err(|e| match e.as_db_error() {
+                Some(db) => format!("{what}: {}", db.message()),
+                None => format!("{what}: {e}"),
+            })
+    }
+
     /// Checks live SQL reachability (`SELECT 1`).
     pub async fn ping(&self) -> bool {
         if self.ensure_connected().await.is_err() {

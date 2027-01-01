@@ -6,6 +6,7 @@
 //! -> `Real ToolExecutor (web_search, web_fetch, memory, skills, MCP, SQL, workspace)`
 //! -> `PostToolUse Hooks (Secret Redaction)` -> `Observation Masking`.
 
+use crate::database_tools::Asker;
 use crate::hooks::{HookEngine, HookEvent, HookInvocation, HookVerdictKind};
 use crate::skills_loader::SkillCatalog;
 use crate::tools::ToolExecutor;
@@ -114,17 +115,30 @@ pub async fn dispatch_and_execute_tool(
     }
 
     // Execute the REAL Rust tool with explicit run taint & public-fallback controls!
-    let mut raw_output = executor
-        .execute_with_context(
-            &req.tool_name,
-            &clean_args,
-            memory,
-            skills,
-            memory_mode,
-            req.tainted,
-            !req.read_private_data,
-        )
+    let asker = Asker {
+        run_id: req.run_id.clone(),
+        agent: req.agent_name.clone(),
+        tainted: req.tainted,
+    };
+    let from_databases = executor
+        .call_databases(&req.tool_name, &clean_args, memory_mode, &asker)
         .await;
+    let mut raw_output = match from_databases {
+        Some(output) => output,
+        None => {
+            executor
+                .execute_with_context(
+                    &req.tool_name,
+                    &clean_args,
+                    memory,
+                    skills,
+                    memory_mode,
+                    req.tainted,
+                    !req.read_private_data,
+                )
+                .await
+        }
+    };
 
     if let Some(obj) = raw_output.as_object_mut() {
         obj.insert(
@@ -170,6 +184,11 @@ fn default_allowed_tools_for_agent(agent_name: &str) -> Vec<String> {
             "workspace_list".to_string(),
             "workspace_read".to_string(),
             "wasm_exec".to_string(),
+            "databases_list".to_string(),
+            "database_read".to_string(),
+            "alerts_list".to_string(),
+            "alert_read".to_string(),
+            "notes_search".to_string(),
         ];
     }
     vec![
@@ -187,6 +206,12 @@ fn default_allowed_tools_for_agent(agent_name: &str) -> Vec<String> {
         "workspace_list".to_string(),
         "workspace_read".to_string(),
         "wasm_exec".to_string(),
+        "databases_list".to_string(),
+        "database_read".to_string(),
+        "alerts_list".to_string(),
+        "alert_read".to_string(),
+        "notes_search".to_string(),
+        "change_propose".to_string(),
         "sandbox.*".to_string(),
         "postgres.*".to_string(),
         "memory.*".to_string(),

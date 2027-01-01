@@ -9,6 +9,7 @@
 //! - `sql_inspect`: Real `nero-sentinel::sql_guard` lexical/AST read-only SQL verifier
 //! - `workspace_list` / `workspace_read`: Path-jailed read-only workspace inspector (blocks `.env`/secrets)
 
+use crate::database_tools::{self, Asker, DatabaseTools};
 use crate::session_log::SessionLogStore;
 use crate::skills_loader::SkillCatalog;
 use crate::wasm_sandbox::{execute_wasm_sandbox, WasmExecRequest};
@@ -21,7 +22,7 @@ use nero_tool_gateway::egress::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::Duration;
 
 const MAX_FETCH_BYTES: usize = 256 * 1024;
@@ -54,6 +55,7 @@ pub struct ToolExecutor {
     workspace_dir: Option<PathBuf>,
     mcp_servers: RwLock<Vec<McpServerConfig>>,
     sessions: Arc<SessionLogStore>,
+    databases: OnceLock<Arc<dyn DatabaseTools>>,
 }
 
 impl ToolExecutor {
@@ -110,7 +112,13 @@ impl ToolExecutor {
             workspace_dir,
             mcp_servers: RwLock::new(servers),
             sessions,
+            databases: OnceLock::new(),
         }
+    }
+
+    /// Adds the database tools. Without them the catalog does not offer them.
+    pub fn connect_databases(&self, tools: Arc<dyn DatabaseTools>) {
+        let _ = self.databases.set(tools);
     }
 
     #[must_use]
@@ -161,7 +169,7 @@ impl ToolExecutor {
     /// Returns the complete capability catalog of real built-in tools.
     #[must_use]
     pub fn list_tool_descriptors(&self) -> Vec<ToolDescriptor> {
-        vec![
+        let mut tools = vec![
             ToolDescriptor {
                 name: "web_search".to_string(),
                 category: "web".to_string(),
@@ -286,7 +294,11 @@ impl ToolExecutor {
                 available_in_secret_readonly: true,
                 available_in_detached: true,
             },
-        ]
+        ];
+        if self.databases.get().is_some() {
+            tools.extend(database_tools::descriptors());
+        }
+        tools
     }
 
     /// Generates OpenAI-compatible `tools` JSON schemas filtered cleanly by `MemoryMode`.
@@ -439,6 +451,15 @@ impl ToolExecutor {
             ));
         }
 
+        if self.databases.get().is_some() {
+            defs.extend(
+                database_tools::definitions()
+                    .into_iter()
+                    .filter(|(name, ..)| database_tools::allowed_in(name, mode))
+                    .map(|(name, description, schema)| fn_schema(name, description, schema)),
+            );
+        }
+
         defs
     }
 
@@ -446,6 +467,7 @@ impl ToolExecutor {
     #[must_use]
     pub fn risk_class_for(tool_name: &str) -> RiskClass {
         match tool_name.replace('.', "_").as_str() {
+            tool if database_tools::is_database_read(tool) => RiskClass::R0,
             "memory_search" | "session_search" | "skills_list" | "skills_load" | "sql_inspect"
             | "workspace_list" | "workspace_read" => RiskClass::R0,
             "web_search" | "web_fetch" | "mcp_list_tools" => RiskClass::R1,
@@ -457,23 +479,21 @@ impl ToolExecutor {
     /// Returns `true` when a tool has no side effects and can safely execute in parallel fan-out.
     #[must_use]
     pub fn is_read_only_tool(tool_name: &str) -> bool {
-        matches!(
-            tool_name
-                .trim()
-                .to_ascii_lowercase()
-                .replace('.', "_")
-                .as_str(),
-            "web_search"
-                | "web_fetch"
-                | "memory_search"
-                | "session_search"
-                | "skills_list"
-                | "skills_load"
-                | "mcp_list_tools"
-                | "sql_inspect"
-                | "workspace_list"
-                | "workspace_read"
-        )
+        let tool = tool_name.trim().to_ascii_lowercase().replace('.', "_");
+        database_tools::is_database_read(&tool)
+            || matches!(
+                tool.as_str(),
+                "web_search"
+                    | "web_fetch"
+                    | "memory_search"
+                    | "session_search"
+                    | "skills_list"
+                    | "skills_load"
+                    | "mcp_list_tools"
+                    | "sql_inspect"
+                    | "workspace_list"
+                    | "workspace_read"
+            )
     }
 
     /// Returns `true` when a tool performs external network egress (relevant to Lethal Trifecta).
@@ -540,6 +560,28 @@ impl ToolExecutor {
             obj.remove("descriptor_sha256");
         }
         Ok(compute_descriptor_sha256(&canonical))
+    }
+
+    /// Runs a database tool, or returns `None` when `tool_name` is not one.
+    pub async fn call_databases(
+        &self,
+        tool_name: &str,
+        args: &serde_json::Value,
+        mode: MemoryMode,
+        asker: &Asker,
+    ) -> Option<serde_json::Value> {
+        let tool = tool_name.trim().to_ascii_lowercase().replace('.', "_");
+        if !database_tools::is_database_tool(&tool) {
+            return None;
+        }
+        let databases = self.databases.get()?;
+        if !database_tools::allowed_in(&tool, mode) {
+            return Some(serde_json::json!({
+                "ok": false,
+                "error": format!("{}_blocks_{tool}", mode.as_str())
+            }));
+        }
+        Some(databases.call(&tool, args, asker).await)
     }
 
     /// Executes a real built-in tool call (caller MUST already have passed `PreToolUse` + `ToolGateway`!).

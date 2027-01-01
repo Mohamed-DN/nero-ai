@@ -109,6 +109,7 @@ jobs:
         env:
           NERO_TEST_ORACLE_PORT: "1521"
           NERO_SENTINEL_SECRET_TEST_ORACLE: ci_monitor_password
+          NERO_SENTINEL_SECRET_TEST_ORACLE_DBA: ci_oracle_password
         run: cargo test --locked -p nero-oracle-collector -- --ignored
 
   sentinel-checkmk:
@@ -193,7 +194,7 @@ jobs:
           opa test policies/ -v
 
   postgres19:
-    name: PostgreSQL 19.0 + pgvector (Migrations 000..010 + Live RLS & Privilege Exploit Tests)
+    name: PostgreSQL 19.0 + pgvector (Migrations 000..011 + Live RLS & Privilege Exploit Tests)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -217,7 +218,7 @@ jobs:
       - name: Install PostgreSQL client
         run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
 
-      - name: Execute migrations 000..010 and run live RLS & Privilege Exploit Tests
+      - name: Execute migrations 000..011 and run live RLS & Privilege Exploit Tests
         env:
           PGPASSWORD: ci_postgres_password
         run: |
@@ -385,7 +386,7 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..010
+      - name: Install OPA v1.23.3 & PostgreSQL client + apply migrations 000..011
         env:
           PGPASSWORD: ci_postgres_password
         run: |

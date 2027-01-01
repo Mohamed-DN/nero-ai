@@ -1,31 +1,32 @@
-# Incremental Roadmap — NERO AI v3 (Hybrid Rust + Python OS)
+# Roadmap
 
-This roadmap strictly separates **what is already implemented and tested in v3.0** from **hardware-dependent deployment milestones (Phases 0–6)**, with objective exit criteria at every stage.
+What is true on 1 January 2027, and what comes next. Each step is done when its proof exists, not when its code does. The first plan (Python, LangGraph, Temporal) was replaced by the Rust core; it remains in the Git history and in the [ADRs](adr/README.md).
 
----
+## Works today
+- **Core:** one Rust program with chat, tools, sessions, goals, missions and schedules, kept in PostgreSQL 19. See the [handover](../HANDOVER.md) for what was proven and how.
+- **Private chats:** one mode reads memory and writes nothing, one does neither.
+- **Guards:** tool gateway with OPA, kill switch, audit chain, WebAssembly sandbox.
+- **Sentinel:** PostgreSQL, Oracle and Valkey inventory, alerts, Telegram, daily report, discovery, Checkmk, Enterprise Manager, diagnosis with repair notes, changes from chat after approval. ADRs [0029](adr/0029-sentinel-real-inventory-and-read-only-collector.md) to [0034](adr/0034-sentinel-diagnosis-notes-and-approvals.md).
 
-## Completed Baseline: Hybrid Vertical Slice v3.0 (Verified in CI)
+## Next
 
-Already built and continuously verified via `cargo` (fmt, clippy `-D warnings`, test, proptest, audit, deny, bench compile), `pytest`, `ruff`, `opa test` (v1.23.3), and a real **PostgreSQL 18 + `pgvector`** container:
+| Step | Done when |
+|---|---|
+| Scripts and procedures in the search memory | A question finds the right procedure and names its file |
+| Sentinel pages and Grafana dashboards in English and Italian | Every number on a page comes from a stored reading |
+| Choice of memory: all, work or personal | A test shows that a personal chat cannot reach work memory, and the reverse |
+| Installation of the current version on the workstation | Migrations applied, a backup restored once before |
+| 24 hours without anyone watching | The log of a full day, with a restart in the middle |
+| First read of a real Proxmox host | Readings agree with the Proxmox page, with a read-only token |
 
-- [x] Full v2 technical audit (`docs/audit-v2.md`), Dec 2026 AI SOTA (`docs/research-sota-2026.md`), and Rust LLM/hybrid engineering research (`docs/rust-llm-and-hybrid-research.md`).
-- [x] 13 v3 architecture blueprints + 18 ADRs (including ADR-0008 v3 uncensored support, ADR-0014 persistent grants, ADR-0015 DGM RSI, ADR-0017 hybrid Rust+Python, ADR-0018 Rust toolchain & Arena).
-- [x] **Rust Workspace (`crates/`):** `nero-contracts`, `nero-gpu-manager` (16 GB Lease FSM + preemption + failover + Criterion bench + proptest), `nero-tool-gateway` (Axum + Grants + Lethal Trifecta + Kill Switch + DashMap idempotency + SHA-256 audit chain + proptest), and `nero-cli`.
-- [x] **NERO Rust Arena (`evaluations/rust/`):** executable Rust benchmark crate with 4 real-world tasks (ownership/lifetimes, Tokio async backpressure, trait/generic error handling, safe concurrency) and scoring rubric.
-- [x] **Python 3.13 Workspace (`packages/`):** `nero_core`, `nero_policy`, `nero_memory` (10 dimensions + bitemporal + contradiction + decay + compression + RRF + Rust KB), `nero_context` (token-budgeted Context Compiler), `nero_world` (Digital Twin + Goals + proactive triggers), `nero_agents` (Reflex + Rust Engineer anti-cheat loop + Blackboard + bounded Spawner + A2A), and `nero_evolution` (11-step RSI DGM archive + event-driven Dreaming + Skill Factory + Model/Rust Arena + tamper-proof Evaluator).
-- [x] **FastAPI Control Plane & Interactive Mission Control UI (`apps/api/`)** with pause/resume/reprioritize/cancel, global autonomy control, persistent grant management, kill switch, and live SSE stream.
-- [x] **PostgreSQL 18 Migrations (`000`–`005`)** and **OPA Rego v3 (`policies/tools.rego`)** with full test coverage.
+## Later
+- Measure the local models again on the workstation, also for diagnosis and search by meaning.
+- A recovery drill on a schedule: [runbook](runbooks/disaster-recovery-drill.md).
+- Voice on more than one device.
+- Coding work in a virtual machine of its own, apart from the host.
 
----
+## Not tried
+Enterprise Manager only against a stand-in. Data Guard, RAC and ASM never.
 
-## Deployment & Evolution Phases on Target Hardware (Proxmox + RTX 5070 Ti 16 GB)
-
-| Phase | Goal | Key Deliverables | Objective Exit Criteria |
-|---|---|---|---|
-| **Phase 0 — Hardware Truth, Model Arena & Rust Arena** *(Weeks 1–2)* | Empirically measure real quantized models on RTX 5070 Ti 16 GB + Proxmox CPU | Benchmark `Qwen4-35B-A3B Uncensored STQ` (Basalt vs llama.cpp), `Muse Glimmer 1.5 30B Unbound` (EXL3 2.5–3.5 bpw / STQ), `Qwen3.8-27B` (EXL3/STQ), `Qwen3-Coder-Next` (RAM MoE offload), and CPU Reflex (`Qwen3.5-4B` vs `Gemma 4 E4B` vs `Qwen3.5-2B`) across IT/EN/AR, NIAH effective context, and **NERO Rust Arena** | Reproducible benchmark report committed; ≥90% valid JSON tool calling, ≥25 tok/s interactive, first-compile & time-to-green Rust winner selected without OOM |
-| **Phase 1 — Always-On Core OS & Memory Live** *(Weeks 3–5)* | Deploy PostgreSQL 18, Rust GPU Manager, Reflex CPU & Mission Control on Proxmox | Deploy `vm-data` (PG18 + `pgBackRest`), `vm-control` (`nero-api`, Mission Control UI, `NERO Reflex` CPU), `asyncpg` backend for `nero_memory`, live `nero-gpu-manager` + NVML telemetry on RTX 5070 Ti workstation | `NERO Core` recalls 10D memories with citations across sessions; `NERO Reflex` runs 24/7 with GPU powered off; first backup+restore drill passes |
-| **Phase 2 — Durable Execution & Rust Zero-Trust Gateway** *(Weeks 6–9)* | Wire Temporal + LangGraph + Rust `nero-tool-gateway` + OPA + OpenBao | Deploy Temporal (`temporal` + `temporal_visibility` with DBA tuning), `temporalio-langgraph` workers (`cpu`, `sandbox`, `gpu-*`), live Rust `nero-tool-gateway` (Axum + SQLx + OPA + OAuth 2.1 MCP + OpenBao TTL 5m), `nero-ops` on Proxmox/PG/Oracle homelab | Chaos test: kill worker mid-mission → exact resume with zero duplicate side-effects; GPU powered off → clean queue pause; OPA & audit chain 100% pass |
-| **Phase 3 — Autonomous Engineering, Rust Engineer & Computer Use** *(Weeks 10–14)* | Full autonomous software & Rust engineering in isolated sandboxes | Deploy Forgejo + physically separate `nero-governance`, `VLAN sandbox` + Egress Proxy, `nero-engineer` & `nero-rust-engineer` (OpenHands SDK + full Rust toolchain + `rust-analyzer`), `nero-researcher` (SearXNG + Playwright), isolated Virtual Desktop CUA (Xvfb/noVNC), independent `nero-guardian` | `nero-rust-engineer` implements a real Rust feature/crate in sandbox passing `fmt/clippy/test/audit/deny` and opens PR; anti-cheat blocks test deletion or warning suppression |
-| **Phase 4 — Voice ("Jarvis") & Multi-Device Presence** *(Weeks 15–18)* | Low-latency multilingual voice anywhere over WireGuard | Deploy LiveKit Server, Silero VAD, Faster-Whisper (CPU), Qwen3-TTS 0.6B (with Piper CPU fallback), openWakeWord, unified PC↔mobile session continuity, Home Assistant MCP | Barge-in working, <2.5s end-to-end voice latency with resident model, PC conversation seamlessly continued on smartphone, voice-only `R4` blocked |
-| **Phase 5 — Event-Driven Dreaming, Skill Factory & Proactive Goals** *(Weeks 19–22)* | Continuous autonomous learning & bounded proactivity | Activate event-driven + idle + nightly Dreaming Engine, Rust & general Skill Factory with telemetry auto-deprecation, proactive Goal triggers, evaluate Tier-2 Langfuse v3/v4 promotion only if trigger (>100 runs/day) is crossed | ≥5 autonomously created skills promoted with positive eval deltas; 14 consecutive unattended days of stable Dreaming & Morning Briefings |
-| **Phase 6 — Full Recursive Self-Improvement, QLoRA Reflex & DR** *(Weeks 23+)* | Closed-loop DGM + GEPA evolution & verified resilience | Live 11-step RSI with DGM archive, low-risk auto-deploy + canary auto-rollback, held-out SHA-256 verification, local Unsloth 4-bit QLoRA specialization of `NERO Reflex` (4B) on RTX 5070 Ti, automated monthly DR Drill | At least 1 autonomously engineered improvement proves measurable gain on held-out evals; **bare-metal DR drill <4h RTO, <5m RPO** |
+## Set aside
+Temporal, LangGraph, OpenBao, and self-improvement by training. None has shown a need that the current core does not meet.

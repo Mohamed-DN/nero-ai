@@ -8,6 +8,7 @@ use nero_sentinel::{
         audit_database_5_pillars, ComplianceStatus, DatabaseAsset, DbEngine, TargetConfig,
         TargetState, TlsMode,
     },
+    notes::{NoteBook, NoteEngine},
 };
 use tokio_postgres::NoTls;
 
@@ -108,4 +109,35 @@ async fn reads_a_real_server_with_each_kind_of_account() {
         .batch_execute("DROP ROLE sentinel_live_monitor; DROP ROLE sentinel_live_plain")
         .await
         .expect("remove test roles");
+}
+
+#[tokio::test]
+#[ignore = "needs a PostgreSQL server"]
+async fn every_statement_of_the_notes_runs() {
+    let (client, connection) = tokio_postgres::Config::new()
+        .host("127.0.0.1")
+        .port(target("postgres", None).port)
+        .user("postgres")
+        .password(resolve_secret("TEST_ADMIN").expect("NERO_SENTINEL_SECRET_TEST_ADMIN"))
+        .dbname("postgres")
+        .connect(NoTls)
+        .await
+        .expect("superuser connection");
+    tokio::spawn(connection);
+    client
+        .batch_execute("SET statement_timeout = '10s'")
+        .await
+        .expect("timeout");
+    let mut ran = 0;
+    for note in NoteBook::default().list() {
+        for (_, sql) in note
+            .statements()
+            .filter(|(e, _)| *e == NoteEngine::Postgresql)
+        {
+            let result = client.simple_query(sql).await;
+            assert!(result.is_ok(), "{}: {sql}\n{:?}", note.name, result.err());
+            ran += 1;
+        }
+    }
+    assert!(ran > 10, "{ran}");
 }

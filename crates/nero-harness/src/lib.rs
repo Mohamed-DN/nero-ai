@@ -9,13 +9,15 @@
 //!   tools concurrently via `JoinSet`, and blocks duplicate-call runaway loops.
 //! - **Append-Only Session Log, Fork, Compaction & ShareGPT Export (`session_log.rs`):**
 //!   DeepSeek `dsh`-style session forking + Hermes middle-window compaction + LoRA trajectory export.
-//! - **12 Real Built-in Tools (`tools.rs`):** `web_search` (SearXNG + fallback), Anti-SSRF `web_fetch`,
+//! - **Built-in tools (`tools.rs`):** `web_search` (SearXNG + fallback), Anti-SSRF `web_fetch`,
 //!   `memory_search`, `memory_write`, `skills_list`, `skills_load`, Hermes `skill_create`,
 //!   `mcp_list_tools`, `mcp_call`, `sql_inspect`, `workspace_list`, `workspace_read`.
+//! - **Database tools (`database_tools.rs`):** what Sentinel knows; a change is only proposed.
 //! - **9 Lifecycle Hooks (`hooks.rs`):** including `BuiltinMemoryIsolationGuard` (Ghost & Blackbox).
 //! - **Native Cron Scheduler (`scheduler.rs`)** + **Non-Stop `/goal` Engine (`goal_loop.rs`)**.
 
 pub mod agent_loop;
+pub mod database_tools;
 pub mod goal_loop;
 pub mod hooks;
 pub mod mcp_bridge;
@@ -29,6 +31,7 @@ pub mod wasm_sandbox;
 pub use agent_loop::{
     run_agent_turn, AgentTurnInput, AgentTurnOutput, EphemeralTurn, ToolTraceEntry,
 };
+pub use database_tools::{Asker, DatabaseTools};
 pub use goal_loop::{
     AcceptanceCriterion, CriterionProof, GoalCheckpoint, GoalHarnessEngine, GoalRun, GoalRunStatus,
     StartGoalRequest,

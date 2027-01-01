@@ -456,6 +456,153 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(errors, [])
             browser.close()
 
+    def test_diagnosis_notes_and_approvals(self):
+        alert = {
+            "id": "a1",
+            "target": "orders",
+            "source": "check",
+            "code": "connections",
+            "message": "",
+            "value": 96,
+            "context": [],
+            "occurrences": 1,
+            "severity": "critical",
+            "status": "open",
+            "opened_at": "2027-01-01T08:00:00Z",
+            "resolved_at": None,
+        }
+        builtin = {
+            "name": "connections",
+            "title": "Connections running out",
+            "engine": "any",
+            "codes": ["connections"],
+            "sources": ["https://www.postgresql.org/docs/", "javascript:alert(1)"],
+            "body": "## Check\nLook:\n\n```sql\nSELECT 1\n```\n\n<img src=x onerror=alert(1)>",
+            "builtin": True,
+            "found_by": "meaning",
+        }
+        notes = [builtin]
+        diagnosis = {
+            "id": "d1",
+            "alert_id": "a1",
+            "target": "orders",
+            "code": "connections",
+            "made_at": "2027-01-01T08:05:00Z",
+            "verdict": "real",
+            "decided_by": "rules",
+            "recheck": "still_there",
+            "reason": "<b>pool</b>",
+            "cause": "Un pool troppo grande",
+            "steps": [
+                {"text": "Guarda", "sql": "SELECT 1", "only_reads": True, "from_note": True},
+                {"text": "Chiudi", "sql": "SELECT pg_terminate_backend(1)", "only_reads": False},
+            ],
+            "facts": [{"id": "F1", "text": "96%"}, {"id": "F2", "text": "PostgreSQL 19"}],
+            "cited": ["F1"],
+            "notes": ["connections"],
+            "model": "m",
+            "problem": None,
+        }
+        approval = {
+            "id": "p1",
+            "run_id": "r",
+            "agent": "nero",
+            "change": {"action": "remove_database", "name": "orders"},
+            "subject": "orders",
+            "tainted": True,
+            "status": "pending",
+            "requested_at": "2027-01-01T08:00:00Z",
+            "expires_at": "2099-01-01T08:00:00Z",
+            "decided_at": None,
+            "outcome": None,
+        }
+        saved = []
+        errors = []
+        calls = []
+
+        def respond(route):
+            req = route.request
+            path = urlsplit(req.url).path
+            if req.method != "GET":
+                calls.append((req.method, path, req.headers.get("x-nero-admin-token")))
+            if path == "/":
+                route.fulfill(body=HTML.read_text(encoding="utf-8"), content_type="text/html")
+            elif path == "/api/v1/sentinel/alerts":
+                status = {"telegram": True, "daily_report": False, "last_error": None}
+                route.fulfill(json={"active": [alert], "resolved": [], "notifications": status})
+            elif path.endswith("/diagnoses"):
+                route.fulfill(json=saved)
+            elif path.endswith("/diagnose"):
+                self.assertIn("lang=it", req.url)
+                saved.insert(0, diagnosis)
+                route.fulfill(json=diagnosis)
+            elif path == "/api/v1/sentinel/notes" and req.method == "PUT":
+                note = req.post_data_json
+                notes.append({**note, "builtin": False, "found_by": "words"})
+                route.fulfill(json=note)
+            elif path == "/api/v1/sentinel/notes":
+                route.fulfill(json={"notes": notes, "by_meaning": True})
+            elif path.startswith("/api/v1/sentinel/notes/"):
+                notes.pop()
+                route.fulfill(status=204)
+            elif path == "/api/v1/approvals":
+                route.fulfill(json=[approval])
+            elif path.startswith("/api/v1/approvals/"):
+                approval.update(status="approved", outcome="done")
+                route.fulfill(json=approval)
+            else:
+                route.fulfill(status=503, json={})
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=pw.chromium.executable_path)
+            page = browser.new_page(locale="it-IT", viewport={"width": 390, "height": 840})
+            page.set_default_timeout(4500)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("dialog", lambda d: d.accept())
+            page.route("**/*", respond)
+            page.goto("http://localhost/")
+            page.evaluate("setLang('it'); switchView('sentinel')")
+            page.evaluate("document.getElementById('adminTokenInput').value = 'secret'")
+
+            page.click("[data-alert-action=diagnose]")
+            page.wait_for_selector(".diagnosis >> text=Problema reale")
+            page.wait_for_selector("text=Verificato ora: il problema c’è ancora.")
+            self.assertEqual(page.locator(".diagnosis b").count(), 0)
+            self.assertEqual(page.locator(".diagnosis >> text=modifica il database").count(), 1)
+            self.assertEqual(page.locator(".diagnosis >> text=sola lettura").count(), 1)
+            self.assertEqual(page.locator(".diagnosis >> text=scritto dal modello").count(), 1)
+            page.click(".diagnosis summary:has-text('Fatti (2)')")
+            self.assertEqual(page.inner_text(".diagnosis li strong"), "96%")
+            page.click(".diagnosis .note-text summary")
+            self.assertEqual(page.locator(".diagnosis .note-text a").count(), 1)
+            self.assertEqual(page.locator(".note-text img").count(), 0)
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            # A second press shows the saved one, without asking again.
+            page.click("[data-alert-action=diagnose]")
+            page.wait_for_selector("[data-alert-action=diagnose]:enabled")
+            self.assertEqual(sum(path.endswith("/diagnose") for _, path, _ in calls), 1)
+
+            page.click("#notePanel summary")
+            page.fill("#noteForm [name=title]", "Perché è lento?")
+            page.fill("#noteForm [name=codes]", "slow, ORA-00060")
+            page.fill("#noteForm [name=body]", "Guarda il piano.")
+            page.click("#noteForm button")
+            page.wait_for_selector("#noteList >> text=Perché è lento?")
+            self.assertEqual(notes[1]["name"], "perche-e-lento")
+            self.assertEqual(notes[1]["codes"], ["slow", "ORA-00060"])
+            page.click("#noteList summary:has-text('Perché')")
+            page.click("[data-note-remove=perche-e-lento]")
+            page.wait_for_selector("#noteList >> text=Perché è lento?", state="detached")
+
+            waiting = page.locator("#view-sentinel .approvals")
+            self.assertIn("Rimuovi il database e il suo storico", waiting.inner_text())
+            self.assertIn("aveva letto testo esterno", waiting.inner_text())
+            waiting.locator("[data-answer=approve]").click()
+            page.wait_for_selector("#view-sentinel .approvals >> text=Eseguito")
+            self.assertEqual(calls[-1], ("POST", "/api/v1/approvals/p1/approve", "secret"))
+            self.assertEqual(errors, [])
+            browser.close()
+
     def test_databases(self):
         targets = []
         errors = []
