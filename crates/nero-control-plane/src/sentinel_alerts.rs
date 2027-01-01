@@ -370,9 +370,7 @@ pub(crate) async fn acknowledge_alert(
     Path(id): Path<String>,
 ) -> Result<Json<Alert>, ApiError> {
     require_admin(&st, &headers)?;
-    let alert = st.sentinel.alerts.acknowledge(&id).map_err(refused)?;
-    st.save_alerts().await;
-    Ok(Json(alert))
+    st.acknowledge(&id).await.map(Json)
 }
 
 pub(crate) async fn resolve_alert(
@@ -381,8 +379,7 @@ pub(crate) async fn resolve_alert(
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     require_admin(&st, &headers)?;
-    st.sentinel.alerts.resolve(&id).map_err(refused)?;
-    st.save_alerts().await;
+    st.resolve(&id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -403,8 +400,20 @@ pub(crate) async fn test_notification(
 }
 
 impl NeroControlPlane {
+    pub(crate) async fn acknowledge(&self, id: &str) -> Result<Alert, ApiError> {
+        let alert = self.sentinel.alerts.acknowledge(id).map_err(refused)?;
+        self.save_alerts().await;
+        Ok(alert)
+    }
+
+    pub(crate) async fn resolve(&self, id: &str) -> Result<(), ApiError> {
+        self.sentinel.alerts.resolve(id).map_err(refused)?;
+        self.save_alerts().await;
+        Ok(())
+    }
+
     /// Writes changed alerts to PostgreSQL. What fails is tried again at the next round.
-    async fn save_alerts(&self) {
+    pub(crate) async fn save_alerts(&self) {
         // Shared with the removal of a target, so a removed alert is not written again.
         let _changes = self.inventory_lock.lock().await;
         for alert in self.sentinel.alerts.unsaved() {

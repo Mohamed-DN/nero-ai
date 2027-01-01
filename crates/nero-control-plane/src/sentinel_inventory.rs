@@ -100,18 +100,7 @@ pub(crate) async fn remove_target(
     Path(name): Path<String>,
 ) -> Result<StatusCode, ApiError> {
     require_admin(&st, &headers)?;
-    let _changes = st.inventory_lock.lock().await;
-    if st.sentinel.fleet.get(&name).is_none() {
-        return Err(not_found(&name));
-    }
-    st.pg
-        .record_write(
-            "sentinel.delete_target",
-            st.pg.delete_sentinel_target(&name).await,
-        )
-        .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
-    st.sentinel.fleet.remove(&name);
-    st.sentinel.alerts.forget_target(&name);
+    st.remove_database(&name).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -121,24 +110,7 @@ pub(crate) async fn check_target(
     Path(name): Path<String>,
 ) -> Result<Json<DatabaseAsset>, ApiError> {
     require_admin(&st, &headers)?;
-    if st.gateway.kill_switch_enabled() {
-        return Err((
-            StatusCode::CONFLICT,
-            "the kill switch is on: no database is contacted".to_string(),
-        ));
-    }
-    let asset = st
-        .sentinel
-        .fleet
-        .get(&name)
-        .ok_or_else(|| not_found(&name))?;
-    st.check_and_record(asset.config).await;
-    let asset = st
-        .sentinel
-        .fleet
-        .get(&name)
-        .ok_or_else(|| not_found(&name))?;
-    Ok(Json(asset))
+    st.check_database(&name).await.map(Json)
 }
 
 pub(crate) async fn target_history(
@@ -163,7 +135,36 @@ enum Check {
 }
 
 impl NeroControlPlane {
-    async fn check_and_record(&self, config: TargetConfig) {
+    /// Removes a target with its history and its alerts.
+    pub(crate) async fn remove_database(&self, name: &str) -> Result<(), ApiError> {
+        let _changes = self.inventory_lock.lock().await;
+        if self.sentinel.fleet.get(name).is_none() {
+            return Err(not_found(name));
+        }
+        self.pg
+            .record_write(
+                "sentinel.delete_target",
+                self.pg.delete_sentinel_target(name).await,
+            )
+            .map_err(|e| (StatusCode::SERVICE_UNAVAILABLE, e))?;
+        self.sentinel.fleet.remove(name);
+        self.sentinel.alerts.forget_target(name);
+        Ok(())
+    }
+
+    pub(crate) async fn check_database(&self, name: &str) -> Result<DatabaseAsset, ApiError> {
+        if self.gateway.kill_switch_enabled() {
+            return Err((
+                StatusCode::CONFLICT,
+                "the kill switch is on: no database is contacted".to_string(),
+            ));
+        }
+        let find = || self.sentinel.fleet.get(name).ok_or_else(|| not_found(name));
+        self.check_and_record(find()?.config).await;
+        find()
+    }
+
+    pub(crate) async fn check_and_record(&self, config: TargetConfig) {
         let reading = collector::collect(&config).await;
         // A target changed or removed in the meantime must not get this reading, in memory or
         // in its history.
@@ -225,6 +226,8 @@ impl NeroControlPlane {
             loop {
                 ticker.tick().await;
                 cp.check_all_targets().await;
+                let indexed = cp.index_notes().await;
+                let _ = cp.pg.record_write("notes.index", indexed);
                 if last_prune.is_none_or(|t| t.elapsed() >= PRUNE_EVERY) {
                     let pruned = cp.pg.prune_sentinel_history().await;
                     let _ = cp.pg.record_write("sentinel.prune_history", pruned);

@@ -13,6 +13,7 @@
 //! - **Zero-Trust `MemoryMode` Isolation:** Strict `Standard`, `SecretReadOnly` (Ghost),
 //!   and `Detached` (Blackbox) enforcement end-to-end.
 
+use crate::database_tools::{is_database_read, returns_outside_text};
 use crate::hooks::HookEngine;
 use crate::mcp_bridge::{dispatch_and_execute_tool, ToolDispatchRequest};
 use crate::prompt_compiler::{CompiledPrompt, PromptCompiler};
@@ -434,12 +435,13 @@ fn is_private_read_tool(tool_name: &str) -> bool {
     matches!(
         norm.as_str(),
         "memory_search" | "session_search" | "workspace_read"
-    )
+    ) || is_database_read(&norm)
 }
 
 fn is_taint_source_tool(tool_name: &str, args: &serde_json::Value) -> bool {
     let norm = tool_name.trim().to_ascii_lowercase().replace('.', "_");
     matches!(norm.as_str(), "web_search" | "web_fetch")
+        || returns_outside_text(&norm)
         || (matches!(norm.as_str(), "mcp_call" | "mcp_list_tools")
             && args["server_id"].as_str().unwrap_or("nero-local") != "nero-local")
 }
@@ -686,6 +688,18 @@ mod tests {
             ),
         ];
         assert!(!can_execute_round_in_parallel(&double_egress, false, true));
+
+        // A log line can hold instructions: it is read before, not beside, anything else
+        let log_text = vec![
+            ("alerts_list".to_string(), serde_json::json!({})),
+            ("alert_read".to_string(), serde_json::json!({"id": "1"})),
+        ];
+        assert!(!can_execute_round_in_parallel(&log_text, false, false));
+        let measured = vec![
+            ("databases_list".to_string(), serde_json::json!({})),
+            ("alerts_list".to_string(), serde_json::json!({})),
+        ];
+        assert!(can_execute_round_in_parallel(&measured, false, false));
 
         // External MCP list + workspace_read MUST serialize
         let ext_mcp = vec![

@@ -192,6 +192,12 @@
     .form-inline input { flex: 1; min-width: 140px; }
     #targetPanel {margin-bottom:12px}
     .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; align-items: end; margin: 10px 0 14px; }
+    .approvals:empty { display: none; }
+    .approvals { margin-bottom: 14px; }
+    .diagnosis { border-left: 2px solid var(--hairline-strong); margin: 0 0 12px; padding: 4px 0 4px 14px; overflow-wrap: anywhere; }
+    .diagnosis ol { margin: 6px 0; padding-left: 20px; }
+    .diagnosis p, .note-text p { margin: 6px 0; white-space: pre-wrap; }
+    .diagnosis pre, .note-text pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
     .form-grid label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 0.80rem; }
     .form-grid input, .form-grid select { width: 100%; min-width: 0; }
     @media (min-width:961px) {#fleetList .top-actions, #monitorList .top-actions {flex-wrap:nowrap;flex-shrink:0}}
@@ -520,6 +526,7 @@
         <section id="view-console" class="view active empty">
           <div class="welcome"><svg class="mark" viewBox="0 0 48 44" aria-hidden="true"><path fill="currentColor" d="M1 40V4h9l21 24V4h6v36h-7L7 14v26zM11 40V24l6 7v9zM41 4h6v36h-6z"/></svg><h1 data-i18n="greeting"></h1></div>
           <div id="chatLog" class="chat-log" role="log"></div>
+          <div class="approvals"></div>
           <div class="compose">
             <textarea rows="2" id="chatInput" data-i18n-ph="ask" data-label="ask"></textarea>
             <div class="command-row">
@@ -699,7 +706,7 @@
             <div id="harSummary" class="muted" style="margin-bottom:12px;">Loading harness inventory...</div>
             <div class="grid-even">
               <div>
-                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_tools_lbl">Active Real Tools (14)</div>
+                <div class="rail-section-label" style="padding:0 0 6px;" data-i18n="har_tools_lbl">Active tools</div>
                 <div id="harToolsList" class="muted"></div>
               </div>
               <div>
@@ -874,6 +881,7 @@
 
         <!-- VIEW 5: SENTINEL DBA FLEET -->
         <section id="view-sentinel" class="view">
+          <div class="approvals"></div>
           <div class="panel" style="margin-bottom:18px;">
             <div class="panel-head">
               <h2><span data-i18n="al_title">Alerts</span> <span class="info" tabindex="0" role="img" data-label="al_hint">ⓘ</span></h2>
@@ -950,6 +958,32 @@
                 </div>
                 <textarea id="sqlGuardInput" rows="3" style="width:100%;font-family:var(--font-mono);font-size:0.8rem;">SELECT queryid, calls FROM pg_stat_statements LIMIT 5</textarea>
                 <div id="sqlGuardOut" class="muted mono" style="margin-top:8px;">Ready.</div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
+                  <h2><span data-i18n="no_title">Repair notes</span> <span class="info" tabindex="0" role="img" data-label="no_hint">ⓘ</span></h2>
+                  <span class="pill" id="noteCount">0</span>
+                </div>
+                <form class="form-inline" onsubmit="event.preventDefault(); loadNotes().catch(() => el('noteMessage').textContent = t('failed'))">
+                  <input id="noteSearch" type="search" maxlength="300" data-i18n-ph="no_ph" />
+                  <button type="submit" data-i18n="no_find">Search</button>
+                </form>
+                <div id="noteMessage" class="muted" role="status"></div>
+                <div id="noteList" style="max-height:420px;overflow:auto;"></div>
+                <details id="notePanel">
+                  <summary data-i18n="no_add">Add note</summary>
+                  <form class="form-grid" id="noteForm" onsubmit="saveNote(event)">
+                    <label><span data-i18n="no_name"></span><input name="title" required maxlength="200" autocomplete="off" /></label>
+                    <label><span data-i18n="db_engine"></span><select name="engine">
+                      <option value="any" data-i18n="db_all"></option><option value="postgresql">PostgreSQL</option><option value="oracle">Oracle</option>
+                    </select></label>
+                    <label><span data-i18n="no_codes"></span><input name="codes" placeholder="ORA-00060, locks" autocomplete="off" /></label>
+                    <label><span data-i18n="no_source"></span><input name="source" type="url" pattern="https://.*" placeholder="https://" autocomplete="off" /></label>
+                    <label style="grid-column:1/-1;"><span data-i18n="no_body"></span><textarea name="body" rows="6" required maxlength="8000"></textarea></label>
+                    <button class="primary" type="submit" data-i18n="db_save">Add</button>
+                  </form>
+                </details>
               </div>
 
               <div class="panel">
@@ -1044,7 +1078,7 @@
         bb_empty: 'Detached Blackbox ready in volatile RAM only. Zero memory context in, zero memory or traces out.',
         btn_burn: 'Burn RAM', proof_wait: 'Backend proof headers will appear here after your first turn.',
         har_cap_title: 'NERO Native Rust Harness — Live Capabilities (Real Tools, Hooks, MCP, Skills)',
-        har_tools_lbl: 'Active Real Tools (14)', har_skills_lbl: 'Disk-Backed Skills (skills/) & MCP Servers',
+        har_tools_lbl: 'Active tools', har_skills_lbl: 'Disk-Backed Skills (skills/) & MCP Servers',
         sess_title: 'Append-Only Sessions (PG19 Durable · Fork · Compact · ShareGPT)', btn_new_sess: 'New Session',
         ph_sess: 'New session title (e.g. PG19 query plan debug)...',
         sched_title: 'Native Rust Cron Scheduler (PG19 Durable + 30s Worker)',
@@ -1087,7 +1121,7 @@
         bb_empty: 'Blackbox staccata pronta solo in RAM volatile. Zero contesto memoria in ingresso, zero salvataggi in uscita.',
         btn_burn: 'Azzera RAM', proof_wait: 'Gli header di prova dal backend Rust compariranno qui dopo il primo turno.',
         har_cap_title: 'NERO Native Rust Harness — Capacità Reali (Tool, Hooks, MCP, Skills)',
-        har_tools_lbl: 'Tool Reali Attivi (14)', har_skills_lbl: 'Skill su Disco (skills/) e Server MCP',
+        har_tools_lbl: 'Strumenti attivi', har_skills_lbl: 'Skill su Disco (skills/) e Server MCP',
         sess_title: 'Sessioni Append-Only (PG19 Durevoli · Fork · Compact · ShareGPT)', btn_new_sess: 'Nuova Sessione',
         ph_sess: 'Titolo nuova sessione (es. Debug piani PG19)...',
         sched_title: 'Cron Scheduler Nativo Rust (PG19 Durevole + Worker 30s)',
@@ -1166,6 +1200,14 @@
       al_hint:'Critical alerts go to Telegram. Warnings go in the daily report.',al_ack:'Acknowledge',al_resolve:'Resolve',
       al_acked:'Acknowledged',al_log:'{} in the log',al_lines:'Log lines',al_off:'Telegram is not configured.',
       al_failed:'Last message not sent: ',
+      di_run:'Diagnose',di_again:'Diagnose again',di_running:'Diagnosing…',di_real:'Real problem',di_false_alarm:'Probably a false alarm',di_over:'Over',di_unclear:'Unclear',
+      di_passed:'Checked now: the problem is gone.',di_still_there:'Checked now: the problem is still there.',di_not_measured:'The check could not be repeated now.',di_not_repeatable:'This alert comes from outside and cannot be checked again here.',
+      di_cause:'Likely cause',di_steps:'What to do',di_facts:'Facts ({})',di_reads:'only reads',di_changes:'changes the database',di_untried:'written by the model, not tried',di_rules:'Without a model: check and notes only.',
+      di_noAnswer:'The model does not answer.',di_unreadable:'The model’s answer could not be read.',di_contradicts:'The model said false alarm, but the check still fails.',di_noFact:'The model’s verdict rests on no fact, so it was not used.',
+      ap_title:'Waiting for your approval',ap_yes:'Approve',ap_no:'Reject',ap_tainted:'This chat had read text from outside. Check that you want this.',ap_done:'Done',ap_rejected:'Rejected',
+      ap_acknowledge_alert:'Acknowledge alert',ap_resolve_alert:'Resolve alert',ap_check_database:'Check database',ap_remove_database:'Remove database and its history',ap_save_note:'Save note',
+      no_title:'Repair notes',no_hint:'Used by the diagnosis and by chat. Search works by words, codes and, with an embedding model, by meaning.',no_ph:'Error, code or words…',no_find:'Search',no_add:'Add note',no_name:'Title',
+      no_codes:'Codes',no_source:'Source',no_body:'Text',no_mine:'Yours',no_words:'Search by meaning is off: no embedding model.',no_removeAsk:'Remove this note?',no_name_bad:'The title needs at least one letter or digit.',
       ds_title:'Find databases',ds_hint:'Searches only the addresses allowed on the server (NERO_SENTINEL_DISCOVERY_ALLOW). No password is tried.',
       ds_run:'Search',ds_running:'Searching…',ds_off:'No address is allowed yet.',ds_none:'No databases found',ds_found:'Addresses searched: {}',
       ds_open:'No password required',ds_noTls:'No TLS',ds_local:'Answers only on its own machine',ds_known:'Registered as {}',ds_stopped:'Interrupted by the kill switch',
@@ -1226,6 +1268,14 @@
       al_hint:'Gli avvisi critici arrivano su Telegram. Gli altri sono nel rapporto giornaliero.',al_ack:'Prendi in carico',al_resolve:'Risolvi',
       al_acked:'Preso in carico',al_log:'{} nel log',al_lines:'Righe del log',al_off:'Telegram non è configurato.',
       al_failed:'Ultimo messaggio non inviato: ',
+      di_run:'Diagnosi',di_again:'Ripeti diagnosi',di_running:'Diagnosi in corso…',di_real:'Problema reale',di_false_alarm:'Probabile falso allarme',di_over:'Finito',di_unclear:'Da chiarire',
+      di_passed:'Verificato ora: il problema non c’è più.',di_still_there:'Verificato ora: il problema c’è ancora.',di_not_measured:'La verifica non si è potuta ripetere ora.',di_not_repeatable:'Questo avviso viene da fuori e qui non si può verificare di nuovo.',
+      di_cause:'Causa probabile',di_steps:'Cosa fare',di_facts:'Fatti ({})',di_reads:'sola lettura',di_changes:'modifica il database',di_untried:'scritto dal modello, non provato',di_rules:'Senza modello: solo verifica e note.',
+      di_noAnswer:'Il modello non risponde.',di_unreadable:'La risposta del modello non è leggibile.',di_contradicts:'Il modello diceva falso allarme, ma la verifica fallisce ancora.',di_noFact:'Il giudizio del modello non si basa su alcun fatto e non è stato usato.',
+      ap_title:'In attesa della tua approvazione',ap_yes:'Approva',ap_no:'Rifiuta',ap_tainted:'Questa chat aveva letto testo esterno. Controlla di volerlo davvero.',ap_done:'Eseguito',ap_rejected:'Rifiutato',
+      ap_acknowledge_alert:'Prendi in carico l’avviso',ap_resolve_alert:'Risolvi l’avviso',ap_check_database:'Verifica il database',ap_remove_database:'Rimuovi il database e il suo storico',ap_save_note:'Salva la nota',
+      no_title:'Note di riparazione',no_hint:'Le usano la diagnosi e la chat. La ricerca va per parole, codici e, con un modello di embedding, per significato.',no_ph:'Errore, codice o parole…',no_find:'Cerca',no_add:'Aggiungi nota',no_name:'Titolo',
+      no_codes:'Codici',no_source:'Fonte',no_body:'Testo',no_mine:'Tua',no_words:'Ricerca per significato spenta: nessun modello di embedding.',no_removeAsk:'Rimuovere questa nota?',no_name_bad:'Nel titolo serve almeno una lettera o una cifra.',
       ds_title:'Cerca database',ds_hint:'Cerca solo sugli indirizzi permessi nel server (NERO_SENTINEL_DISCOVERY_ALLOW). Non prova password.',
       ds_run:'Cerca',ds_running:'Ricerca in corso…',ds_off:'Nessun indirizzo ancora permesso.',ds_none:'Nessun database trovato',ds_found:'Indirizzi cercati: {}',
       ds_open:'Accesso senza password',ds_noTls:'Senza TLS',ds_local:'Risponde solo sulla sua macchina',ds_known:'Registrato come {}',ds_stopped:'Interrotta dal kill switch',
@@ -1457,6 +1507,10 @@
         loadFleet().catch(()=>el('fleetList').textContent=t('failed'));
         loadAlerts().catch(()=>el('alertList').textContent=t('failed'));
         loadMonitors().catch(()=>el('monitorMessage').textContent=t('failed'));
+        loadNotes().catch(()=>el('noteMessage').textContent=t('failed'));
+      }
+      if (name==='sentinel' || name==='console') {
+        loadApprovals().catch(()=>{});
       }
       if (name==='observability') refreshObservability();
       document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -1938,6 +1992,7 @@
         if (statEl.textContent==='SSE streaming...') statEl.textContent=t('interrupted');
         setBusy(false);
         loadSessions();
+        loadApprovals().catch(()=>{});
         el('chatInput').focus();
       }
     }
@@ -2571,6 +2626,129 @@
       form.elements.name.focus();
     });
 
+    const diagnoses = new Map();
+    const modelProblems = {
+      'the model does not answer': 'di_noAnswer',
+      "the model's answer could not be read": 'di_unreadable',
+      'the model said false alarm, but the check still fails': 'di_contradicts',
+      "the model's verdict rests on no fact": 'di_noFact'
+    };
+
+    function diagnosisBox(d) {
+      const tone = {real:'danger', false_alarm:'ok', over:'ok', unclear:'warn'}[d.verdict];
+      const step = s => `<li>${esc(s.text)}${s.sql ? `<pre class="mono">${esc(s.sql)}</pre><span class="pill ${s.only_reads ? '' : 'warn'}">${t(s.only_reads ? 'di_reads' : 'di_changes')}</span>${s.from_note ? '' : ` <span class="pill warn">${t('di_untried')}</span>`}` : ''}</li>`;
+      const fact = f => `<li>${d.cited.includes(f.id) ? `<strong>${esc(f.text)}</strong>` : esc(f.text)}</li>`;
+      const time = new Date(d.made_at).toLocaleString(currentLang, {dateStyle:'short', timeStyle:'short'});
+      return `<div class="diagnosis" data-diagnosis="${esc(d.alert_id)}"><span class="pill ${tone}">${t('di_' + d.verdict)}</span> <span class="muted">${esc([time, d.model].filter(Boolean).join(' · '))}</span>
+        <p>${t('di_' + d.recheck)}</p>${d.reason ? `<p>${esc(d.reason)}</p>` : ''}
+        ${d.cause ? `<strong>${t('di_cause')}</strong><p>${esc(d.cause)}</p>` : ''}
+        ${d.steps.length ? `<strong>${t('di_steps')}</strong><ol>${d.steps.map(step).join('')}</ol>` : ''}
+        ${d.problem ? `<div class="muted">${modelProblems[d.problem] ? t(modelProblems[d.problem]) : esc(d.problem)}</div>` : d.model ? '' : `<div class="muted">${t('di_rules')}</div>`}
+        ${d.facts.length ? `<details><summary>${t('di_facts').replace('{}', d.facts.length)}</summary><ol>${d.facts.map(fact).join('')}</ol></details>` : ''}
+        ${d.notes.map(name => noteBox(notes.get(name))).join('')}
+        <button data-alert-action="diagnose-again" data-alert="${esc(d.alert_id)}">${t('di_again')}</button></div>`;
+    }
+
+    // The first press shows the last diagnosis, if there is one. Only a new one asks the model.
+    async function diagnose(id, again) {
+      const path = '/' + encodeURIComponent(id);
+      let found = null;
+      if (!again) {
+        const res = await fetch('/api/v1/sentinel/alerts' + path + '/diagnoses');
+        if (res.ok) found = (await res.json())[0];
+      }
+      if (!found) {
+        el('alertMessage').textContent = t('di_running');
+        found = await sentinelRequest(path + '/diagnose?lang=' + currentLang, 'POST', undefined, '/api/v1/sentinel/alerts');
+      }
+      if (!found.notes.every(name => notes.has(name))) await fetchNotes('');
+      diagnoses.set(id, found);
+    }
+
+    const notes = new Map();
+
+    async function fetchNotes(query) {
+      const res = await fetch('/api/v1/sentinel/notes' + (query ? '?q=' + encodeURIComponent(query) : ''));
+      if (!res.ok) throw new Error(res.status);
+      const answer = await res.json();
+      answer.notes.forEach(note => notes.set(note.name, note));
+      return answer;
+    }
+
+    function noteBox(note, own) {
+      if (!note) return '';
+      const text = note.body.split('```').map((part, i) => i % 2
+        ? `<pre class="mono">${esc(part.replace(/^[\w+.-]*\r?\n/, '').trimEnd())}</pre>`
+        : part.split(/^## (.*)$/m).map((line, j) => j % 2 ? `<strong>${esc(line)}</strong>` : line.trim() ? `<p>${esc(line.trim())}</p>` : '').join('')).join('');
+      const sources = note.sources.filter(url => url.startsWith('https://'))
+        .map(url => `<div><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(url).hostname)}</a></div>`).join('');
+      const remove = own && !note.builtin ? `<button data-note-remove="${esc(note.name)}">${t('db_remove')}</button>` : '';
+      const pills = note.builtin ? '' : `<span class="pill">${t('no_mine')}</span>`;
+      return `<details class="note-text"><summary>${esc(note.title)} ${pills}</summary><div class="muted mono">${esc(note.codes.join(', '))}</div>${text}${sources}${remove}</details>`;
+    }
+
+    async function loadNotes() {
+      const query = el('noteSearch').value.trim();
+      const answer = await fetchNotes(query);
+      el('noteCount').textContent = answer.notes.length;
+      el('noteMessage').textContent = query && !answer.by_meaning ? t('no_words') : '';
+      el('noteList').innerHTML = answer.notes.map(note => noteBox(note, true)).join('') || `<div class="muted">${t('noMatches')}</div>`;
+    }
+
+    async function saveNote(event) {
+      event.preventDefault();
+      const form = event.target;
+      const value = name => form.elements[name].value.trim();
+      const name = value('title').normalize('NFD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '');
+      if (!name) { el('noteMessage').textContent = t('no_name_bad'); return; }
+      try {
+        await sentinelRequest('', 'PUT', {
+          name, title: value('title'), engine: value('engine'), body: value('body'),
+          codes: value('codes').split(',').map(code => code.trim()).filter(Boolean),
+          sources: value('source') ? [value('source')] : []
+        }, '/api/v1/sentinel/notes');
+        form.reset();
+        el('notePanel').open = false;
+        el('noteSearch').value = '';
+        await loadNotes();
+      } catch (error) { el('noteMessage').textContent = error.message; }
+    }
+
+    el('noteList').addEventListener('click', async event => {
+      const button = event.target.closest('[data-note-remove]');
+      if (!button || !confirm(t('no_removeAsk'))) return;
+      try {
+        await sentinelRequest('/' + encodeURIComponent(button.dataset.noteRemove), 'DELETE', undefined, '/api/v1/sentinel/notes');
+        notes.delete(button.dataset.noteRemove);
+        await loadNotes();
+      } catch (error) { el('noteMessage').textContent = error.message; }
+    });
+
+    async function loadApprovals(message = '') {
+      const res = await fetch('/api/v1/approvals');
+      if (!res.ok) return;
+      const waiting = (await res.json()).filter(a => a.status === 'pending' && new Date(a.expires_at) > new Date());
+      const row = a => `<div class="row"><div style="min-width:0;overflow-wrap:anywhere;"><strong>${t('ap_' + a.change.action)}</strong><div>${esc(a.subject)}</div>
+        ${a.change.note ? noteBox(a.change.note) : ''}${a.tainted ? `<div class="pill warn" style="white-space:normal;">${t('ap_tainted')}</div>` : ''}</div>
+        <div class="top-actions"><button data-approval="${esc(a.id)}" data-answer="reject">${t('ap_no')}</button><button class="primary" data-approval="${esc(a.id)}" data-answer="approve">${t('ap_yes')}</button></div></div>`;
+      const html = waiting.length || message ? `<div class="panel"><div class="panel-head"><h2>${t('ap_title')}</h2><span class="pill ${waiting.length ? 'warn' : ''}">${waiting.length}</span></div><div class="muted" role="status">${esc(message)}</div>${waiting.map(row).join('')}</div>` : '';
+      document.querySelectorAll('.approvals').forEach(box => box.innerHTML = html);
+    }
+
+    document.querySelectorAll('.approvals').forEach(box => box.addEventListener('click', async event => {
+      const button = event.target.closest('[data-approval]');
+      if (!button) return;
+      const {approval, answer} = button.dataset;
+      box.querySelectorAll('button').forEach(b => b.disabled = true);
+      let message;
+      try {
+        const done = await sentinelRequest(`/${encodeURIComponent(approval)}/${answer}`, 'POST', undefined, '/api/v1/approvals');
+        message = done.status === 'rejected' ? t('ap_rejected') : done.outcome === 'done' ? t('ap_done') : done.outcome;
+      } catch (error) { message = error.message; }
+      await loadApprovals(message);
+      for (const load of [loadFleet, loadAlerts, loadNotes]) load().catch(() => {});
+    }));
+
     async function loadAlerts() {
       const res = await fetch('/api/v1/sentinel/alerts');
       if (!res.ok) throw new Error(res.status);
@@ -2583,9 +2761,9 @@
         const lines = a.context.length ? `<details><summary>${t('al_lines')}</summary><pre class="mono" style="white-space:pre-wrap;overflow-wrap:anywhere;">${esc(a.context.join('\n'))}</pre></details>` : '';
         const button = (action, label) => `<button data-alert-action="${action}" data-alert="${esc(a.id)}">${t(label)}</button>`;
         const actions = !open ? '' : (a.status === 'acknowledged' ? `<span class="pill">${t('al_acked')}</span>` : button('acknowledge', 'al_ack'))
-          + (a.source === 'log' ? button('resolve', 'al_resolve') : '');
+          + (a.source === 'log' ? button('resolve', 'al_resolve') : '') + button('diagnose', 'di_run');
         return `<div class="row"><div><strong>${esc(a.target)}</strong> · ${esc(title)}<div class="muted">${esc(when)}${a.occurrences > 1 && a.source === 'log' ? ' · ×' + Number(a.occurrences) : ''}</div>${said}${lines}</div>
-          <div class="top-actions"><span class="pill ${a.severity === 'critical' ? 'danger' : 'warn'}">${t(a.severity)}</span>${actions}</div></div>`;
+          <div class="top-actions"><span class="pill ${a.severity === 'critical' ? 'danger' : 'warn'}">${t(a.severity)}</span>${actions}</div></div>${open && diagnoses.has(a.id) ? diagnosisBox(diagnoses.get(a.id)) : ''}`;
       };
       el('alertCount').textContent = active.length;
       el('alertCount').className = `pill ${active.some(a => a.severity === 'critical') ? 'danger' : active.length ? 'warn' : 'ok'}`;
@@ -2607,9 +2785,11 @@
     el('alertList').addEventListener('click', async event => {
       const button = event.target.closest('[data-alert-action]');
       if (!button) return;
+      const {alert: id, alertAction: action} = button.dataset;
       button.disabled = true;
       try {
-        await sentinelRequest(`/${encodeURIComponent(button.dataset.alert)}/${button.dataset.alertAction}`, 'POST', undefined, '/api/v1/sentinel/alerts');
+        if (action.startsWith('diagnose')) await diagnose(id, action === 'diagnose-again');
+        else await sentinelRequest(`/${encodeURIComponent(id)}/${action}`, 'POST', undefined, '/api/v1/sentinel/alerts');
         await loadAlerts();
       } catch (error) { el('alertMessage').textContent = error.message; button.disabled = false; }
     });

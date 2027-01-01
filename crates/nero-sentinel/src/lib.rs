@@ -12,16 +12,20 @@
 //! - `discovery`: Finds servers on the allowed addresses, without signing in
 //! - `fleet`: Registered targets with an A–Z index, 5-pillar audit & sandbox-only chaos
 //! - `alerts`: One alert per target and finding, opened, acknowledged and closed
+//! - `notes`: Repair notes with their sources, searchable by code and by word
+//! - `diagnosis`: Real fault or false alarm, from numbered facts and the notes
 //! - `collector`: Read-only checks of registered PostgreSQL targets
 //! - `sql_packs`: Sanitized zero-roundtrip JSON SQL packs for PostgreSQL 18 & Oracle 19c/23ai
 
 pub mod alerts;
 pub mod collector;
+pub mod diagnosis;
 pub mod discovery;
 pub mod fleet;
 pub mod forecaster;
 pub mod hypopg;
 pub mod monitors;
+pub mod notes;
 pub mod proxmox;
 pub mod ralph;
 pub mod sql_guard;
@@ -36,6 +40,7 @@ use fleet::{
 use forecaster::{forecast_series, ForecastRequest, ForecastResult};
 use hypopg::{evaluate_hypothetical_index, HypoPgEvaluationInput, HypoPgRecommendation};
 use monitors::MonitorRegistry;
+use notes::NoteBook;
 use proxmox::{ProxmoxClient, ProxmoxClusterSnapshot};
 use ralph::{RalphDecisionRequest, RalphEngine, RalphVerdict, SignedRunbook};
 use sql_guard::{inspect_sql, SqlGuardMode, SqlGuardVerdict};
@@ -49,6 +54,7 @@ pub struct NeroSentinelEngine {
     pub fleet: FleetRegistry,
     pub alerts: AlertBook,
     pub monitors: MonitorRegistry,
+    pub notes: NoteBook,
     pub proxmox: Option<ProxmoxClient>,
 }
 
@@ -61,6 +67,7 @@ impl NeroSentinelEngine {
             fleet: FleetRegistry::new(),
             alerts: AlertBook::default(),
             monitors: MonitorRegistry::default(),
+            notes: NoteBook::default(),
             proxmox: ProxmoxClient::from_env(),
         }
     }

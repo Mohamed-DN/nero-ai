@@ -391,6 +391,14 @@ impl ModelRouter {
         self.embed_backend.insert("default".to_string(), target);
     }
 
+    /// Model behind the embeddings backend, if there is one.
+    #[must_use]
+    pub fn embedding_model(&self) -> Option<String> {
+        self.embed_backend
+            .get("default")
+            .map(|target| target.model_id.clone())
+    }
+
     /// Registers or updates a routing profile.
     pub fn register_route(&self, route: ProfileRoute) {
         self.circuits
