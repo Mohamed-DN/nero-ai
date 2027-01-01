@@ -43,3 +43,4 @@ Every major architectural decision in **NERO AI** is documented below with conte
 | [ADR-0035](0035-library-of-scripts-and-procedures.md) | A Library of the Operator's Scripts and Procedures | Accepted |
 | [ADR-0036](0036-work-and-personal-memory.md) | Work and Personal Memory | Accepted |
 | [ADR-0037](0037-links-and-runnable-scripts.md) | Links Between Documents and Scripts That Can Run | Accepted |
+| [ADR-0038](0038-charts-from-stored-readings.md) | Charts from Stored Readings | Accepted |

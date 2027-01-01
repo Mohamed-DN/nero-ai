@@ -1,0 +1,721 @@
+{
+ "title": "Sistema NERO (italiano)",
+ "tags": [
+  "nero"
+ ],
+ "refresh": "10s",
+ "time": {
+  "from": "now-1h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "type": "timeseries",
+   "title": "Velocità di scrittura",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_ai_chat_tps_last",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "suffix: tok/s",
+     "noValue": "Non misurato",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 1
+  },
+  {
+   "type": "timeseries",
+   "title": "Tempo di una risposta",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_ai_chat_latency_ms_last",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms",
+     "noValue": "Non misurato",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 2
+  },
+  {
+   "type": "timeseries",
+   "title": "Token al minuto",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "rate(nero_ai_chat_tokens_total[5m]) * 60",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Non misurato",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 3
+  },
+  {
+   "type": "timeseries",
+   "title": "Richieste al minuto",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 7,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "rate(nero_api_requests_total[5m]) * 60",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Non misurato",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 4
+  },
+  {
+   "type": "timeseries",
+   "title": "Memoria della GPU",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 14,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "max(nero_gpu_physical_vram_used_mb)",
+     "legendFormat": "Usata",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "max(nero_gpu_vram_budget_mb)",
+     "legendFormat": "Consentita",
+     "refId": "B"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "mbytes",
+     "noValue": "Non misurato",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 5
+  },
+  {
+   "type": "timeseries",
+   "title": "Carico della GPU",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 14,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "max(nero_gpu_utilization_pct)",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "noValue": "Non misurato",
+     "decimals": 1,
+     "min": 0,
+     "max": 100,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 6
+  },
+  {
+   "type": "timeseries",
+   "title": "Temperatura della GPU",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 21,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "max(nero_gpu_temperature_celsius)",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "celsius",
+     "noValue": "Non misurato",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 7
+  },
+  {
+   "type": "timeseries",
+   "title": "Potenza della GPU",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 21,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "max(nero_gpu_power_watts)",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "watt",
+     "noValue": "Non misurato",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 8
+  },
+  {
+   "type": "timeseries",
+   "title": "Controlli di sicurezza all'ora",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 28,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "increase(nero_harness_hooks_fired_total[1h])",
+     "legendFormat": "Fatti",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "increase(nero_harness_hooks_blocked_total[1h])",
+     "legendFormat": "Bloccati",
+     "refId": "B"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "increase(nero_gateway_mcp_rug_pulls_blocked_total[1h])",
+     "legendFormat": "Strumenti cambiati rifiutati",
+     "refId": "C"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_forensic_incidents",
+     "legendFormat": "Incidenti",
+     "refId": "D"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Non misurato",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 9
+  },
+  {
+   "type": "timeseries",
+   "title": "Modelli che non rispondono",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 28,
+    "w": 12,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_router_open_circuits",
+     "legendFormat": "Messi da parte ora",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "increase(nero_router_failovers_total[1h])",
+     "legendFormat": "Cambi all'ora",
+     "refId": "B"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Non misurato",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 10
+  },
+  {
+   "type": "timeseries",
+   "title": "Tracce inviate all'ora",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 35,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "increase(nero_otlp_spans_exported_total[1h])",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Non misurato",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 11
+  },
+  {
+   "type": "timeseries",
+   "title": "Richieste a Qdrant al minuto",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 35,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "sum(rate(rest_responses_total[5m])) * 60",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Non misurato",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 12
+  },
+  {
+   "type": "timeseries",
+   "title": "Misure conservate",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 35,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "sum(vm_rows{type=~\"storage/.*\"})",
+     "legendFormat": "",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": false
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Non misurato",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 13
+  }
+ ],
+ "uid": "nero-ai-v6-obs-it",
+ "schemaVersion": 39,
+ "timezone": "browser",
+ "links": [
+  {
+   "type": "link",
+   "title": "English",
+   "url": "/d/nero-ai-v6-obs",
+   "keepTime": true,
+   "includeVars": true
+  }
+ ]
+}

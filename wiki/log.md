@@ -159,3 +159,7 @@ The [console](../crates/nero-control-plane/src/static/index.html) supports title
 - Scripts that only read run with bound values on PostgreSQL and Oracle. Those that change something wait for approval and use a separate account.
 - The Knowledge page shows folders, one document with its links, and the cloud. Search adds linked documents.
 - The SQL guard now also refuses `pg_stat_statements_reset`, `pg_prewarm`, `pg_buffercache_evict` and functions that start or stop backups, log or restore statistics.
+
+## [2027-01-01] feature | Charts of every database
+- **Console:** under each database, *Over time* shows nine measures and whether it could be reached, for 24 hours, 7 or 30 days. **Grafana:** two dashboards, in English and Italian. Design: [ADR-0038](../docs/adr/0038-charts-from-stored-readings.md).
+- **Repaired:** the GPU reported a temperature and a power before it was ever read.

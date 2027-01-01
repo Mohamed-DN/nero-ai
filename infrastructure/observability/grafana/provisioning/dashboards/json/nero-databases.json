@@ -1,0 +1,879 @@
+{
+ "title": "Databases",
+ "tags": [
+  "nero",
+  "sentinel"
+ ],
+ "refresh": "1m",
+ "time": {
+  "from": "now-24h",
+  "to": "now"
+ },
+ "templating": {
+  "list": [
+   {
+    "name": "target",
+    "label": "Database",
+    "type": "query",
+    "datasource": {
+     "type": "prometheus",
+     "uid": "nero-vm"
+    },
+    "query": "label_values(nero_sentinel_target_up, target)",
+    "refresh": 2,
+    "multi": true,
+    "includeAll": true,
+    "allValue": ".*",
+    "current": {
+     "text": "All",
+     "value": "$__all"
+    }
+   }
+  ]
+ },
+ "panels": [
+  {
+   "type": "stat",
+   "title": "Databases",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "count(nero_sentinel_target_up{target=~\"$target\"}) or max(nero_sentinel_targets) * 0",
+     "legendFormat": "",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     },
+     "noValue": "Not measured"
+    },
+    "overrides": []
+   },
+   "id": 1
+  },
+  {
+   "type": "stat",
+   "title": "Not reachable",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "count(nero_sentinel_target_up{target=~\"$target\"} == 0) or max(nero_sentinel_targets) * 0",
+     "legendFormat": "",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "noValue": "Not measured"
+    },
+    "overrides": []
+   },
+   "id": 2
+  },
+  {
+   "type": "stat",
+   "title": "Critical alerts",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "count(nero_sentinel_alert{target=~\"$target\",severity=\"critical\"}) or max(nero_sentinel_targets) * 0",
+     "legendFormat": "",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "noValue": "Not measured"
+    },
+    "overrides": []
+   },
+   "id": 3
+  },
+  {
+   "type": "stat",
+   "title": "Warnings",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "count(nero_sentinel_alert{target=~\"$target\",severity=\"warning\"}) or max(nero_sentinel_targets) * 0",
+     "legendFormat": "",
+     "refId": "A",
+     "instant": true
+    }
+   ],
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       }
+      ]
+     },
+     "noValue": "Not measured"
+    },
+    "overrides": []
+   },
+   "id": 4
+  },
+  {
+   "type": "state-timeline",
+   "title": "Reachable over time",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_target_up{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "mergeValues": true,
+    "showValue": "never",
+    "rowHeight": 0.8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "1": {
+         "text": "Reachable",
+         "color": "green",
+         "index": 0
+        },
+        "0": {
+         "text": "Not reachable",
+         "color": "red",
+         "index": 1
+        }
+       }
+      }
+     ]
+    },
+    "overrides": []
+   },
+   "id": 5
+  },
+  {
+   "type": "table",
+   "title": "Active alerts",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_alert{target=~\"$target\"} * 1000",
+     "legendFormat": "{{target}}",
+     "refId": "A",
+     "instant": true,
+     "format": "table"
+    }
+   ],
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true,
+       "__name__": true,
+       "instance": true,
+       "job": true,
+       "service": true,
+       "tier": true
+      },
+      "indexByName": {
+       "severity": 0,
+       "target": 1,
+       "code": 2,
+       "Value": 3
+      },
+      "renameByName": {
+       "severity": "Severity",
+       "target": "Database",
+       "code": "Alert",
+       "Value": "Since"
+      }
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "noValue": "No alerts"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Severity"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "critical": {
+            "text": "Critical",
+            "color": "red",
+            "index": 0
+           },
+           "warning": {
+            "text": "Warning",
+            "color": "orange",
+            "index": 1
+           }
+          }
+         }
+        ]
+       },
+       {
+        "id": "custom.cellOptions",
+        "value": {
+         "type": "color-text"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Since"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "dateTimeAsLocal"
+       }
+      ]
+     }
+    ]
+   },
+   "id": 6
+  },
+  {
+   "type": "timeseries",
+   "title": "Size",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_database_bytes{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bytes",
+     "noValue": "Not measured",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 7
+  },
+  {
+   "type": "timeseries",
+   "title": "Connections used",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 12,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_connections_used_percent{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "noValue": "Not measured",
+     "decimals": 1,
+     "min": 0,
+     "max": 100,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 8
+  },
+  {
+   "type": "timeseries",
+   "title": "Storage used",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 12,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_storage_used_percent{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "noValue": "Not measured",
+     "decimals": 1,
+     "min": 0,
+     "max": 100,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 9
+  },
+  {
+   "type": "timeseries",
+   "title": "Fullest tablespace",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 19,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_max_tablespace_percent{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "noValue": "Not measured",
+     "decimals": 1,
+     "min": 0,
+     "max": 100,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 10
+  },
+  {
+   "type": "timeseries",
+   "title": "Blocked sessions",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 19,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_blocked_sessions{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Not measured",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 11
+  },
+  {
+   "type": "timeseries",
+   "title": "Idle transaction",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 19,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_longest_idle_in_transaction_secs{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "noValue": "Not measured",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 12
+  },
+  {
+   "type": "timeseries",
+   "title": "Replication delay",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 26,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_replication_lag_seconds{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "noValue": "Not measured",
+     "decimals": 1,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 13
+  },
+  {
+   "type": "timeseries",
+   "title": "Transaction ids used",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 26,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_wraparound_percent{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "noValue": "Not measured",
+     "decimals": 1,
+     "min": 0,
+     "max": 100,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 14
+  },
+  {
+   "type": "timeseries",
+   "title": "Tables without statistics",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "nero-vm"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 26,
+    "w": 8,
+    "h": 7
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "nero-vm"
+     },
+     "expr": "nero_sentinel_tables_without_statistics{target=~\"$target\"}",
+     "legendFormat": "{{target}}",
+     "refId": "A"
+    }
+   ],
+   "options": {
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    },
+    "legend": {
+     "displayMode": "list",
+     "showLegend": true
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "noValue": "Not measured",
+     "decimals": 0,
+     "min": 0,
+     "custom": {
+      "lineWidth": 2,
+      "fillOpacity": 8,
+      "spanNulls": false
+     }
+    },
+    "overrides": []
+   },
+   "id": 15
+  }
+ ],
+ "uid": "nero-databases",
+ "schemaVersion": 39,
+ "timezone": "browser",
+ "links": [
+  {
+   "type": "link",
+   "title": "Italiano",
+   "url": "/d/nero-databases-it",
+   "keepTime": true,
+   "includeVars": true
+  }
+ ]
+}

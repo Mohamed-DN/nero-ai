@@ -17,6 +17,7 @@ mod sentinel_alerts;
 mod sentinel_chat;
 mod sentinel_diagnosis;
 mod sentinel_discovery;
+mod sentinel_history;
 mod sentinel_inventory;
 mod sentinel_monitors;
 mod sentinel_notes;
@@ -1299,6 +1300,10 @@ pub fn build_router(state: Arc<NeroControlPlane>) -> Router {
         .route(
             "/api/v1/sentinel/targets/{name}/check",
             post(sentinel_inventory::check_target),
+        )
+        .route(
+            "/api/v1/sentinel/targets/{name}/trend",
+            get(sentinel_history::target_trend),
         )
         .route(
             "/api/v1/sentinel/targets/{name}/history",

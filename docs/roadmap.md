@@ -8,13 +8,12 @@ What is true on 1 January 2027, and what comes next. Each step is done when its 
 - **Choice of memory:** all, only work or only personal, enforced by the server and by PostgreSQL. ADR [0036](adr/0036-work-and-personal-memory.md).
 - **Knowledge:** the operator's folders with the links between documents, and scripts that run with their values apart from the text. Those that change something wait for approval. ADR [0037](adr/0037-links-and-runnable-scripts.md).
 - **Guards:** tool gateway with OPA, kill switch, audit chain, WebAssembly sandbox.
-- **Sentinel:** PostgreSQL, Oracle and Valkey inventory, alerts, Telegram, daily report, discovery, Checkmk, Enterprise Manager, diagnosis with repair notes, changes from chat after approval, a library of the operator's scripts. ADRs [0029](adr/0029-sentinel-real-inventory-and-read-only-collector.md) to [0035](adr/0035-library-of-scripts-and-procedures.md).
+- **Sentinel:** PostgreSQL, Oracle and Valkey inventory, alerts, Telegram, daily report, discovery, Checkmk, Enterprise Manager, diagnosis with repair notes, changes from chat after approval, a library of the operator's scripts, charts of every database in the console and in Grafana. ADRs [0029](adr/0029-sentinel-real-inventory-and-read-only-collector.md) to [0035](adr/0035-library-of-scripts-and-procedures.md) and [0038](adr/0038-charts-from-stored-readings.md).
 
 ## Next
 
 | Step | Done when |
 |---|---|
-| Sentinel pages and Grafana dashboards in English and Italian | Every number on a page comes from a stored reading |
 | Installation of the current version on the workstation | Migrations applied, a backup restored once before |
 | 24 hours without anyone watching | The log of a full day, with a restart in the middle |
 | First read of a real Proxmox host | Readings agree with the Proxmox page, with a read-only token |
