@@ -20,7 +20,7 @@ By `v0.10.0`, NERO AI ran 12 pure-Rust crates with full PostgreSQL 19.0 durabili
 2. **Add native Axum SSE streaming (`POST /api/v1/chat/stream`):**
    - Streams `status`, `meta` (`stable_prefix_sha256`), `tool_trace`, `delta`, and `done` events while preserving exact Ghost (`secret_readonly`) & Blackbox (`detached`) zero-write headers and `Cache-Control: no-store`.
 3. **Harden `nero-apid POST /mcp` to MCP `2026-07-28`:**
-   - Reject non-local `Origin` headers with HTTP `403 Forbidden` (allowing only `localhost`, `127.0.0.1`, `[::1]`, `*.darknero.com`).
+   - Reject non-local `Origin` headers with HTTP `403 Forbidden` (allowing only `localhost`, `127.0.0.1`, `[::1]`, `*.nero.localhost`).
    - Reject legacy `Mcp-Session-Id` headers with HTTP `400 Bad Request`.
 4. **Ship opt-in `infrastructure/podman/podman-compose.browser.yml` (`mcr.microsoft.com/playwright/mcp:latest` over Streamable HTTP on `127.0.0.1:8931`) and `nero soak-verify --live-cron-tick` in `crates/nero-cli`.**
 

@@ -96,7 +96,7 @@ Hard non-negotiable rules:
 - Keep work and personal memory apart (ADR-0036): every read or write of memories, documents and chunks goes through `PgStore::rows_in` with the choice in force. `tests/memory_areas_live.py` shows it on a real database.
 - A script that changes a database runs only after the operator's approval, with the account for changes, and exactly as shown (ADR-0037). No tool may put statements of its own into such a request.
 - Keep all repository code/docs in English; keep Mission Control (/) and public site (/site) bilingual EN | IT following DESIGN.md.
-- Keep *.darknero.com strictly local loopback (127.0.0.1, auto_https off).
+- Keep *.nero.localhost strictly local loopback (127.0.0.1, auto_https off).
 - Zero OPSEC leaks (no private corporate identifiers, passwords, or SSH keys).
 - Zero AI slop: every claim backed by file/number/command; state unproven items plainly; close existing gaps before adding features; update wiki/log.md after shipping.
 ```
@@ -144,42 +144,42 @@ Hard non-negotiable rules:
 - **Observability, Vector & Voice:**
   - **VictoriaMetrics** (`:8428`), **Grafana 13.0.2 OSS** (`:3000`, auto-provisioned PG19 + VM dashboard), **Arize Phoenix v23.4.0** (`:6006`, pure-Rust Protobuf OTLP spans), **Qdrant Rust** (`:6333`, `7/7` live `bge-m3` 1024-dim vectors synced).
   - **NERO Voice** (`services/nero-voice/`, `:8093`, CPU, 0 MiB VRAM): `Qwen3-TTS-12Hz-0.6B-CustomVoice` + `Faster Whisper small` (`int8` + `soundfile` decoder). Live Italian roundtrip verified (99.2% confidence).
-- **Local-Only `*.darknero.com` Reverse Proxy (`nero-proxy`):**
-  - `caddy:2-alpine` (`auto_https off`) bound strictly to `127.0.0.1:8080` ([Caddyfile](infrastructure/local-domains/Caddyfile)); all 9 routed backends returned `HTTP 200`. Windows `hosts` installer at [setup-darknero-hosts.ps1](infrastructure/local-domains/setup-darknero-hosts.ps1).
+- **Local-Only `*.nero.localhost` Reverse Proxy (`nero-proxy`):**
+  - `caddy:2-alpine` (`auto_https off`) bound strictly to `127.0.0.1:8080` ([Caddyfile](infrastructure/local-domains/Caddyfile)); all 9 routed backends returned `HTTP 200`. Windows `hosts` installer at [setup-local-hosts.ps1](infrastructure/local-domains/setup-local-hosts.ps1).
 
 ### Honest Gaps & Single-Operator Trust Boundary
 1. **Single-Operator Loopback Auth Boundary (Intentional Design):** `nero-apid` binds strictly to `127.0.0.1` loopback. Day-to-day local operator workflows (chat, Ghost/Blackbox, sessions, goals, missions, memory, tools, schedules) remain intentionally frictionless without OAuth/JWT gates; a single optional `X-NERO-Admin-Token` protects R5 governance & fault-injection roots (`governance/*`, `goals/{id}/authorize`, `harness/hooks` POST, `harness/mcp/servers` POST, `sentinel/chaos/plan`, `sentinel/targets`, `sentinel/alerts` changes, `sentinel/discovery` POST, `sentinel/watch-log`) and clamps non-admin `POST /api/v1/memory/items` away from `User`/`Verified` trust spoofing.
 2. **Proxmox VE API v2 untested on live host:** `crates/nero-sentinel/src/proxmox.rs` passes unit tests on fixtures, not yet connected to a live `NERO_PVE_URL` / `NERO_PVE_TOKEN`.
 3. **24-hour unattended overnight soak log pending:** Single-cycle live background Tokio cron worker firing + bounded iteration-1 step execution (`cron_step_executed:<run_id>:iter=1`) & PG 19.0 checkpoint persistence is verified by `nero soak-verify --live-cron-tick`, while a full 24h unattended multi-cycle overnight run log is still pending.
 4. **Windows Podman loopback bridges:** On Windows workstations where the RTX 5070 Ti stays local, host Basalt (`:8088`) and Ollama (`:11434`) reach rootless Podman WSL2 via detached SSH loopback tunnels + explicit private-IP `socat` bridges (`bind=$vmIp,range=$vmIp/32`, never `0.0.0.0`), automated as independent WMI Windows OS processes via Base64 PowerShell (zero `cmd.exe` quoting, CreationDate + marker anti-PID-reuse verification in `scripts/stop-nero.ps1`). Least-privilege physical GPU `nvidia-smi` telemetry mounts `/dev/dxg` + `/usr/lib/wsl:ro` **only** into `nero-gpu-managerd` (with 4s timeout & 45s staleness tracking), while `nero-apid` reads hardware stats over internal `nero-net`.
-5. **Windows `hosts` mapping:** Local `*.darknero.com:8080` hostnames require running `infrastructure/local-domains/setup-darknero-hosts.ps1` once in an elevated PowerShell (`127.0.0.1:8000` works immediately with zero Admin setup).
+5. **Windows `hosts` mapping:** Browsers open `*.nero.localhost:8080` without it. A name of your own in `NERO_LOCAL_DOMAIN` requires running `infrastructure/local-domains/setup-local-hosts.ps1` once in an elevated PowerShell (`127.0.0.1:8000` works immediately with zero Admin setup).
 
 ---
 
-## 3. Live Workstation Topology & Local `*.darknero.com` Map
+## 3. Live Workstation Topology & Local `*.nero.localhost` Map
 
 All containers run on Podman network `nero-net` bound exclusively to `127.0.0.1`.
 
-| Service / Container | Local `*.darknero.com` URL | Loopback URL | Notes |
+| Service / Container | Local `*.nero.localhost` URL | Loopback URL | Notes |
 |---|---|---|---|
-| Public Site & Wiki (`EN \| IT`) | `http://darknero.com:8080/` | `http://127.0.0.1:8000/site` | Warm Mineral Paper default (`DESIGN.md`) |
-| Mission Control (`EN \| IT`) | `http://app.darknero.com:8080/` | `http://127.0.0.1:8000/` | Standard + Ghost + Blackbox + Live Tool Runner |
-| Control Plane API & MCP `/mcp` | `http://api.darknero.com:8080/` | `http://127.0.0.1:8000/mcp` | `nero-apid` (`localhost/nero-os:1.0.0`) |
-| Grafana 13 OSS | `http://grafana.darknero.com:8080/` | `http://127.0.0.1:3000/` | Auto-provisioned PG19 + VictoriaMetrics |
-| VictoriaMetrics TSDB | `http://metrics.darknero.com:8080/vmui` | `http://127.0.0.1:8428/vmui` | 5s scrape, 90d retention |
-| Arize Phoenix OTLP | `http://traces.darknero.com:8080/` | `http://127.0.0.1:6006/` | `PHOENIX_ENABLE_AUTH=false` (loopback) |
-| Qdrant Vector DB (Rust) | `http://vector.darknero.com:8080/dashboard` | `http://127.0.0.1:6333/dashboard` | Collection `nero_memory_v6` (`1024-dim` Cosine) |
-| SearXNG Private Search | `http://search.darknero.com:8080/` | `http://127.0.0.1:8888/` | JSON + HTML enabled (`settings.yml`) |
-| Basalt v0.12.0 (RTX 5070 Ti) | `http://llm.darknero.com:8080/` | `http://127.0.0.1:8088/` | Native Windows process + `nero-basalt-bridge` |
-| NERO Voice (CPU) | `http://voice.darknero.com:8080/` | `http://127.0.0.1:8093/` | `services/nero-voice` (`Qwen3-TTS` + `Faster Whisper`) |
+| Public Site & Wiki (`EN \| IT`) | `http://nero.localhost:8080/` | `http://127.0.0.1:8000/site` | Warm Mineral Paper default (`DESIGN.md`) |
+| Mission Control (`EN \| IT`) | `http://app.nero.localhost:8080/` | `http://127.0.0.1:8000/` | Standard + Ghost + Blackbox + Live Tool Runner |
+| Control Plane API & MCP `/mcp` | `http://api.nero.localhost:8080/` | `http://127.0.0.1:8000/mcp` | `nero-apid` (`localhost/nero-os:1.0.0`) |
+| Grafana 13 OSS | `http://grafana.nero.localhost:8080/` | `http://127.0.0.1:3000/` | Auto-provisioned PG19 + VictoriaMetrics |
+| VictoriaMetrics TSDB | `http://metrics.nero.localhost:8080/vmui` | `http://127.0.0.1:8428/vmui` | 5s scrape, 90d retention |
+| Arize Phoenix OTLP | `http://traces.nero.localhost:8080/` | `http://127.0.0.1:6006/` | `PHOENIX_ENABLE_AUTH=false` (loopback) |
+| Qdrant Vector DB (Rust) | `http://vector.nero.localhost:8080/dashboard` | `http://127.0.0.1:6333/dashboard` | Collection `nero_memory_v6` (`1024-dim` Cosine) |
+| SearXNG Private Search | `http://search.nero.localhost:8080/` | `http://127.0.0.1:8888/` | JSON + HTML enabled (`settings.yml`) |
+| Basalt v0.12.0 (RTX 5070 Ti) | `http://llm.nero.localhost:8080/` | `http://127.0.0.1:8088/` | Native Windows process + `nero-basalt-bridge` |
+| NERO Voice (CPU) | `http://voice.nero.localhost:8080/` | `http://127.0.0.1:8093/` | `services/nero-voice` (`Qwen3-TTS` + `Faster Whisper`) |
 | PostgreSQL 19.0 + pgvector | *(internal)* | `127.0.0.1:5432` | `nero-postgres` (`pgvector/pgvector:pg19`) |
 | Valkey 9.1 | *(internal)* | `127.0.0.1:6379` | `nero-valkey` (Zero Redis) |
 | OPA v1.23.3 | *(internal)* | `127.0.0.1:8181` | `nero-opa` (`policies/tools.rego`) |
 | Model Router / GPU / Gateway | *(internal)* | `:8090` / `:8091` / `:8092` | `localhost/nero-os:1.0.0` |
 
-Enable local `*.darknero.com` hostnames once in an Administrator PowerShell:
+Browsers open `*.nero.localhost` by themselves. For a name of your own, set `NERO_LOCAL_DOMAIN` and run once in an Administrator PowerShell:
 ```powershell
-powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-darknero-hosts.ps1
+powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-local-hosts.ps1
 ```
 
 ---
@@ -199,7 +199,7 @@ powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-dark
 | `crates/nero-oracle-collector/src/main.rs` | Separate program that checks one Oracle database read only, started by `nero-apid` for each check |
 | `crates/nero-memory/src/` | 10D bi-temporal memory, HippoRAG 2 PPR, Observation Masking, Temporal Claim-Check |
 | `database/migrations/000..006_*.sql` | PostgreSQL 19.0 schemas, `pgvector` `halfvec(1024)`, `FORCE RLS`, audit chain trigger |
-| `infrastructure/local-domains/{Caddyfile,setup-darknero-hosts.ps1}` | Loopback-only `*.darknero.com` reverse proxy + Windows hosts setup |
+| `infrastructure/local-domains/{Caddyfile,setup-local-hosts.ps1}` | Loopback-only `*.nero.localhost` reverse proxy + Windows hosts setup |
 | `infrastructure/searxng/settings.yml` | Self-hosted SearXNG JSON + HTML config |
 | `skills/examples/*/skill.yaml` | 4 schema-validated disk skills loaded by `SkillCatalog` |
 | `wiki/` | Karpathy LLM Wiki (`SCHEMA.md`, `index.md`, `log.md`, `concepts/*`, `audits/honest-4-axis-evaluation.md`) |
@@ -213,7 +213,7 @@ powershell -ExecutionPolicy Bypass -File infrastructure/local-domains/setup-dark
    ```powershell
    podman run --rm --network=host -v "${PWD}:/src" -v nero_cargo_cache:/usr/local/cargo/registry -w /src -e CARGO_HTTP_MULTIPLEXING=false docker.io/library/rust:1-slim-trixie bash -c "rustup component add rustfmt clippy >/dev/null 2>&1 && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"
    ```
-3. **Basalt v0.12.0 on 16 GB RTX 5070 Ti:** `Muse 30B Unbound` requires `kv=fp8` (`--kv-cache-type fp8`) to stay at `14.4 GiB` without OOM; `Basalt` enforces strict `Host` DNS-rebinding checks, so Caddy MUST send `header_up Host host.containers.internal:8081` when proxying `llm.darknero.com`.
+3. **Basalt v0.12.0 on 16 GB RTX 5070 Ti:** `Muse 30B Unbound` requires `kv=fp8` (`--kv-cache-type fp8`) to stay at `14.4 GiB` without OOM; `Basalt` enforces strict `Host` DNS-rebinding checks, so Caddy MUST send `header_up Host host.containers.internal:8081` when proxying `llm.nero.localhost`.
 4. **Windows Podman → Host Bridges:** `nero-basalt-bridge` (`:8081`) and `nero-ollama-bridge` (`:11435`) run with `--network host`, so containers on `nero-net` reach them via `http://host.containers.internal:8081/v1` and `http://host.containers.internal:11435/v1` (NOT by container name).
 5. **Rootless Podman port binding:** Binding host port `80` fails in rootless Podman (`ip_unprivileged_port_start=1024`). `nero-proxy` binds `127.0.0.1:8080:80` by default and matches both `host` and `host:8080`.
 6. **Arize Phoenix v23.4.0 OTLP:** Rejects JSON with HTTP `415` — requires `Content-Type: application/x-protobuf` (handled by zero-dependency wire encoder in `observability.rs`) and `PHOENIX_ENABLE_AUTH=false` for loopback dev.
