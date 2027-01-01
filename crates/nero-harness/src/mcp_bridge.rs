@@ -355,6 +355,17 @@ async fn evaluate_pre_policy(
                 serde_json::json!({}),
             );
         }
+        // NERO's own tools, called through its own MCP server, would start again without this
+        // chat's mode, memory choice and dataflow. Only those that depend on none of them may.
+        if server_id == "nero-local" && !matches!(remote_tool.as_str(), "sql_inspect" | "wasm_exec")
+        {
+            return (
+                false,
+                Some("mcp_local_guard".to_string()),
+                format!("call_{remote_tool}_directly"),
+                serde_json::json!({}),
+            );
+        }
         // Require a registered SHA-256 pin BEFORE contacting or executing any remote MCP tool
         if gateway
             .get_mcp_pin_sha256(&server_id, &remote_tool)

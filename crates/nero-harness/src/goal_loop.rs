@@ -250,7 +250,7 @@ impl GoalHarnessEngine {
             run.objective, run.current_iteration, run.max_iterations, unmet_before
         );
 
-        let (step_summary, tool_traces) = match run_agent_turn(
+        let (step_summary, tool_traces, tainted) = match run_agent_turn(
             AgentTurnInput {
                 run_id: &run.id,
                 profile: &run.profile,
@@ -283,14 +283,16 @@ impl GoalHarnessEngine {
             Ok(turn) => (
                 turn.reply.chars().take(400).collect::<String>(),
                 turn.tool_traces,
+                turn.tainted,
             ),
-            Err(_) => (
+            Err((status, why)) => (
                 format!(
-                    "Checkpoint iteration {} executed (remaining criteria: {})",
+                    "Step {} was not done, the model did not answer ({status}): {}",
                     run.current_iteration,
-                    unmet_before.len()
+                    why.chars().take(200).collect::<String>()
                 ),
                 Vec::new(),
+                false,
             ),
         };
 
@@ -384,7 +386,12 @@ impl GoalHarnessEngine {
                 let mut ep = MemoryItem::new(
                     MemoryKind::Episode,
                     format!("goal-complete:{}", run.id),
-                    format!("Completed goal '{}': {}", run.objective, summary_with_mast),
+                    // Words that outside text may have put there do not become a memory.
+                    if tainted {
+                        format!("Completed goal '{}'", run.objective)
+                    } else {
+                        format!("Completed goal '{}': {}", run.objective, summary_with_mast)
+                    },
                     trust,
                 );
                 ep.source_type = "goal_harness".to_string();
@@ -500,6 +507,9 @@ mod tests {
             .expect("step 1 unbacked");
         assert_eq!(r0.status, GoalRunStatus::Running);
         assert_eq!(r0.checkpoints[0].remaining_criteria, 2);
+        // No model is running here, and the record says so.
+        let summary = &r0.checkpoints[0].summary;
+        assert!(summary.starts_with("Step 1 was not done"), "{summary}");
         assert_eq!(
             r0.checkpoints[0].stop_hook_verdict,
             HookVerdictKind::BlockStop

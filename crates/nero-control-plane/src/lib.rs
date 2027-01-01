@@ -55,11 +55,12 @@ use nero_evolution::{
 use nero_gpu_manager::{probe_nvidia_smi, GpuResourceManager, HardwareGpuSample};
 use nero_harness::{
     compute_descriptor_sha256, dispatch_and_execute_tool, dispatch_tool_with_hooks,
-    execute_wasm_sandbox, next_matching_utc, run_agent_turn, AgentTurnInput, CompactionReport,
-    CreateScheduleRequest, CriterionProof, EphemeralTurn, GoalRun, HarnessSession, HookEvaluation,
-    HookInvocation, HookSpec, HookVerdictKind, McpServerConfig, NeroHarness, ScheduledJob,
-    SessionEventInput, SessionLogStore, SessionSummary, StartGoalRequest, ToolDispatchRequest,
-    ToolDispatchResult, ToolExecutor, WasmExecRequest, WasmExecResult,
+    execute_wasm_sandbox, next_matching_utc, run_agent_turn, AgentTurnInput, AgentTurnOutput,
+    CompactionReport, CreateScheduleRequest, CriterionProof, EphemeralTurn, GoalRun,
+    HarnessSession, HookEvaluation, HookInvocation, HookSpec, HookVerdictKind, McpServerConfig,
+    NeroHarness, ScheduledJob, SessionEventInput, SessionLogStore, SessionSummary,
+    StartGoalRequest, ToolDispatchRequest, ToolDispatchResult, ToolExecutor, WasmExecRequest,
+    WasmExecResult,
 };
 use nero_memory::{
     artifacts::{ClaimCheckStore, PackedPayload},
@@ -2133,6 +2134,32 @@ async fn gpu_hardware(State(st): State<Arc<NeroControlPlane>>) -> Json<HardwareG
     })
 }
 
+/// What is remembered of a chat turn. NERO's words are not the operator's, so the turn is never
+/// kept with the operator's trust; after outside text was read, the reply is left out.
+fn chat_episode(
+    profile: &str,
+    agent: &str,
+    message: &str,
+    turn: &AgentTurnOutput,
+    choice: MemoryChoice,
+) -> MemoryItem {
+    let mut content = format!("User: {message}");
+    if !turn.tainted {
+        content.push_str(" | NERO: ");
+        content.extend(turn.reply.chars().take(240));
+    }
+    let mut episode = MemoryItem::new(
+        MemoryKind::Episode,
+        format!("chat:{profile}"),
+        content,
+        MemoryTrust::Internal,
+    );
+    episode.source_type = "chat".to_string();
+    episode.source_ref = format!("agent:{agent}");
+    episode.area = choice.saves_as();
+    episode
+}
+
 async fn autonomous_chat(
     State(st): State<Arc<NeroControlPlane>>,
     Json(req): Json<NeroChatReq>,
@@ -2267,19 +2294,7 @@ async fn autonomous_chat(
                 }
             }
         }
-        let mut episode = MemoryItem::new(
-            MemoryKind::Episode,
-            format!("chat:{profile}"),
-            format!(
-                "User: {} | NERO: {}",
-                req.message,
-                turn.reply.chars().take(240).collect::<String>()
-            ),
-            MemoryTrust::User,
-        );
-        episode.source_type = "chat".to_string();
-        episode.source_ref = format!("agent:{}", reflex.target_agent);
-        episode.area = choice.saves_as();
+        let episode = chat_episode(&profile, &reflex.target_agent, &req.message, &turn, choice);
         {
             let _mem_lock = st.memory_write_lock.lock().await;
             let plan = st.memory.prepare_ingest(episode);
@@ -2529,19 +2544,7 @@ async fn autonomous_chat_stream(
                             }
                         }
                     }
-                    let mut episode = MemoryItem::new(
-                        MemoryKind::Episode,
-                        format!("chat:{prof_bg}"),
-                        format!(
-                            "User: {} | NERO: {}",
-                            msg_bg,
-                            turn.reply.chars().take(240).collect::<String>()
-                        ),
-                        MemoryTrust::User,
-                    );
-                    episode.source_type = "chat".to_string();
-                    episode.source_ref = format!("agent:{agent_bg}");
-                    episode.area = choice.saves_as();
+                    let episode = chat_episode(&prof_bg, &agent_bg, &msg_bg, &turn, choice);
                     {
                         let _mem_lock = st_bg.memory_write_lock.lock().await;
                         let plan = st_bg.memory.prepare_ingest(episode);
@@ -2879,7 +2882,8 @@ async fn harness_execute_tool(
                     && dispatch_req.arguments["server_id"]
                         .as_str()
                         .unwrap_or("nero-local")
-                        != "nero-local");
+                        != "nero-local")
+                || nero_harness::recalls_outside_text(&res.sanitized_output);
             if newly_private || newly_tainted {
                 let mut g = st
                     .direct_exec_dataflow

@@ -111,6 +111,9 @@ pub struct SessionSearchHit {
     pub role: String,
     pub snippet: String,
     pub score: f64,
+    /// That chat had read outside text, so these words may be somebody else's.
+    #[serde(default)]
+    pub tainted: bool,
 }
 
 /// Thread-safe append-only Session Log Store with per-session async serialization
@@ -434,6 +437,7 @@ impl SessionLogStore {
 
         let readable = |s: &&HarnessSession| choice.reads(s.memory_area.saves_as());
         for sess in guard.values().filter(readable) {
+            let tainted = sess.is_tainted();
             let title_lower = sess.title.to_ascii_lowercase();
             let title_bonus = terms
                 .iter()
@@ -453,6 +457,7 @@ impl SessionLogStore {
                         role: "compacted_summary".to_string(),
                         snippet: summary.chars().take(240).collect(),
                         score: (matched / terms.len() as f64) + title_bonus,
+                        tainted,
                     });
                 }
             }
@@ -469,6 +474,7 @@ impl SessionLogStore {
                         role: ev.role.clone(),
                         snippet: ev.content.chars().take(240).collect(),
                         score: (matched / terms.len() as f64) + title_bonus,
+                        tainted,
                     });
                 }
             }
