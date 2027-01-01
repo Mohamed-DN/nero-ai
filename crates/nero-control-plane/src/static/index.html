@@ -1025,6 +1025,20 @@
 
               <div class="panel">
                 <div class="panel-head">
+                  <h2><span data-i18n="li_title">Scripts and procedures</span> <span class="info" tabindex="0" role="img" data-label="li_hint">ⓘ</span></h2>
+                  <button onclick="refreshLibrary()" data-i18n="li_refresh">Read again</button>
+                </div>
+                <form class="form-inline" onsubmit="event.preventDefault(); searchLibrary()">
+                  <input id="librarySearch" type="search" required maxlength="300" data-i18n-ph="li_ph" />
+                  <button type="submit" data-i18n="no_find">Search</button>
+                </form>
+                <div id="libraryMessage" class="muted" role="status"></div>
+                <div id="libraryFolders" class="muted"></div>
+                <div id="libraryList" style="max-height:520px;overflow:auto;"></div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head">
                   <h2 data-i18n="pve_title">Proxmox VE API v2 Status</h2>
                   <button onclick="probePve()" id="pveBadge" data-i18n="btn_refresh"></button>
                 </div>
@@ -1247,6 +1261,8 @@
       di_noAnswer:'The model does not answer.',di_unreadable:'The model’s answer could not be read.',di_contradicts:'The model said false alarm, but the check still fails.',di_noFact:'The model’s verdict rests on no fact, so it was not used.',
       ap_title:'Waiting for your approval',ap_yes:'Approve',ap_no:'Reject',ap_tainted:'This chat had read text from outside. Check that you want this.',ap_done:'Done',ap_rejected:'Rejected',
       ap_acknowledge_alert:'Acknowledge alert',ap_resolve_alert:'Resolve alert',ap_check_database:'Check database',ap_remove_database:'Remove database and its history',ap_save_note:'Save note',
+      li_title:'Scripts and procedures',li_hint:'Your own files, read from the folders set on the server (NERO_LIBRARY). They are never run.',li_ph:'What should it do?',li_refresh:'Read again',li_reading:'Reading the folders…',li_none:'No folder is set on the server.',
+      li_files:'{} files',li_indexing:'search by meaning {}% ready',li_changes:'can change the database',li_licensed:'paid Oracle option',li_far:'Nothing is close to this question.',li_yours:'Your scripts about this',
       no_title:'Repair notes',no_hint:'Used by the diagnosis and by chat. Search works by words, codes and, with an embedding model, by meaning.',no_ph:'Error, code or words…',no_find:'Search',no_add:'Add note',no_name:'Title',
       no_codes:'Codes',no_source:'Source',no_body:'Text',no_mine:'Yours',no_words:'Search by meaning is off: no embedding model.',no_removeAsk:'Remove this note?',no_name_bad:'The title needs at least one letter or digit.',
       ds_title:'Find databases',ds_hint:'Searches only the addresses allowed on the server (NERO_SENTINEL_DISCOVERY_ALLOW). No password is tried.',
@@ -1319,6 +1335,8 @@
       di_noAnswer:'Il modello non risponde.',di_unreadable:'La risposta del modello non è leggibile.',di_contradicts:'Il modello diceva falso allarme, ma la verifica fallisce ancora.',di_noFact:'Il giudizio del modello non si basa su alcun fatto e non è stato usato.',
       ap_title:'In attesa della tua approvazione',ap_yes:'Approva',ap_no:'Rifiuta',ap_tainted:'Questa chat aveva letto testo esterno. Controlla di volerlo davvero.',ap_done:'Eseguito',ap_rejected:'Rifiutato',
       ap_acknowledge_alert:'Prendi in carico l’avviso',ap_resolve_alert:'Risolvi l’avviso',ap_check_database:'Verifica il database',ap_remove_database:'Rimuovi il database e il suo storico',ap_save_note:'Salva la nota',
+      li_title:'Script e procedure',li_hint:'I tuoi file, letti dalle cartelle impostate sul server (NERO_LIBRARY). Non vengono mai eseguiti.',li_ph:'Che cosa deve fare?',li_refresh:'Rileggi',li_reading:'Lettura delle cartelle…',li_none:'Nessuna cartella impostata sul server.',
+      li_files:'{} file',li_indexing:'ricerca per significato pronta al {}%',li_changes:'può modificare il database',li_licensed:'opzione Oracle a pagamento',li_far:'Niente è vicino a questa domanda.',li_yours:'I tuoi script su questo',
       no_title:'Note di riparazione',no_hint:'Le usano la diagnosi e la chat. La ricerca va per parole, codici e, con un modello di embedding, per significato.',no_ph:'Errore, codice o parole…',no_find:'Cerca',no_add:'Aggiungi nota',no_name:'Titolo',
       no_codes:'Codici',no_source:'Fonte',no_body:'Testo',no_mine:'Tua',no_words:'Ricerca per significato spenta: nessun modello di embedding.',no_removeAsk:'Rimuovere questa nota?',no_name_bad:'Nel titolo serve almeno una lettera o una cifra.',
       ds_title:'Cerca database',ds_hint:'Cerca solo sugli indirizzi permessi nel server (NERO_SENTINEL_DISCOVERY_ALLOW). Non prova password.',
@@ -1691,6 +1709,7 @@
         loadAlerts().catch(()=>el('alertList').textContent=t('failed'));
         loadMonitors().catch(()=>el('monitorMessage').textContent=t('failed'));
         loadNotes().catch(()=>el('noteMessage').textContent=t('failed'));
+        loadLibrary().catch(()=>el('libraryMessage').textContent=t('failed'));
       }
       if (name==='sentinel' || name==='console') {
         loadApprovals().catch(()=>{});
@@ -2834,6 +2853,7 @@
         ${d.problem ? `<div class="muted">${modelProblems[d.problem] ? t(modelProblems[d.problem]) : esc(d.problem)}</div>` : d.model ? '' : `<div class="muted">${t('di_rules')}</div>`}
         ${d.facts.length ? `<details><summary>${t('di_facts').replace('{}', d.facts.length)}</summary><ol>${d.facts.map(fact).join('')}</ol></details>` : ''}
         ${d.notes.map(name => noteBox(notes.get(name))).join('')}
+        ${d.scripts?.length ? `<strong>${t('li_yours')}</strong>${d.scripts.map(s => `<div style="margin:6px 0;">${esc(s.title)} ${scriptPills(s)}<div class="muted mono">${esc(s.source)}:${Number(s.first_line)}</div></div>`).join('')}` : ''}
         <button data-alert-action="diagnose-again" data-alert="${esc(d.alert_id)}">${t('di_again')}</button></div>`;
     }
 
@@ -2912,6 +2932,37 @@
       } catch (error) { el('noteMessage').textContent = error.message; }
     });
 
+    const scriptPills = s => (s.only_reads === true ? `<span class="pill">${t('di_reads')}</span>` : s.only_reads === false ? `<span class="pill warn">${t('li_changes')}</span>` : '')
+      + (s.licensed ? ` <span class="pill warn">${t('li_licensed')}</span>` : '');
+
+    async function loadLibrary() {
+      const res = await fetch('/api/v1/library');
+      if (!res.ok) throw new Error(res.status);
+      const {folders, error} = await res.json();
+      el('libraryMessage').textContent = error || (folders.length ? '' : t('li_none'));
+      el('libraryFolders').innerHTML = folders.map(f => `<div><strong>${esc(f.name)}</strong> · ${t('li_files').replace('{}', Number(f.files).toLocaleString(currentLang))}${f.with_vector < f.parts ? ' · ' + t('li_indexing').replace('{}', Math.floor(100 * f.with_vector / f.parts)) : ''}${f.error ? `<div>${esc(f.error)}</div>` : ''}</div>`).join('');
+    }
+
+    async function searchLibrary() {
+      const message = el('libraryMessage');
+      message.textContent = '';
+      try {
+        const res = await fetch('/api/v1/library/search?q=' + encodeURIComponent(el('librarySearch').value));
+        if (!res.ok) throw new Error(await res.text() || t('failed'));
+        const {parts, by_meaning, far} = await res.json();
+        if (far) message.textContent = t('li_far');
+        if (!by_meaning) message.textContent = t('no_words');
+        el('libraryList').innerHTML = parts.map(p => `<details class="note-text"><summary>${esc(p.title)} ${scriptPills(p)}</summary><div class="muted mono" style="overflow-wrap:anywhere;">${esc(p.source)}:${Number(p.first_line)}-${Number(p.last_line)}</div><pre class="mono">${esc(p.text)}</pre></details>`).join('') || `<div class="muted">${t('noMatches')}</div>`;
+      } catch (error) { message.textContent = error.message; }
+    }
+
+    async function refreshLibrary() {
+      try {
+        await sentinelRequest('', 'POST', undefined, '/api/v1/library/refresh');
+        el('libraryMessage').textContent = t('li_reading');
+      } catch (error) { el('libraryMessage').textContent = error.message; }
+    }
+
     async function loadApprovals(message = '') {
       const res = await fetch('/api/v1/approvals');
       if (!res.ok) return;
@@ -2988,7 +3039,7 @@
       });
       if (res.status === 401) throw new Error(t('db_admin'));
       if (!res.ok) throw new Error(await res.text() || t('failed'));
-      return res.status === 204 ? null : res.json();
+      return res.status === 204 || res.status === 202 ? null : res.json();
     }
 
     function targetEngineChanged(form) {

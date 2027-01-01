@@ -3,8 +3,10 @@
 //! Addresses, account names and names of secrets never reach the model.
 
 use crate::approvals::{ApprovalDesk, Change};
+use crate::library::{read_source, search_library};
 use crate::pg_store::PgStore;
 use crate::sentinel_notes::search_notes;
+use nero_contracts::MemoryChoice;
 use nero_harness::{Asker, DatabaseTools};
 use nero_model_router::ModelRouter;
 use nero_sentinel::{
@@ -43,6 +45,8 @@ impl DatabaseTools for SentinelTools {
                 "alerts_list" => Ok(self.alerts()),
                 "alert_read" => self.alert(word("id")).await,
                 "notes_search" => self.notes(word("query")).await,
+                "scripts_search" => self.scripts(word("query"), &args["engine"]).await,
+                "script_read" => read_source(&self.pg, MemoryChoice::Work, word("source")).await,
                 "change_propose" => self.propose(args, asker).await,
                 _ => Err(format!("unknown tool '{tool}'")),
             };
@@ -207,6 +211,20 @@ impl SentinelTools {
         Ok(json!({ "notes": notes }))
     }
 
+    async fn scripts(&self, query: &str, engine: &Value) -> Result<Value, String> {
+        if query.is_empty() {
+            return Err("query is required".to_string());
+        }
+        let engine = serde_json::from_value(engine.clone()).ok();
+        let choice = MemoryChoice::Work;
+        let found = search_library(&self.pg, &self.router, choice, query, engine, 5).await?;
+        let mut answer = json!({ "parts": found.parts });
+        if found.far {
+            answer["warning"] = json!("Nothing is close to this question. Say so to the operator.");
+        }
+        Ok(answer)
+    }
+
     async fn propose(&self, args: &Value, asker: &Asker) -> Result<Value, String> {
         let change: Change = serde_json::from_value(args.clone())
             .map_err(|e| format!("this change cannot be asked for: {e}"))?;
@@ -230,7 +248,7 @@ mod tests {
     use crate::{GpuResourceManager, NeroControlPlane, ToolGateway};
     use axum::extract::{Path, State};
     use axum::http::{HeaderMap, StatusCode};
-    use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryAccess, MemoryChoice, MemoryMode};
+    use nero_contracts::{AlignmentVariant, AutonomyLevel, MemoryAccess, MemoryMode};
     use nero_harness::{dispatch_and_execute_tool, ToolDispatchRequest, ToolExecutor};
 
     fn control_plane() -> (Arc<NeroControlPlane>, HeaderMap) {

@@ -31,8 +31,13 @@ pub trait DatabaseTools: Send + Sync {
 pub(crate) const PROPOSE: &str = "change_propose";
 /// Returns only names, codes and measured values.
 const PLAIN_READS: &[&str] = &["databases_list", "alerts_list", "notes_search"];
-/// Returns also text written by other programs: log lines and server messages.
-const TEXT_READS: &[&str] = &["database_read", "alert_read"];
+/// Returns also text that others wrote: log lines, server messages, files of a folder.
+const TEXT_READS: &[&str] = &[
+    "database_read",
+    "alert_read",
+    "scripts_search",
+    "script_read",
+];
 
 pub(crate) fn is_database_read(tool: &str) -> bool {
     PLAIN_READS.contains(&tool) || TEXT_READS.contains(&tool)
@@ -89,6 +94,23 @@ pub(crate) fn definitions() -> Vec<(&'static str, &'static str, Value)> {
             "notes_search",
             "Search the repair notes for database faults by error code or in plain words. Use it before you explain an error such as ORA-01555, and name the source it gives.",
             by("query", "Error code or question"),
+        ),
+        (
+            "scripts_search",
+            "Search the operator's own scripts and procedures for Oracle and PostgreSQL. Name the source and the lines of what you use. Say when a script can change a database (only_reads is false) or needs a paid Oracle option (licensed is true). You cannot run them.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "What the script or procedure should do" },
+                    "engine": { "type": "string", "enum": ["postgresql", "oracle"] }
+                },
+                "required": ["query"]
+            }),
+        ),
+        (
+            "script_read",
+            "Read a whole script or procedure found with scripts_search.",
+            by("source", "The source given by scripts_search"),
         ),
         (
             PROPOSE,

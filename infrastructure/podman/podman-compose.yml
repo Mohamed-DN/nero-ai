@@ -149,6 +149,10 @@ services:
       NERO_GPU_MANAGER_URL: ${NERO_GPU_MANAGER_URL:-http://nero-gpu-managerd:8091}
       NERO_LOCAL_MCP_URL: "http://127.0.0.1:8000/mcp"
       NERO_SKILLS_DIR: "/app/skills"
+      NERO_LIBRARY: ${NERO_LIBRARY:-}
+    volumes:
+      # Scripts and procedures to search, read only. See docs/runbooks/add-scripts-and-procedures.md.
+      - ${NERO_LIBRARY_DIR:-../../docs/runbooks}:/library:ro
     ports:
       - "127.0.0.1:8000:8000"
 

@@ -40,4 +40,5 @@ Every major architectural decision in **NERO AI** is documented below with conte
 | [ADR-0032](0032-sentinel-oracle-collector-in-its-own-process.md) | Sentinel Oracle Collector in Its Own Process | Accepted |
 | [ADR-0033](0033-sentinel-reads-checkmk-and-enterprise-manager.md) | Sentinel Reads Checkmk and Enterprise Manager | Accepted |
 | [ADR-0034](0034-sentinel-diagnosis-notes-and-approvals.md) | Sentinel Diagnosis, Repair Notes and Approvals | Accepted |
+| [ADR-0035](0035-library-of-scripts-and-procedures.md) | A Library of the Operator's Scripts and Procedures | Accepted |
 | [ADR-0036](0036-work-and-personal-memory.md) | Work and Personal Memory | Accepted |

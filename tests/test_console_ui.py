@@ -622,6 +622,9 @@ class ConsoleTests(unittest.TestCase):
             "facts": [{"id": "F1", "text": "96%"}, {"id": "F2", "text": "PostgreSQL 19"}],
             "cited": ["F1"],
             "notes": ["connections"],
+            "scripts": [
+                {"source": "lab/pool.sql", "title": "<i>Pool</i>", "first_line": 7, "only_reads": True, "licensed": False}
+            ],
             "model": "m",
             "problem": None,
         }
@@ -667,6 +670,20 @@ class ConsoleTests(unittest.TestCase):
             elif path.startswith("/api/v1/sentinel/notes/"):
                 notes.pop()
                 route.fulfill(status=204)
+            elif path == "/api/v1/library":
+                folder = {"name": "lab", "area": "work", "files": 1200, "parts": 10, "with_vector": 4, "error": None}
+                route.fulfill(json={"folders": [folder], "error": None})
+            elif path == "/api/v1/library/search":
+                found = {
+                    "source": "lab/kill.sql",
+                    "title": "Kill",
+                    "first_line": 1,
+                    "last_line": 9,
+                    "only_reads": False,
+                    "licensed": True,
+                    "text": "<img src=x onerror=alert(1)>",
+                }
+                route.fulfill(json={"parts": [found], "by_meaning": True, "far": True})
             elif path == "/api/v1/approvals":
                 route.fulfill(json=[approval])
             elif path.startswith("/api/v1/approvals/"):
@@ -691,13 +708,24 @@ class ConsoleTests(unittest.TestCase):
             page.wait_for_selector("text=Verificato ora: il problema c’è ancora.")
             self.assertEqual(page.locator(".diagnosis b").count(), 0)
             self.assertEqual(page.locator(".diagnosis >> text=modifica il database").count(), 1)
-            self.assertEqual(page.locator(".diagnosis >> text=sola lettura").count(), 1)
+            self.assertEqual(page.locator(".diagnosis >> text=sola lettura").count(), 2)
             self.assertEqual(page.locator(".diagnosis >> text=scritto dal modello").count(), 1)
             page.click(".diagnosis summary:has-text('Fatti (2)')")
             self.assertEqual(page.inner_text(".diagnosis li strong"), "96%")
             page.click(".diagnosis .note-text summary")
             self.assertEqual(page.locator(".diagnosis .note-text a").count(), 1)
             self.assertEqual(page.locator(".note-text img").count(), 0)
+            self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
+            self.assertIn("lab/pool.sql:7", page.inner_text(".diagnosis"))
+            self.assertEqual(page.locator(".diagnosis i").count(), 0)
+            page.wait_for_selector("#libraryFolders >> text=ricerca per significato pronta al 40%")
+            page.fill("#librarySearch", "termina una sessione")
+            page.press("#librarySearch", "Enter")
+            page.click("#libraryList summary")
+            self.assertIn("Niente è vicino", page.inner_text("#libraryMessage"))
+            found = page.inner_text("#libraryList")
+            for words in ("può modificare il database", "opzione Oracle a pagamento", "lab/kill.sql:1-9", "<img"):
+                self.assertIn(words, found)
             self.assertEqual(page.evaluate("document.documentElement.scrollWidth"), 390)
             # A second press shows the saved one, without asking again.
             page.click("[data-alert-action=diagnose]")
