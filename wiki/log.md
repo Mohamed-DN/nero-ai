@@ -217,3 +217,7 @@ Running local API image localhost/nero-os:final-only with [simplified Agents tab
 - **Chosen where both had changed the same lines:** reasoning never becomes the reply. A first round without an answer is an error; after tool steps the reply says that no answer came and the steps stay visible. A new chat keeps one key per draft, and changing profile or memory area makes a new one. The Hub launcher reads `NERO_HUB_DB`.
 - **Fixed:** the workspace test still expected bold text where the local branch had begun to draw a title. The guide to protected advice is now in English.
 - **Not tried:** a real Hub database, the Windows launchers and real speech synthesis after the union.
+
+## [2027-01-02] fix | Knowledge isolation and Hub launcher compatibility
+
+The [console test](../tests/test_console_ui.py) reproduced a delayed personal document appearing in Work. It now checks both a document and a search with the same query across areas. Chromium passed 14 console tests. The [Hub suite](../tests/test_hub_console.py) passed 9 tests including the native binary on a disposable mailbox. Windows path checks stopped before process startup and covered legacy lookup, environment override, explicit override and missing file. No database upgrade, service replacement or real agent dispatch.

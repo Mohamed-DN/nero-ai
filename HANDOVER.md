@@ -8,6 +8,10 @@
 This document is the single entry point for **any AI agent** (Claude Code, Codex, Gemini, Cursor, OpenHands, Antigravity) or human engineer picking up NERO AI. Read this file first, then inspect [AGENTS.md](AGENTS.md), [CONTEXT.md](CONTEXT.md), [DESIGN.md](DESIGN.md), and [wiki/index.md](wiki/index.md).
 
 ---
+## 2027-01-02 · NA-REVIEW
+
+Local branch `integration/claude-console` from `4b34902`. A delayed personal document reopened in Work during a Chromium test. Changing memory now clears Knowledge and discards late results. The [Hub launcher](docs/hub-console.md) recognizes the earlier database location. The running installation was left untouched. Before replacing services, rehearse the migrations below on an isolated database and verify a restore. See [test evidence](wiki/log.md).
+
 ## State on 2027-01-01: two lines of work united
 
 `main` now holds both lines that grew after `v1.0.3`. The `v1.0.3` evidence below (CI runs, counts, coverage) describes that release only. No release was made after it.
@@ -15,7 +19,7 @@ This document is the single entry point for **any AI agent** (Claude Code, Codex
 - **From the local console branch:** Agents page and Nero Hub companion, `/team`, `/orchestra`, `/master`, `/privato`, protected advice with local checks, start of all services, Hidden and Detached shortcuts, draft recovery with one key per new chat, tables and lists in replies, isolated speech synthesis, final answers only.
 - **From `main`:** database registry, alerts, discovery, Oracle, Checkmk and Enterprise Manager, diagnosis, charts, Proxmox reading, memory areas, Knowledge. It adds the crate `nero-oracle-collector` (13 crates, 7 release binaries), ADR 0029 to 0038 and migrations `008` to `011`, `013`, `014`. Number `012` was never used.
 - **Before running this on an installation that stopped at `007`:** back up PostgreSQL, apply the migrations in order as the database owner, then replace every NERO program with the same image. `013` belongs with the new `nero-apid`: the older one no longer finds the memories after it.
-- **Hub database:** `scripts/start-hub.ps1` uses `NERO_HUB_DB` or `-Database`, otherwise `.nero-hub/hub.db` in the user's folder. An installation that keeps it elsewhere must set one of the two.
+- **Hub database:** `scripts/start-hub.ps1` prefers `-Database`, then `NERO_HUB_DB`, then the current or legacy per-user file. See [launcher defaults](docs/hub-console.md).
 
 Entries below that name a running image or a stopped container describe the installation where they were written, not this commit.
 

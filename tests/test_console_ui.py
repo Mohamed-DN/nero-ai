@@ -683,6 +683,7 @@ class ConsoleTests(unittest.TestCase):
             "\n|a|b|\n|---|---|\n|1|`2`|\n\n```sql\nSELECT '<i>';\n```\n"
         )
         full = {
+            "home/diary.md": {**rest, **diary, "text": "Diary", "links": [], "script": None},
             "ops/guide.md": {**rest, **guide, "text": text, "links": [waits], "missing": ["lost note"], "script": None},
             "ops/sql/waits.sql": {
                 **rest, **waits, "text": "SELECT 1;", "links": [], "named_by": [guide],
@@ -809,10 +810,32 @@ class ConsoleTests(unittest.TestCase):
                     page.click(f"[data-shape={shape}]")
                     self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), width, shape)
 
-            # Only work: the personal folder is not there.
             page.click("[data-shape=folders]")
+            # A personal document already in flight must not reopen in Work.
+            page.evaluate("""() => {
+                const original = window.fetch;
+                window.fetch = async (...args) => {
+                    const response = await original(...args);
+                    if (String(args[0]).includes('/knowledge/document')) {
+                        await new Promise(resolve => window.resumeDiary = resolve);
+                    }
+                    if (String(args[0]).includes('/library/search')) {
+                        await new Promise(resolve => window.resumeSearch = resolve);
+                    }
+                    return response;
+                };
+                window.pendingDiary = openDocument('home/diary.md');
+            }""")
+            page.fill("#knowQuery", "diary")
+            page.press("#knowQuery", "Enter")
+            page.wait_for_function("!!window.resumeDiary && !!window.resumeSearch")
             page.click("#view-knowledge [data-area=work]")
-            page.wait_for_function("know.view.documents.length===3")
+            page.wait_for_function("know.view?.documents.length===3")
+            page.fill("#knowQuery", "diary")
+            page.evaluate("() => { resumeSearch(); resumeDiary(); return pendingDiary; }")
+            self.assertIsNone(page.evaluate("know.found"))
+            page.fill("#knowQuery", "")
+            self.assertNotIn("Diary", page.inner_text("#knowNote"))
             self.assertNotIn("home", page.inner_text("#knowTree"))
             self.assertEqual(errors, [])
             browser.close()

@@ -1763,7 +1763,7 @@
     let pendingCreate=null;
     const drafts=new Map();
     // The choice in force on the server, and the one of the open chat, which never changes.
-    let memoryChoice=null, chatMemory=null;
+    let memoryChoice=null, chatMemory=null, choiceVersion=0, choosing=false;
     let memoryItems=[], memoryTab='unsorted', memoryLimit=50, memoryRequest=0;
     const memoryPicked=new Set();
     function showMemoryChoice() {
@@ -1772,28 +1772,53 @@
         const on=button.dataset.area===shown;
         button.classList.toggle('active',on);
         button.setAttribute('aria-pressed',String(on));
-        button.disabled=busy||!memoryChoice;
+        button.disabled=busy||choosing||!memoryChoice;
       }
     }
+    function applyMemoryChoice(area) {
+      if (area===memoryChoice) return;
+      memoryChoice=area;
+      ++know.reading;
+      ++know.search;
+      know.view=know.open=know.found=know.answer=know.places=null;
+      know.message='';
+      know.hover=-1;
+      el('knowQuery').value='';
+      el('knowHover').hidden=true;
+      el('knowCanvas').width=el('knowCanvas').width;
+      renderTree();
+      renderDocument();
+    }
     async function loadMemoryChoice() {
+      if (choosing) return;
+      const version=choiceVersion;
+      let area=null;
       try {
         const response=await fetch('/api/v1/memory/choice');
         if (!response.ok) throw Error();
-        memoryChoice=(await response.json()).memory_area;
-      } catch { memoryChoice=null; }
+        area=(await response.json()).memory_area;
+      } catch { /* Clear stale content when the selection cannot be read. */ }
+      if (version!==choiceVersion) return;
+      applyMemoryChoice(area);
       showMemoryChoice();
     }
     async function chooseMemory(area,inChat) {
-      if (busy || area===(inChat && chatMemory || memoryChoice)) return;
+      if (busy || choosing || area===(inChat && chatMemory || memoryChoice)) return;
+      choosing=true;
+      ++choiceVersion;
+      showMemoryChoice();
       const response=await fetch('/api/v1/memory/choice',{
         method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({memory_area:area})
       }).catch(()=>null);
+      choosing=false;
+      showMemoryChoice();
       if (!response?.ok) {
         const notice=el('view-knowledge').classList.contains('active')?'knowNotice':'memoryNotice';
         el(inChat?'chatMeta':notice).textContent=t('failed');
         return;
       }
-      memoryChoice=area;
+      ++know.request;
+      applyMemoryChoice(area);
       memoryTab='unsorted';
       // What is being written goes on in the new chat. An open chat of another area is closed.
       if (chatMemory && chatMemory!==area) {
@@ -3968,7 +3993,7 @@
     }
 
     /* Knowledge: folders, one document, and the cloud of links */
-    const know={view:null,shape:'folders',open:null,found:null,answer:null,message:'',databases:[],request:0,reading:0,
+    const know={view:null,shape:'folders',open:null,found:null,answer:null,message:'',databases:[],request:0,reading:0,search:0,
       places:null,zoom:1,x:0,y:0,hover:-1};
     const leaf=source=>source.slice(source.lastIndexOf('/')+1);
     const statementsBox=list=>`<details class="note-text" open><summary>${t('kn_statements')} · ${list.length}</summary>${list.map(s=>`<pre class="mono">${esc(s.sql)}${s.values.length?'\n'+esc(s.values.map((v,i)=>`${i+1} = ${v}`).join('\n')):''}</pre>`).join('')}</details>`;
@@ -3977,18 +4002,20 @@
       const request=++know.request;
       await loadMemoryChoice();
       let view=null;
-      if (memoryChoice) try {
-        const response=await fetch('/api/v1/knowledge?memory_area='+memoryChoice);
+      if (request!==know.request) return;
+      const area=memoryChoice;
+      if (area) try {
+        const response=await fetch('/api/v1/knowledge?memory_area='+area);
         if (response.ok) view=await response.json();
       } catch {}
-      if (request!==know.request) return;
+      if (request!==know.request || area!==memoryChoice) return;
       el('knowNotice').textContent=view?'':t('failed');
       know.view=view;
       know.found=know.places=null;
       if (!view?.documents.some(d=>d.source===know.open?.source)) know.open=know.answer=null;
       renderKnowledge();
       fetch('/api/v1/sentinel/fleet').then(r=>r.ok?r.json():null).then(f=>{
-        if (!f) return;
+        if (!f || request!==know.request || area!==memoryChoice) return;
         know.databases=f.items;
         if (know.open?.script && !el('knowNote').contains(document.activeElement)) renderDocument();
       }).catch(()=>{});
@@ -4201,7 +4228,7 @@
     }
 
     async function runDocument(form) {
-      const d=know.open;
+      const d=know.open, reading=know.reading;
       const values=Object.fromEntries([...form.querySelectorAll('[data-value]')].map(i=>[i.dataset.value,i.value]));
       know.database=form.database.value;
       const config=know.databases.find(c=>c.name===know.database);
@@ -4215,9 +4242,10 @@
         if (answer.tables) tables=answer.tables;
         else {message=t('kn_waits');await loadApprovals();}
       } catch (error) {message=error.message;}
-      if (know.open?.source!==d.source) return;
+      if (reading!==know.reading || know.open!==d) return;
       know.answer={values,tables};
       await openDocument(d.source);
+      if (know.reading!==reading+1) return;
       know.message=message;
       renderDocument();
     }
@@ -4415,19 +4443,19 @@
         event.preventDefault();
         if (event.target.id==='knowRun') runDocument(event.target);
       });
-      el('knowQuery').oninput=()=>{know.found=null;renderTree();};
+      el('knowQuery').oninput=()=>{++know.search;know.found=null;renderTree();};
       el('knowSearch').addEventListener('submit',async()=>{
-        const query=el('knowQuery').value.trim();
+        const query=el('knowQuery').value.trim(), search=++know.search;
         if (!query) return;
         try {
           const response=await fetch('/api/v1/library/search?memory_area='+memoryChoice+'&q='+encodeURIComponent(query));
           if (!response.ok) throw Error();
           const {parts,linked=[]}=await response.json();
-          if (query!==el('knowQuery').value.trim()) return;
+          if (search!==know.search) return;
           const seen=new Set();
           know.found=[...parts,...linked].filter(p=>!seen.has(p.source)&&seen.add(p.source));
           renderTree();
-        } catch {el('knowNotice').textContent=t('failed');}
+        } catch {if (search===know.search) el('knowNotice').textContent=t('failed');}
       });
       new ResizeObserver(()=>{if (know.shape==='cloud') drawCloud();}).observe(el('knowCloud'));
     }

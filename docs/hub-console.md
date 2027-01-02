@@ -10,7 +10,7 @@ The authenticated local companion can resume installed NERO containers from a fi
 
 ## Open
 
-On Windows run `./scripts/start-hub.ps1`. Its defaults assume the Hub checkout is a sibling directory named `agent-hub`. The Hub database is `NERO_HUB_DB`, otherwise `.nero-hub/hub.db` in the user's folder. Override with `-Hub` and `-Database` if needed. Pass `-NoBrowser` for unattended startup. The launcher checks the owner of the listening process before reuse.
+On Windows run `./scripts/start-hub.ps1`. Its defaults assume the Hub checkout is a sibling directory named `agent-hub`. Use `-Hub` to choose another checkout. The database is selected in order of precedence by `-Database`, `NERO_HUB_DB`, then `.nero-hub/hub.db` in the user's folder. Only when no override is set and the default file is absent does the launcher look for the older `.remoloc-agent-hub/hub.db`. A missing override stops startup. No database is created or copied. Pass `-NoBrowser` for unattended startup. The launcher checks the owner of the listening process before reuse.
 
 On other systems run `python3 -I scripts/hub_console.py --hub /path/to/agent-hub --db /path/to/hub.db`. Stop the foreground server with Ctrl+C. The Windows desktop bridge is optional.
 

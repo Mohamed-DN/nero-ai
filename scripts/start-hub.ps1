@@ -1,12 +1,22 @@
 param(
     [string]$Hub = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "agent-hub"),
-    [string]$Database = $(if ($env:NERO_HUB_DB) { $env:NERO_HUB_DB } else { Join-Path $HOME ".nero-hub/hub.db" }),
+    [string]$Database = $env:NERO_HUB_DB,
     [switch]$NoBrowser
 )
 $ErrorActionPreference = 'Stop'
 $entry = Join-Path $HOME ".nero-console/Open Nero AI.html"
 $service = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "hub_console.py")).Path
 $hubPath = (Resolve-Path -LiteralPath $Hub).Path
+if (!$Database) {
+    $Database = Join-Path $HOME ".nero-hub/hub.db"
+    $legacy = Join-Path $HOME ".remoloc-agent-hub/hub.db"
+    if (!(Test-Path -LiteralPath $Database) -and (Test-Path -LiteralPath $legacy -PathType Leaf)) {
+        $Database = $legacy
+    }
+}
+if (!(Test-Path -LiteralPath $Database -PathType Leaf)) {
+    throw 'Hub database missing. Choose an existing file with -Database or NERO_HUB_DB.'
+}
 $dbPath = (Resolve-Path -LiteralPath $Database).Path
 $listener = Get-NetTCPConnection -LocalPort 8786 -State Listen -ErrorAction SilentlyContinue
 if ($listener) {
