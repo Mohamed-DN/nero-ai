@@ -269,7 +269,7 @@ impl GoalHarnessEngine {
                 max_tokens: Some(768),
                 max_tool_rounds: 3,
                 initial_tainted: false,
-                version: "1.0.3",
+                version: "1.1.0",
             },
             router,
             hooks,

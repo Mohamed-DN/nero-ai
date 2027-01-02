@@ -4,7 +4,7 @@ After=network-online.target nero-postgres.service nero-valkey.service nero-opa.s
 Wants=nero-postgres.service nero-valkey.service nero-opa.service
 
 [Container]
-Image=localhost/nero-os:1.0.3
+Image=localhost/nero-os:1.1.0
 ContainerName=nero-apid
 Network=nero.network
 PublishPort=127.0.0.1:8000:8000

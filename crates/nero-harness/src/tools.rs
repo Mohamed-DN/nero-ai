@@ -1033,7 +1033,7 @@ impl ToolExecutor {
         let pinned_client = match reqwest::Client::builder()
             .timeout(Duration::from_secs(12))
             .redirect(reqwest::redirect::Policy::none())
-            .user_agent("NERO-AI-Harness/1.0.3 (+https://github.com/Mohamed-DN/nero-ai)")
+            .user_agent("NERO-AI-Harness/1.1.0 (+https://github.com/Mohamed-DN/nero-ai)")
             .resolve_to_addrs(&host, &resolved)
             .build()
         {

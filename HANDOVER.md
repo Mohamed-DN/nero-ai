@@ -1,13 +1,19 @@
-# NERO AI — Universal AI & Operator Handover (`v1.0.3`)
+# NERO AI — Universal AI & Operator Handover (`v1.1.0`)
 
-**Last Updated:** 2027-01-01
-**Repository:** `https://github.com/Mohamed-DN/nero-ai` (last release `v1.0.3` = `c6883bb`; `main` is ahead of it)
-**Release Bundle:** `https://github.com/Mohamed-DN/nero-ai/releases/tag/v1.0.3` (CI-built `--locked` Linux x86_64 binaries, CycloneDX SBOM, `SHA256SUMS.txt`, and verified Sigstore OIDC Build Provenance Attestation — workflow run `52700958660`)
-**CI Status:** 6/6 GREEN (run `52625681372` on `c6883bb` — `--locked` 12-Crate Rust + `cargo-llvm-cov` `52.86%` lines / `52.36%` regions / `42.18%` functions + PG 19.0 Durability & `FORCE RLS` + Valkey 9 `Idempotency-Key`/`HEXPIRE` + `wasmi 2.0` Sandbox + MCP 2026 + 18 OPA v1.23.3 Tests)
+**Last Updated:** 2027-01-02
+**Repository:** `https://github.com/Mohamed-DN/nero-ai` (`main`, target release `v1.1.0`; prior attested release `v1.0.3` = `c6883bb`)
+**Prior Attested Release Bundle:** `https://github.com/Mohamed-DN/nero-ai/releases/tag/v1.0.3` (workflow run `52700958660`)
+**Verified Local Pre-Release Suite (`v1.1.0`):** 13 Rust crates / 7 binaries (`162 passed, 0 failed, 13 ignored` external-target tests, `cargo fmt --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`), **18/18** OPA v1.23.3 tests, **23/23** Playwright Chromium UI + native Hub binary tests (`14` UI + `9` Hub), **8/8** Python integrity/SDK/preview tests + `ruff`, **1/1** isolated Voice memory test, **1/1** packaged PG 19.0 restart test (`test_console_restart.py`, `36.96s`), and full UTF-8 live backup + restore + migrations `008..014` + `nero_runtime` `FORCE RLS` rehearsal (`0` errors).
 
 This document is the single entry point for **any AI agent** (Claude Code, Codex, Gemini, Cursor, OpenHands, Antigravity) or human engineer picking up NERO AI. Read this file first, then inspect [AGENTS.md](AGENTS.md), [CONTEXT.md](CONTEXT.md), [DESIGN.md](DESIGN.md), and [wiki/index.md](wiki/index.md).
 
 ---
+## 2027-01-02 · NA-UNIFY-ROLLOUT (`v1.1.0`)
+
+- **Audit Fixes & Version Sync:** Fixed Windows CRLF frontmatter parsing in `crates/nero-sentinel/src/notes.rs` (all 18 built-in DBA repair notes now load cleanly regardless of CRLF/LF checkout; regression test `parses_crlf_notes_identically_to_lf` added), added `SET LOCAL app.allowed_areas = 'work,personal,unsorted'` inside `database/migrations/013_memory_areas.sql` before updating `knowledge.chunks` for non-superuser table-owner safety, added `$env:NERO_HUB_DIR` + `C:\AI\agent-hub` fallback in `scripts/start-hub.ps1` so the Hub launcher works from the primary repo checkout too, and bumped all 13 workspace crates, OCI manifests, UI, site, scripts, and CI checks to **`1.1.0`**.
+- **Isolated PG 19.0 Backup & Migration Rehearsal:** Took clean UTF-8 `globals.sql` + custom dump `nero_pre_014.dump` of live `nero-postgres`, verified zero-error `pg_restore` into a disposable PG 19.0 container, applied migrations `008`, `009`, `010`, `011`, `013`, `014` in order (and verified idempotency on re-run), and confirmed as `nero_runtime` that `FORCE RLS` fails closed (`0` rows without `app.allowed_areas`, `0` unsorted rows in `work`, `5/5` existing memories + `6/6` sessions + `6/6` goals + `1/1` schedule + `3/3` audit rows intact).
+- **Packaged Image Verification:** Built `localhost/nero-os:1.1.0` (`--locked --release --workspace --bins`, all 7 binaries including `nero-oracle-collector`) and passed `tests/test_console_restart.py` (`36.96s`) with migrations `000..014` and Chromium.
+
 ## 2027-01-02 · NA-REVIEW
 
 Local branch `integration/claude-console` from `4b34902`. A delayed personal document reopened in Work during a Chromium test. Changing memory now clears Knowledge and discards late results. The [Hub launcher](docs/hub-console.md) recognizes the earlier database location. The running installation was left untouched. Before replacing services, rehearse the migrations below on an isolated database and verify a restore. See [test evidence](wiki/log.md).

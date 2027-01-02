@@ -95,7 +95,7 @@ use uuid::Uuid;
 const MISSION_CONTROL_HTML: &str = include_str!("static/index.html");
 const PUBLIC_SITE_HTML: &str = include_str!("../../../site/index.html");
 const LLMS_TXT: &str = include_str!("../../../llms.txt");
-pub const VERSION: &str = "1.0.3";
+pub const VERSION: &str = "1.1.0";
 
 /// Startup summary of rows hydrated from PostgreSQL 19.0 into `nero-apid`.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]

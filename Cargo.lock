@@ -1480,7 +1480,7 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 
 [[package]]
 name = "nero-cli"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "clap",
  "jiff 0.2.46",
@@ -1495,7 +1495,7 @@ dependencies = [
 
 [[package]]
 name = "nero-cognitive"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "hex",
  "jiff 0.2.46",
@@ -1508,7 +1508,7 @@ dependencies = [
 
 [[package]]
 name = "nero-contracts"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "jiff 0.2.46",
  "serde",
@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "nero-control-plane"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "axum",
  "jiff 0.2.46",
@@ -1542,7 +1542,7 @@ dependencies = [
 
 [[package]]
 name = "nero-evolution"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "hex",
  "jiff 0.2.46",
@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "nero-gpu-manager"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "axum",
  "criterion",
@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "nero-harness"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "axum",
  "hex",
@@ -1594,7 +1594,7 @@ dependencies = [
 
 [[package]]
 name = "nero-memory"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "dashmap",
  "hex",
@@ -1608,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "nero-model-router"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "axum",
  "dashmap",
@@ -1623,7 +1623,7 @@ dependencies = [
 
 [[package]]
 name = "nero-oracle-collector"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "jiff 0.2.46",
  "nero-sentinel",
@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "nero-rust-arena"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "clap",
  "dashmap",
@@ -1648,7 +1648,7 @@ dependencies = [
 
 [[package]]
 name = "nero-sentinel"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "hex",
  "jiff 0.2.46",
@@ -1669,7 +1669,7 @@ dependencies = [
 
 [[package]]
 name = "nero-tool-gateway"
-version = "1.0.3"
+version = "1.1.0"
 dependencies = [
  "axum",
  "dashmap",

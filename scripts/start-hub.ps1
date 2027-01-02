@@ -1,11 +1,22 @@
 param(
-    [string]$Hub = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "agent-hub"),
+    [string]$Hub = $env:NERO_HUB_DIR,
     [string]$Database = $env:NERO_HUB_DB,
     [switch]$NoBrowser
 )
 $ErrorActionPreference = 'Stop'
 $entry = Join-Path $HOME ".nero-console/Open Nero AI.html"
 $service = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "hub_console.py")).Path
+if (!$Hub) {
+    $sibling = Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) "agent-hub"
+    $fallback = "C:\AI\agent-hub"
+    if (Test-Path -LiteralPath $sibling -PathType Container) {
+        $Hub = $sibling
+    } elseif (Test-Path -LiteralPath $fallback -PathType Container) {
+        $Hub = $fallback
+    } else {
+        $Hub = $sibling
+    }
+}
 $hubPath = (Resolve-Path -LiteralPath $Hub).Path
 if (!$Database) {
     $Database = Join-Path $HOME ".nero-hub/hub.db"

@@ -61,6 +61,7 @@ CREATE POLICY documents_area_isolation ON knowledge.documents
 ALTER TABLE knowledge.documents DROP CONSTRAINT IF EXISTS documents_id_area_key CASCADE;
 ALTER TABLE knowledge.documents ADD CONSTRAINT documents_id_area_key UNIQUE (id, area);
 ALTER TABLE knowledge.chunks ADD COLUMN IF NOT EXISTS area text;
+SET LOCAL app.allowed_areas = 'work,personal,unsorted';
 UPDATE knowledge.chunks c SET area = d.area FROM knowledge.documents d WHERE d.id = c.document_id;
 ALTER TABLE knowledge.chunks
     ALTER COLUMN area SET NOT NULL,

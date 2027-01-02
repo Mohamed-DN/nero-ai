@@ -174,7 +174,8 @@ impl Note {
     }
 
     fn parse(name: &str, text: &str) -> Option<Self> {
-        let (head, body) = text.split_once("\n---\n")?;
+        let normalized = text.replace("\r\n", "\n");
+        let (head, body) = normalized.split_once("\n---\n")?;
         let mut lines = head.lines();
         let mut note = Self {
             name: name.to_string(),
@@ -433,5 +434,17 @@ mod tests {
         let mut bad = own("x", &[]);
         bad.sources = vec!["javascript:alert(1)".into()];
         assert_eq!(book.put(bad), Err(NoteError::Source));
+    }
+
+    #[test]
+    fn parses_crlf_notes_identically_to_lf() {
+        let raw = "# CRLF check\r\nengine: postgresql\r\ncodes: 53300\r\nsource: https://www.postgresql.org/docs/current/\r\n---\r\n## Meaning\r\nBody.\r\n\r\n```sql\r\nSELECT 1;\r\n```\r\n";
+        let note = Note::parse("crlf-check", raw).expect("CRLF note parses cleanly");
+        assert_eq!(note.title, "CRLF check");
+        assert_eq!(note.engine, NoteEngine::Postgresql);
+        assert_eq!(note.codes, vec!["53300"]);
+        assert!(!note.body.contains('\r'));
+        let stmts: Vec<_> = note.statements().collect();
+        assert_eq!(stmts, vec![(NoteEngine::Postgresql, "SELECT 1;")]);
     }
 }
